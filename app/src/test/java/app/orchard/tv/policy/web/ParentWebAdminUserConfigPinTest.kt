@@ -2,17 +2,21 @@ package app.orchard.tv.policy.web
 
 import android.app.Application
 import android.os.PowerManager
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.policy.TvRuntimeHost
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.SystemEntrySettings
 import app.orchard.tv.policy.UserConfigPinSettings
-import app.orchard.tv.quiz.QuizAccess
+import com.planyourtv.web.QuizAccess
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.TvStore
+import com.planyourtv.web.ParentSensitiveAuth
+import com.planyourtv.web.ParentWebAccess
+import com.planyourtv.web.ParentWebAdmin
 import fi.iki.elonen.NanoHTTPD
 import java.net.HttpURLConnection
 import java.net.URL
@@ -66,10 +70,11 @@ class ParentWebAdminUserConfigPinTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
+        ParentWebAccess.install(app, TvWebHost())
         ParentSensitiveAuth.resetForTest()
         ParentWebAccess.invalidate("test_setup")
         // Robolectric shares process-wide objects across methods; a remembered phone from an

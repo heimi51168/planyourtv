@@ -22,6 +22,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
+import com.planyourtv.runtime.LockLaunchPermit
 
 /**
  * V44 routes: direct start begins one session without a quiz or study round and respects the
@@ -71,7 +73,7 @@ class DirectStartRouteTest {
         LocalPolicyRuntime.debugResetForTest()
         LockLaunchPermit.clearForeground()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)

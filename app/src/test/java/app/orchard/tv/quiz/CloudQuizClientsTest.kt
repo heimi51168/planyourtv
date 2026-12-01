@@ -92,6 +92,21 @@ class CloudQuizClientsTest {
     }
 
     @Test
+    fun levelParserAcceptsRemoteQuestionCountAboveLegacyTvCap() {
+        // The parent app allows 1–50; a valid remote count must reach the
+        // planner instead of poisoning the whole levels response.
+        val result = validResult()
+        result.getJSONArray("levels").getJSONObject(0)
+            .put("questionCount", 31)
+            .put("advisoryQuestionCount", 30)
+
+        val bundle = QbClient.parseLevelsResult(result, requestedLearnerId = 7)
+
+        assertEquals(31, bundle.levels.single().questionCount)
+        assertEquals(30, bundle.levels.single().advisoryQuestionCount)
+    }
+
+    @Test
     fun levelParserAcceptsBuiltInDefaultNegativeIds() {
         // QB 未自定义孩子的默认关卡 id 是负数（DEFAULT_LEVEL_MIXED=-4），不能当非法值拒绝。
         val result = validResult().put("levels", JSONArray().put(levelJson(-4)))
@@ -153,6 +168,34 @@ class CloudQuizClientsTest {
                 QbClient.parseItem(itemJson(uid))
             }
         }
+    }
+
+    @Test
+    fun runStateItemsCarryTheListenFlagButNeverTheTranscript() {
+        fun itemJson(orderNo: Int, listen: Boolean) = JSONObject()
+            .put("orderNo", orderNo)
+            .put("questionType", "SINGLE")
+            .put("stem", "听录音，选出你所听到的内容。")
+            .put("options", JSONArray(listOf("eight", "nine", "ten")))
+            .put("timeLimitSec", 30)
+            .put("hasListen", listen)
+            .also { if (listen) it.put("listenText", "must not leak into the state") }
+
+        val state = JSONObject().put(
+            "items",
+            JSONArray().put(itemJson(1, listen = true)).put(itemJson(2, listen = false)),
+        )
+        val items = CloudRunClient.parseItems(
+            state,
+            runUid = "run-123",
+            expectedStartOrderNo = 1,
+        ).items
+
+        assertTrue(items[0].hasListen)
+        assertEquals("", items[0].listenText)
+        // A non-listening item stays unflagged even when the field is absent entirely.
+        assertTrue(!items[1].hasListen)
+        assertEquals("", items[1].listenText)
     }
 
     @Test
@@ -225,6 +268,8 @@ class CloudQuizClientsTest {
         .put("advisoryQuestionCount", 5)
         .put("questionTypes", JSONArray(listOf("SINGLE")))
         .put("sourceScopes", JSONObject())
+        // QB always carries the restorable scope now; the key must exist even when null.
+        .put("runScope", JSONObject().put("subjects", JSONArray(listOf("MATH"))))
         .put("origin", "CLOUD")
         .put("questionCount", 5)
         .put("available", true)

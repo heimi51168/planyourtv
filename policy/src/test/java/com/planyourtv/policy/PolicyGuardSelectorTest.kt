@@ -47,7 +47,7 @@ class PolicyGuardSelectorTest {
     fun doneRuleWithBrokenTemplateFallsBackToRedemption() {
         val broken = LocalRules.DEFAULTS.copy(
             dayGroups = LocalRules.DEFAULTS.dayGroups.map {
-                it.copy(studyWindows = emptyList(), entertainmentWindows = emptyList())
+                it.copy(entertainmentWindows = emptyList())
             },
         )
         assertEquals(

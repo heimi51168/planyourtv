@@ -19,7 +19,6 @@ class FruitRoutePlanTest {
         dayGroups = listOf(
             LocalDayGroup(
                 days = (1..7).toList(),
-                studyWindows = listOf(LocalTimeWindow(0, 24 * 60)),
                 studyDailyLimitMinutes = null,
                 entertainmentWindows = windows,
                 entertainmentDailyLimitMinutes = quotaMinutes,
@@ -60,6 +59,7 @@ class FruitRoutePlanTest {
         supported: Boolean = true,
         hostedMax: Int? = null,
         hostedRemaining: Int? = null,
+        hostedBlockers: List<String> = emptyList(),
     ) = FruitFacts(
         accountPresent = present,
         accountEnabled = enabled,
@@ -69,6 +69,7 @@ class FruitRoutePlanTest {
         supported = supported,
         hostedMaxFruits = hostedMax,
         hostedRemaining = hostedRemaining,
+        hostedBlockers = hostedBlockers,
     )
 
     @Test
@@ -192,9 +193,11 @@ class FruitRoutePlanTest {
     }
 
     @Test
-    fun countRulesBeatBalanceReasons() {
+    fun anEmptyBalanceIsReportedBeforeCountRules() {
+        // A zero balance is what the child must act on first; a zero daily count only explains
+        // why a non-empty balance cannot be used today, so it must not mask the empty account.
         val zero = plan(rules(fruitCount = 0), fruitFacts(balance = 0L))
-        assertEquals(UnlockRouteReason.COUNT_ZERO, zero.fruit.reason)
+        assertEquals(UnlockRouteReason.BALANCE_EMPTY, zero.fruit.reason)
 
         val used = plan(
             rules(fruitCount = 2),
@@ -333,6 +336,34 @@ class FruitRoutePlanTest {
 
         val below = plan(rules(), fruitFacts(balance = 99L, hostedMax = 5))
         assertEquals(UnlockRouteReason.BALANCE_BELOW_ONE, below.fruit.reason)
+    }
+
+    /**
+     * A hosted refusal can be about check-in / threshold / quota even with a healthy balance.
+     * The planner must preserve that as HOSTED_BLOCKED so the UI can print the orchard's text.
+     */
+    @Test
+    fun hostedBlockersBeatTheGenericZeroCeilingReason() {
+        val blocked = plan(
+            rules(),
+            fruitFacts(
+                balance = 1234L,
+                hostedMax = 0,
+                hostedBlockers = listOf("先完成今天的打卡任务才能解锁娱乐时长"),
+            ),
+        )
+
+        assertTrue(blocked.fruit.visible)
+        assertFalse(blocked.fruit.available)
+        assertEquals(UnlockRouteReason.HOSTED_BLOCKED, blocked.fruit.reason)
+    }
+
+    @Test
+    fun aZeroHostedCeilingWithoutBlockersKeepsTheGenericReason() {
+        val p = plan(rules(), fruitFacts(balance = 1234L, hostedMax = 0))
+
+        assertFalse(p.fruit.available)
+        assertEquals(UnlockRouteReason.EXCHANGE_TOO_LARGE, p.fruit.reason)
     }
 
     @Test

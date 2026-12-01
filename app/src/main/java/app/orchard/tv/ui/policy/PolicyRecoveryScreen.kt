@@ -27,7 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.R
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.LocalPolicyRuntime
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type

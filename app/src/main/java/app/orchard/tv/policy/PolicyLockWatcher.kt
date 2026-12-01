@@ -15,6 +15,7 @@ import app.orchard.tv.system.DiagLog
 import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.shouldBringHomeWithoutGuard
 import java.util.concurrent.atomic.AtomicBoolean
+import com.planyourtv.runtime.LockLaunchPermit
 
 /**
  * Keeps the policy lock surface in front where Home Guard cannot run.

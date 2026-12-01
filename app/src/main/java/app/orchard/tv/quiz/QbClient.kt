@@ -10,13 +10,12 @@ import com.planyourtv.policy.quiz.QUIZ_MAX_PROMPT_CHARS
 import com.planyourtv.policy.quiz.QUIZ_MAX_TIME_LIMIT_SEC
 import com.planyourtv.policy.quiz.QUIZ_MIN_TIME_LIMIT_SEC
 import com.planyourtv.policy.quiz.QuizItem
-import com.planyourtv.policy.quiz.QuizSubmission
+import com.planyourtv.quiz.QuizSessionScopes
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URLEncoder
 import java.net.URI
 import java.net.URL
 import java.util.Locale
@@ -31,14 +30,13 @@ import java.util.Locale
  * 地址推导必须与 `uxb_garden_uniapp/src/api/qb.ts` 保持一致：
  * dev（主后端带显式端口）→ 同主机 :8091；preview/pro（域名）→ 同域名 /qb。
  *
- * 这里只做协议翻译：取题 / 开始 / 作答 / 提交 / 放弃。题目落缓存由
- * [CloudQuizPreparer] 负责；答题引擎永远只读缓存。
+ * 这里只做协议翻译：鉴权 / 孩子 / 关卡。取题、作答与提交由 [CloudRunClient]
+ * 走统一 run 生命周期；旧 `/quiz/next`、`/quiz/attempts/...` 已于 2026-11-30 下线。
  */
 object QbClient {
     private const val TAG = "QbClient"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val TIMEOUT_MS = 10_000
-    private const val NEXT_TIMEOUT_MS = 20_000
     private const val QB_PORT = 8091
     private const val QB_PATH_PREFIX = "/qb"
     private const val TOKEN_MARGIN_MS = 120_000L
@@ -49,9 +47,7 @@ object QbClient {
      */
     const val QUESTION_ID_PREFIX = "qb_"
     const val SESSION_ID_PREFIX = "sess_"
-    const val CLOUD_SESSION_SOURCE = "cloud"
-
-    private val ATTEMPT_UID = Regex("[0-9A-Za-z]{26}")
+    const val CLOUD_SESSION_SOURCE = QuizSessionScopes.CLOUD_SESSION_SOURCE
 
     /**
      * QB 云端题号：公共/年级题是 26 位 ULID；错题/我的题库由 QB 按快照合成
@@ -61,11 +57,11 @@ object QbClient {
     private val CLOUD_QUESTION_ID = Regex("(?:[0-9A-Za-z]{26}|(?:WRONG|PERSONAL)-[0-9]+)")
     private val DIFFICULTIES = setOf("easy", "medium", "hard")
     private const val MAX_CLOUD_LEVELS = 20
-    private const val MAX_CLOUD_LEVEL_QUESTIONS = 20
+    // QB levels and the main-backend rules both use 1–50; the TV executes the
+    // remote count as-is instead of rejecting a valid level response.
+    private const val MAX_CLOUD_LEVEL_QUESTIONS = 50
     private const val MAX_IMAGE_URL_CHARS = 2048
     private const val MAX_TTS_URL_CHARS = 2048
-    private const val TTS_TIMEOUT_MS = 20_000
-    private val TTS_PART = Regex("(?:stem|answer|explanation|option[0-5])")
 
     /** QB/主后端的业务拒绝：HTTP 200 + 非 200 code，message 是可直接展示的人话。 */
     class QbException(
@@ -83,21 +79,6 @@ object QbClient {
      */
     class QbContractException(message: String) : IOException(message)
 
-    data class CloudQuestionSet(
-        val attemptUid: String,
-        val items: List<QuizItem>,
-        val expiresAt: Long,
-        val requested: Int,
-        val available: Int,
-        val insufficient: Boolean,
-        /**
-         * Internal question id -> public QB figure URL. The URL is transient:
-         * [CloudQuizPreparer] downloads and verifies it, and only the local
-         * content-addressed reference is written to the cache.
-         */
-        val imageUrls: Map<String, String> = emptyMap(),
-    )
-
     data class DeviceLearnerSelection(
         val selectedLearnerId: Long?,
         val learners: List<CloudLearner>,
@@ -112,76 +93,7 @@ object QbClient {
     @Volatile private var sessionToken: String? = null
     @Volatile private var sessionRefreshAtElapsed: Long = 0L
 
-    /** 取一轮题（默认 BANK 来源）。QB 复用未开始的旧题集，所以重复调用不额外烧配额。 */
-    fun fetchNext(count: Int, levelId: Long? = null): CloudQuestionSet {
-        // 负数 id 是 QB 内置默认关卡（-1..-4），不是非法值；只有 0 不存在。
-        if (levelId != null && levelId == 0L) {
-            throw QbContractException("QB level id is invalid")
-        }
-        val query = buildString {
-            append("/api/v1/quiz/next?count=")
-            append(count)
-            if (levelId != null) {
-                append("&levelId=")
-                append(levelId)
-            }
-        }
-        val json = authorized("GET", query, null, NEXT_TIMEOUT_MS)
-        val result = json.optJSONObject("result")
-            ?: throw IOException("QB next response missing result")
-        val attemptUid = result.optString("attemptUid", "").trim()
-        if (!ATTEMPT_UID.matches(attemptUid)) {
-            throw IOException("QB next returned an invalid attemptUid")
-        }
-        val expiresAt = result.optLong("expiresAt", 0L)
-        if (expiresAt <= 0L) throw IOException("QB next returned an invalid expiresAt")
-        val array = result.optJSONArray("items")
-            ?: throw IOException("QB next response missing items")
-        if (array.length() == 0) throw IOException("QB next returned no questions")
-        val imageUrls = linkedMapOf<String, String>()
-        val items = (0 until array.length()).map { index ->
-            val raw = array.optJSONObject(index)
-                ?: throw IOException("QB next item is not an object")
-            val item = parseItem(raw)
-            parseImageUrl(raw)?.let { imageUrls[item.questionId] = it }
-            item
-        }
-        if (items.map { it.questionId }.toSet().size != items.size) {
-            throw IOException("QB next returned duplicate question ids")
-        }
-        return CloudQuestionSet(
-            attemptUid = attemptUid,
-            items = items,
-            expiresAt = expiresAt,
-            requested = result.optInt("requested", count),
-            available = result.optInt("available", items.size),
-            insufficient = result.optBoolean("insufficient", false),
-            imageUrls = imageUrls,
-        )
-    }
-
-    /**
-     * 取本轮某道题的一段读题语音。QB 按文本缓存 TTS，重复调用只返回同一个
-     * OSS URL；电视只在本地缓存未命中时调用，下载后离线播放。
-     *
-     * 只允许 stem / option0..5 / answer / explanation，文本由 QB 从本轮题集
-     * 快照中取，电视不能传任意文本。
-     */
-    fun fetchTts(attemptUid: String, questionId: String, part: String): CloudTtsClip {
-        if (!ATTEMPT_UID.matches(attemptUid)) {
-            throw QbContractException("QB attemptUid is invalid")
-        }
-        if (!TTS_PART.matches(part)) throw QbContractException("QB TTS part is invalid")
-        val qid = qbQuestionId(questionId)
-        val query = "/api/v1/quiz/attempts/" + attemptUid + "/tts?questionId=" +
-            URLEncoder.encode(qid, Charsets.UTF_8.name()) + "&part=" +
-            URLEncoder.encode(part, Charsets.UTF_8.name())
-        val json = authorized("GET", query, null, TTS_TIMEOUT_MS)
-        val result = json.optJSONObject("result")
-            ?: throw QbContractException("QB TTS response missing result")
-        return parseTtsResult(result, part)
-    }
-
+    /** 统一 run 的 TTS 返回体（`/quiz/runs/{runUid}/tts`）。 */
     internal fun parseTtsResult(result: JSONObject, expectedPart: String): CloudTtsClip {
         val part = result.optString("part", "").trim()
         if (part != expectedPart) {
@@ -237,7 +149,7 @@ object QbClient {
     }
 
     /**
-     * 把 QB 的「当前孩子」切到 [learnerId]（`qb_device_learner`）；之后 `/next` 按该孩子取题。
+     * 把 QB 的「当前孩子」切到 [learnerId]（`qb_device_learner`）；之后建 run 按该孩子出题。
      *
      * 电视跟随果园当前用户（`device_list.active_member_id`）调用：用户切换后，QB 上次的
      * 选择不能继续生效，否则会把上一个孩子的题库下发给新用户。
@@ -326,6 +238,12 @@ object QbClient {
         if (origin != "CLOUD") throw QbContractException("QB level origin is invalid")
         val sourceScopes = raw.optJSONObject("sourceScopes")
             ?: throw QbContractException("QB level sourceScopes is missing")
+        if (!raw.has("runScope")) {
+            throw QbContractException("QB level runScope is missing")
+        }
+        // A JSON null is an explicit "cannot restore"; only a missing key is a
+        // contract mismatch (old QB). Never widen a missing scope locally.
+        val runScope = raw.optJSONObject("runScope")
         val sortNo = raw.optInt("sortNo", -1)
         if (sortNo < 0) throw QbContractException("QB level sortNo is invalid")
         val questionCount = raw.optInt("questionCount", 0)
@@ -356,6 +274,7 @@ object QbClient {
             advisoryQuestionCount = advisory,
             questionTypes = questionTypes,
             sourceScopes = sourceScopes,
+            runScope = runScope,
             origin = origin,
             questionCount = questionCount,
             available = raw.optBoolean("available", false),
@@ -388,62 +307,11 @@ object QbClient {
     private fun optionalText(raw: JSONObject, key: String): String? =
         if (!raw.has(key) || raw.isNull(key)) null else raw.optString(key, "").trim().ifEmpty { null }
 
-    /** 幂等；QB 在作答/提交时也会补做，这里提前烧掉配额并留下开始时间。 */
-    fun startAttempt(attemptUid: String) {
-        authorized("POST", "/api/v1/quiz/attempts/$attemptUid/start", "{}", TIMEOUT_MS)
-    }
-
-    fun saveAnswers(attemptUid: String, answers: List<QuizSubmission>) {
-        if (answers.isEmpty()) return
-        val array = JSONArray()
-        answers.forEach { submission ->
-            array.put(
-                JSONObject()
-                    .put("questionId", qbQuestionId(submission.questionId))
-                    .put(
-                        "selectedIndex",
-                        submission.selectedIndex?.let { it } ?: JSONObject.NULL,
-                    )
-                    .put("timedOut", submission.timedOut)
-                    .put("timeSpentMs", 0),
-            )
-        }
-        authorized(
-            "POST",
-            "/api/v1/quiz/attempts/$attemptUid/answers",
-            JSONObject().put("answers", array).toString(),
-            TIMEOUT_MS,
-        )
-    }
-
-    /** 提交会写错题本并返回服务端判定的答对数。 */
-    fun submitAttempt(attemptUid: String): Int? {
-        val json = authorized(
-            "POST",
-            "/api/v1/quiz/attempts/$attemptUid/submit",
-            "{}",
-            TIMEOUT_MS,
-        )
-        return json.optJSONObject("result")?.optInt("correctCount")
-    }
-
-    fun abandonAttempt(attemptUid: String) {
-        authorized("POST", "/api/v1/quiz/attempts/$attemptUid/abandon", "{}", TIMEOUT_MS)
-    }
-
     /** 会话过期时丢弃缓存并重新换票据；权限仍由设备凭证决定。 */
     @Synchronized
     fun invalidateSession() {
         sessionToken = null
         sessionRefreshAtElapsed = 0L
-    }
-
-    private fun qbQuestionId(questionId: String): String {
-        val raw = questionId.removePrefix(QUESTION_ID_PREFIX)
-        if (!CLOUD_QUESTION_ID.matches(raw)) {
-            throw IOException("cached cloud question id is invalid")
-        }
-        return raw
     }
 
     internal fun parseItem(raw: JSONObject): QuizItem {
@@ -594,7 +462,7 @@ object QbClient {
         return ticket
     }
 
-    private fun mainApiBase(): String {
+    internal fun mainApiBase(): String {
         val raw = BuildConfig.TV_API_BASE.trim().trimEnd('/')
         if (raw.isEmpty()) throw IOException("TV_API_BASE is empty")
         return if (raw.endsWith("/api/v1")) raw else "$raw/api/v1"
@@ -611,7 +479,7 @@ object QbClient {
     }
 
     /** 与 uniapp qbBaseUrl() 同一规则：显式端口 = dev → :8091；域名 → /qb 前缀。 */
-    private val qbBase: String
+    internal val qbBase: String
         get() {
             val origin = mainOrigin()
             val uri = try {
@@ -628,7 +496,7 @@ object QbClient {
             }
         }
 
-    private fun requestRaw(
+    internal fun requestRaw(
         method: String,
         url: String,
         token: String?,

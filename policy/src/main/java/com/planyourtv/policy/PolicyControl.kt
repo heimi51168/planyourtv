@@ -53,6 +53,8 @@ enum class RejectReason {
     HOSTED_MANUAL_REMOTE_ONLY,
     STALE_EPOCH,
     PARENT_OVERRIDE,
+    /** A LOCAL parent force lock is active; every start/confirm/resume path is closed. */
+    FORCE_LOCKED,
     BUSY,
     /** A quiz round is on screen or settling; a remote start must not interrupt it. */
     QUIZ_ACTIVE,
@@ -78,6 +80,38 @@ enum class RejectReason {
     INVALID_SCOPE,
     STALE_VERSION,
     INVALID_COMMAND,
+}
+
+/** Why a LOCAL parent force lock ended. */
+enum class ForceLockEndReason {
+    EXPIRED,
+    USER_CANCEL,
+    MODE_SWITCH,
+    RESET,
+}
+
+/** Fail-closed reasons for starting a LOCAL parent force lock. */
+enum class ForceLockRejectReason {
+    /** The executor has not finished its startup recovery yet. */
+    NOT_READY,
+    /** The active data source is not the LOCAL child mode. */
+    NOT_LOCAL,
+    /** LOCAL is active, but the child guard is not in a lockable phase. */
+    NOT_CHILD_MODE,
+    PARENT_OVERRIDE,
+    SETUP_REQUIRED,
+    PIN_NOT_SET,
+    INVALID_DURATION,
+}
+
+/** Result of a parent force-lock start. Rejections are returned, never thrown. */
+sealed interface ForceLockStartResult {
+    data object Started : ForceLockStartResult
+
+    /** A valid lease already exists; the caller must not extend or replace it. */
+    data object AlreadyActive : ForceLockStartResult
+
+    data class Rejected(val reason: ForceLockRejectReason) : ForceLockStartResult
 }
 
 /** Result of a local or remote entertainment start. Rejections are returned, never thrown. */

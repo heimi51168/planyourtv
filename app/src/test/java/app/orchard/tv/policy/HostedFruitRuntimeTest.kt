@@ -2,6 +2,7 @@ package app.orchard.tv.policy
 
 import android.app.Application
 import android.os.PowerManager
+import com.planyourtv.policy.FruitAccountRules
 import com.planyourtv.policy.HostedFruitFacts
 import com.planyourtv.policy.LocalPolicyStore
 import com.planyourtv.policy.LocalRules
@@ -22,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * The hosted fruit projection is a HOSTED cache like any other: it drives the cloud rule guard's
@@ -62,18 +64,24 @@ class HostedFruitRuntimeTest {
 
     private fun facts(
         member: Long = memberId,
+        feature: Boolean = true,
         route: Boolean = true,
         rate: Int = 2,
         available: Long = 1234L,
         maxFruits: Int = 5,
         dailyRemaining: Int = 3,
+        blockers: List<String> = emptyList(),
     ) = HostedFruitFacts(
         memberId = member,
+        featureEnabled = feature,
         routeEnabled = route,
         exchangeRateMinutesPerFruit = rate,
+        balanceType = "新增可用",
+        balanceTypeLabel = "新增储备",
         availableFruitHundredths = available,
         maxFruits = maxFruits,
         dailyRemaining = dailyRemaining,
+        blockers = blockers,
         fetchedAtEpochMs = System.currentTimeMillis(),
     )
 
@@ -83,7 +91,7 @@ class HostedFruitRuntimeTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, localRules()))
         assertTrue(
             LocalPolicyRuntime.enterHostedMode(LocalRuleSets.from(cloudRules()), 1L, memberId),
@@ -122,16 +130,61 @@ class HostedFruitRuntimeTest {
     }
 
     @Test
-    fun aDisabledCloudRouteHidesTheCardEvenWithABalance() {
+    fun aDisabledProductHidesTheCardEvenWithABalance() {
         assertTrue(
             LocalPolicyRuntime.setHostedFruitFacts(
-                facts(route = false, available = 5000L, maxFruits = 0),
+                facts(feature = false, route = false, available = 5000L, maxFruits = 0),
             ),
         )
 
         val fruit = requireNotNull(state().unlockRoutePlan).fruit
         assertFalse(fruit.visible)
         assertEquals(UnlockRouteReason.SWITCH_OFF, fruit.reason)
+    }
+
+    /**
+     * A zero balance is not a missing feature: the row must stay visible with its reason so a
+     * child (and a tester) does not read the missing row as a bug. Only the wheel is withheld.
+     */
+    @Test
+    fun aZeroBalanceKeepsTheCardVisibleButNotExchangeable() {
+        assertTrue(
+            LocalPolicyRuntime.setHostedFruitFacts(
+                facts(route = false, available = 0L, maxFruits = 0),
+            ),
+        )
+
+        val fruit = requireNotNull(state().unlockRoutePlan).fruit
+        assertTrue(fruit.visible)
+        assertFalse(fruit.available)
+        assertEquals(UnlockRouteReason.BALANCE_EMPTY, fruit.reason)
+    }
+
+    /**
+     * The orchard can refuse for reasons that are not a zero balance (check-in, threshold,
+     * quota). Those reasons must reach both the planner and the UI instead of collapsing into
+     * the generic "not enough fruit" ceiling.
+     */
+    @Test
+    fun hostedBlockersKeepTheirReasonAndDisplayMetadata() {
+        val blocker = "先完成今天的打卡任务才能解锁娱乐时长"
+        assertTrue(
+            LocalPolicyRuntime.setHostedFruitFacts(
+                facts(
+                    route = false,
+                    available = 1234L,
+                    maxFruits = 0,
+                    blockers = listOf(blocker),
+                ),
+            ),
+        )
+
+        assertEquals("新增可用", state().fruitBalanceType)
+        assertEquals(listOf(blocker), state().fruitBlockers)
+        val fruit = requireNotNull(state().unlockRoutePlan).fruit
+        assertTrue(fruit.visible)
+        assertFalse(fruit.available)
+        assertEquals(UnlockRouteReason.HOSTED_BLOCKED, fruit.reason)
     }
 
     @Test
@@ -143,10 +196,16 @@ class HostedFruitRuntimeTest {
         LocalPolicyRuntime.reloadActiveSubject()
 
         assertEquals(0L, state().fruitAvailableFruitHundredths)
-        assertEquals(0, state().fruitExchangeRateMinutesPerFruit)
-        // The LOCAL account is absent, not a copy of the cloud balance.
+        // A missing LOCAL ledger projects its own empty account at the default rate, never the
+        // hosted 2-minute rate.
+        assertEquals(FruitAccountRules.DEFAULT_RATE, state().fruitExchangeRateMinutesPerFruit)
+        // HOSTED display metadata must not survive either.
+        assertEquals("", state().fruitBalanceType)
+        assertTrue(state().fruitBlockers.isEmpty())
+        // The LOCAL account is empty, not a copy of the cloud balance: zero fruit reads as
+        // BALANCE_EMPTY so the child is told how to get fruit.
         assertEquals(
-            UnlockRouteReason.ACCOUNT_DISABLED,
+            UnlockRouteReason.BALANCE_EMPTY,
             requireNotNull(state().unlockRoutePlan).fruit.reason,
         )
     }
@@ -163,6 +222,7 @@ class HostedFruitRuntimeTest {
 
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         assertEquals(0L, state().fruitAvailableFruitHundredths)
-        assertEquals(0, state().fruitExchangeRateMinutesPerFruit)
+        // The local side never had a ledger: it projects the empty default, not the cloud rate.
+        assertEquals(FruitAccountRules.DEFAULT_RATE, state().fruitExchangeRateMinutesPerFruit)
     }
 }

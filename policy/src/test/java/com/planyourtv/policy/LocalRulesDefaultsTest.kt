@@ -23,14 +23,12 @@ class LocalRulesDefaultsTest {
             dayGroups = listOf(
                 LocalDayGroup(
                     days = listOf(1, 2, 3, 4, 5),
-                    studyWindows = listOf(allDay),
                     studyDailyLimitMinutes = 30,
                     entertainmentWindows = listOf(allDay),
                     entertainmentDailyLimitMinutes = 60,
                 ),
                 LocalDayGroup(
                     days = listOf(6, 7),
-                    studyWindows = listOf(allDay),
                     studyDailyLimitMinutes = null,
                     entertainmentWindows = listOf(allDay),
                     entertainmentDailyLimitMinutes = 120,
@@ -59,7 +57,6 @@ class LocalRulesDefaultsTest {
     fun firstRunUsesAllDayWithUnlimitedQuotas() {
         val allDay = LocalTimeWindow(0, 24 * 60)
         for (group in LocalRules.DEFAULTS.dayGroups) {
-            assertEquals(allDay, group.studyWindows.single())
             assertEquals(allDay, group.entertainmentWindows.single())
             assertNull(group.studyDailyLimitMinutes)
             assertNull(group.entertainmentDailyLimitMinutes)

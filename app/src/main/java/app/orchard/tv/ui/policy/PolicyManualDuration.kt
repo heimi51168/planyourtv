@@ -1,6 +1,6 @@
 package app.orchard.tv.ui.policy
 
-import app.orchard.tv.policy.ManualSessionLimits
+import com.planyourtv.runtime.ManualSessionLimits
 
 /**
  * The one-off session length is a continuous 5-minute wheel rather than a fixed set of choices.

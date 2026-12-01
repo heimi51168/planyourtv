@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -34,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
-import app.orchard.tv.policy.PolicyInstalledApp
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Glyph
@@ -43,6 +43,7 @@ import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.ALL_VALID_APP
 import com.planyourtv.policy.LocalRules
+import com.planyourtv.runtime.PolicyInstalledApp
 
 internal const val APP_PICKER_COLUMNS = 5
 
@@ -72,7 +73,7 @@ internal fun buildAppPickerEntries(
 ): List<AppPickerEntry> = buildList {
     if (!study) add(AppPickerEntry.AllApps)
     installed.forEach { app ->
-        add(AppPickerEntry.App(app.packageName, app.label, app.icon, installed = true))
+        add(AppPickerEntry.App(app.packageName, app.label, app.icon?.asImageBitmap(), installed = true))
     }
     val selected = when {
         study -> rules.effectiveStudyPackages

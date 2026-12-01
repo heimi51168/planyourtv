@@ -69,7 +69,7 @@ class SubjectProvisioningTest {
         val unusable = LocalRuleSets.from(LocalRules.DEFAULTS).copy(
             manual = LocalRuleSet(
                 dayGroups = LocalRules.DEFAULTS.dayGroups.map {
-                    it.copy(studyWindows = emptyList(), entertainmentWindows = emptyList())
+                    it.copy(entertainmentWindows = emptyList())
                 },
             ),
         )

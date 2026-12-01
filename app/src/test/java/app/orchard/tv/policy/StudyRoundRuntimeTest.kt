@@ -2,17 +2,19 @@ package app.orchard.tv.policy
 
 import android.app.Application
 import android.os.PowerManager
-import app.orchard.tv.quiz.QuizLaunchTarget
+import com.planyourtv.quiz.QuizLaunchTarget
 import com.planyourtv.policy.BootEvidence
 import com.planyourtv.policy.LocalPolicyStore
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
+import com.planyourtv.policy.LockReason
 import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.SavedStudyRound
 import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.policy.SessionState
 import com.planyourtv.policy.TvStore
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,10 +26,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * A focus round is only a timer: it starts no entertainment session and writes no ledger until
- * it completes. Every study app is timed by the study window/quota; only the reward switch
+ * it completes. Every study app is timed by the available window and study quota; only the reward switch
  * decides whether a full focus round turns into entertainment time.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -41,23 +44,34 @@ class StudyRoundRuntimeTest {
 
     private fun powerManager() = shadowOf(app.getSystemService(PowerManager::class.java))
 
+    /** A one-hour window that cannot contain the current minute. */
+    private fun closedWindow(): LocalTimeWindow {
+        val minute = LocalDateTime.now().let { it.hour * 60 + it.minute }
+        val start = when {
+            minute < 60 -> 60
+            minute < 13 * 60 -> minute + 60
+            else -> 0
+        }
+        return LocalTimeWindow(start, start + 60)
+    }
+
     private fun rules(
         entertainmentLimit: Int? = 60,
         studyLimit: Int? = 2,
         studyMinutes: Int = 1,
         rewardMinutes: Int = 1,
-        studyWindows: List<LocalTimeWindow> = listOf(LocalTimeWindow(0, 24 * 60)),
+        restMinutes: Int = 0,
+        availableWindows: List<LocalTimeWindow> = listOf(LocalTimeWindow(0, 24 * 60)),
     ) = LocalRules(
         dayGroups = LocalRules.fromLegacyWeekdayWeekend(
-            weekdayWindows = listOf(LocalTimeWindow(0, 24 * 60)),
-            weekendWindows = listOf(LocalTimeWindow(0, 24 * 60)),
+            weekdayWindows = availableWindows,
+            weekendWindows = availableWindows,
             weekdayLimitMinutes = entertainmentLimit,
             weekendLimitMinutes = entertainmentLimit,
-            studyWindows = studyWindows,
             studyLimitMinutes = studyLimit,
         ),
         sessionLimitMinutes = 20,
-        restMinutes = 0,
+        restMinutes = restMinutes,
         allowedPackages = setOf(videoPackage),
         studyPackages = setOf(studyPackage),
         // Study rounds are opt-in since 2.0.001; the master-switch test overrides this.
@@ -77,7 +91,7 @@ class StudyRoundRuntimeTest {
     }
 
     private fun startRuntime(rules: LocalRules = rules()) {
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         LocalPolicyRuntime.activate()
@@ -86,7 +100,7 @@ class StudyRoundRuntimeTest {
     private fun restartProcess() {
         LocalPolicyRuntime.debugSimulateProcessRestart()
         powerManager().setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         LocalPolicyRuntime.activate()
     }
 
@@ -246,6 +260,90 @@ class StudyRoundRuntimeTest {
     }
 
     @Test
+    fun aNewRoundIsRejectedWhileTheRestIntervalIsRunning() {
+        startRuntime(rules(restMinutes = 10))
+        // Earn a rest through a short in-plan entertainment session, then end it early.
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startManualSession(10 * 60L),
+        )
+        repeat(5) { LocalPolicyRuntime.onTick() }
+        assertTrue(LocalPolicyRuntime.endSessionByUser())
+        assertTrue(state().restRemainingSeconds > 0L)
+        assertEquals(LockReason.RESTING, state().lockReason)
+
+        assertEquals(
+            SessionStartResult.Rejected(RejectReason.RESTING),
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+        assertNull(state().studyRound)
+        assertNull(LocalPolicyStore.loadStudyRound())
+    }
+
+    @Test
+    fun completedStudyTimeArmsTheRestInterval() {
+        // No entertainment quota, so the reward attempt is skipped and the round runs to its
+        // end; the completed study time must still earn the rest.
+        startRuntime(rules(restMinutes = 10, entertainmentLimit = 0, studyLimit = 2))
+
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+        repeat(60) { LocalPolicyRuntime.onTick() }
+        assertNotNull(state().studyRound)
+        repeat(60) { LocalPolicyRuntime.onTick() }
+
+        assertNull(state().studyRound)
+        assertTrue(state().restRemainingSeconds > 0L)
+        assertEquals(LockReason.RESTING, state().lockReason)
+        assertEquals(
+            SessionStartResult.Rejected(RejectReason.RESTING),
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+    }
+
+    @Test
+    fun childExitArmsTheRestIntervalAndItSurvivesARestart() {
+        startRuntime(rules(restMinutes = 10))
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+        repeat(5) { LocalPolicyRuntime.onTick() }
+
+        assertTrue(LocalPolicyRuntime.cancelStudyRound("CHILD_EXIT", applyRest = true))
+        assertNull(state().studyRound)
+        assertTrue(state().restRemainingSeconds > 0L)
+        assertEquals(LockReason.RESTING, state().lockReason)
+        assertEquals(
+            SessionStartResult.Rejected(RejectReason.RESTING),
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+
+        // The break cursor is written into the runtime ledger, so a restart cannot erase it.
+        restartProcess()
+        assertTrue(state().restRemainingSeconds > 0L)
+    }
+
+    @Test
+    fun anInternalCancelDoesNotStartARest() {
+        // Window close, day rollover and mode switches are bookkeeping cancels, not child
+        // exits: they must not insert a break the rules did not ask for.
+        startRuntime(rules(restMinutes = 10))
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+        repeat(5) { LocalPolicyRuntime.onTick() }
+
+        assertTrue(LocalPolicyRuntime.cancelStudyRound("WINDOW_CLOSED", bringHome = true))
+
+        assertNull(state().studyRound)
+        assertEquals(0L, state().restRemainingSeconds)
+    }
+
+    @Test
     fun aSameBootRestoreKeepsTheSavedTimeAndAlwaysStaysPaused() {
         startRuntime()
         assertEquals(
@@ -303,8 +401,8 @@ class StudyRoundRuntimeTest {
     }
 
     @Test
-    fun aClosedStudyWindowIsRejectedBeforeStarting() {
-        startRuntime(rules(studyWindows = emptyList()))
+    fun aClosedAvailableWindowIsRejectedBeforeStarting() {
+        startRuntime(rules(availableWindows = listOf(closedWindow())))
 
         val result = LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage)
 

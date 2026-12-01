@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import app.orchard.tv.guard.HomeGuardService
+import com.planyourtv.policy.PolicyFlowTrace
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,13 +75,43 @@ object PolicyPanelRefresh {
 
     fun afterRemoteChange() {
         // The lock screen is the only screen this is for; another app must not get a BACK.
-        if (!HomeGuardService.isAerialResumed()) return
-        if (overlayOpen) return
+        if (!HomeGuardService.isAerialResumed()) {
+            PolicyFlowTrace.event("panel.nudge", "action" to "skip", "reason" to "notResumed")
+            return
+        }
+        if (overlayOpen) {
+            PolicyFlowTrace.event("panel.nudge", "action" to "skip", "reason" to "overlayOpen")
+            return
+        }
         val now = SystemClock.uptimeMillis()
-        if (now - lastKeyAt < RECENT_KEY_MS) return
-        if (now - nudgedAt < NUDGE_GAP_MS) return
+        if (now - lastKeyAt < RECENT_KEY_MS) {
+            PolicyFlowTrace.event(
+                "panel.nudge",
+                "action" to "skip",
+                "reason" to "recentKey",
+                "ageMs" to (now - lastKeyAt),
+            )
+            return
+        }
+        if (now - nudgedAt < NUDGE_GAP_MS) {
+            PolicyFlowTrace.event(
+                "panel.nudge",
+                "action" to "skip",
+                "reason" to "gap",
+                "sinceMs" to (now - nudgedAt),
+            )
+            return
+        }
         nudgedAt = now
         HomeGuardService.nudgePanel()
-        main.postDelayed({ _revision.value++ }, REDRAW_MS)
+        PolicyFlowTrace.event("panel.nudge", "action" to "back", "redrawMs" to REDRAW_MS)
+        main.postDelayed({
+            _revision.value++
+            PolicyFlowTrace.event(
+                "panel.redraw",
+                "revision" to _revision.value,
+                "ms" to REDRAW_MS,
+            )
+        }, REDRAW_MS)
     }
 }

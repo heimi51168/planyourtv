@@ -1,14 +1,17 @@
 package app.orchard.tv.policy.web
 
 import android.os.PowerManager
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.policy.TvRuntimeHost
 import app.orchard.tv.policy.PolicyModeCoordinator
-import app.orchard.tv.quiz.QuizAccess
+import com.planyourtv.web.QuizAccess
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.TvStore
+import com.planyourtv.web.ParentSensitiveAuth
+import com.planyourtv.web.ParentWebAccess
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,8 +26,8 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * V32 sensitive PIN proofs. The page login already proves the PIN, so these tests focus on
- * the narrow extra layer: scope and editor binding, expiry, single use, the default-PIN
- * rejection and the limiter shared with the single timer.
+ * the narrow extra layer: scope and editor binding, expiry, single use and the limiter
+ * shared with the single timer.
  */
 @RunWith(RobolectricTestRunner::class)
 class ParentSensitiveAuthTest {
@@ -50,10 +53,11 @@ class ParentSensitiveAuthTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
+        ParentWebAccess.install(app, TvWebHost())
         ParentSensitiveAuth.resetForTest()
         QuizAccess.onPinReset()
     }
@@ -242,16 +246,14 @@ class ParentSensitiveAuthTest {
     }
 
     @Test
-    fun defaultPinIsRejectedWithoutIssuingAProofOrCountingAFailure() {
+    fun builtInPinValueIssuesAProofLikeAnyOtherPin() {
         LocalPolicyRuntime.setPin("123456")
         val now = System.currentTimeMillis()
-        // The correct PIN is still the built-in value, so it must not become a proof.
-        val result = failure(verify(pinValue = "123456", nowMs = now))
-        assertEquals("DEFAULT_PIN", result.code)
+        val proof = token(verify(pinValue = "123456", nowMs = now))
         assertEquals(0L, QuizAccess.sensitiveActionLockedSeconds())
         assertEquals(
-            ParentSensitiveAuth.Status.REQUIRED,
-            ParentSensitiveAuth.check(null, ParentSensitiveAuth.Scope.USER_EDIT, editor, now),
+            ParentSensitiveAuth.Status.OK,
+            ParentSensitiveAuth.check(proof, ParentSensitiveAuth.Scope.USER_EDIT, editor, now),
         )
     }
 

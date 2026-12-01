@@ -1,5 +1,6 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.quiz.*
 import android.util.Log
 import app.orchard.tv.policy.PolicyCloud
 import com.planyourtv.policy.PolicyRuntime
@@ -112,7 +113,7 @@ object QuizConfigSync {
         // A local READY session from the old publish flow becomes bank rows
         // before the TV switches to the cloud source.
         QuizRecovery.importLegacyLocalReady(now)
-        CloudQuizPreparer.discardCloudState(deviceNo)
+        CloudQuizPreparer.discardCloudState()
         // 新家庭：清掉上一个家庭的 QCD 云端缓存与 active；本机 QCD 保留。
         QuizConfigDocumentSync.onBindingConfirmed()
         synchronized(stateLock) {
@@ -308,7 +309,7 @@ object QuizConfigSync {
             session.status == QuizSessionStatus.READY &&
             session.source == QbClient.CLOUD_SESSION_SOURCE
         if (readyCloud && !deviceNo.isNullOrBlank()) {
-            CloudQuizPreparer.discardCloudState(deviceNo)
+            CloudQuizPreparer.discardCloudState()
         } else {
             QbClient.invalidateSession()
         }

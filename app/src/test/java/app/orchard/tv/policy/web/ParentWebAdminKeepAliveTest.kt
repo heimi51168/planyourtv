@@ -1,6 +1,8 @@
 package app.orchard.tv.policy.web
 
 import android.content.Context
+import com.planyourtv.web.ParentWebAccess
+import com.planyourtv.web.ParentWebAdmin
 import fi.iki.elonen.NanoHTTPD
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -32,6 +34,7 @@ class ParentWebAdminKeepAliveTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        ParentWebAccess.install(context, TvWebHost())
         server = object : NanoHTTPD(0) {
             override fun serve(session: IHTTPSession): Response {
                 val routed = ParentWebAdmin.handle(context, session, session.uri)

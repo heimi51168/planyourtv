@@ -11,7 +11,7 @@
     <string name="policy_parent_switch_remote">Қашықтан режимге ауысу</string>
     <string name="policy_parent_bound">Байланған</string>
     <string name="policy_parent_unbound">Байланбаған</string>
-    <string name="policy_parent_phone_manage">Телефоннан басқару › Уақыт пен қолданбалар Family Check-in ішінде</string>
+    <string name="policy_parent_phone_manage">Телефоннан басқару › Уақыт пен қолданбалар Youxiaobei Orchard ішінде</string>
     <string name="policy_parent_pin_pending">Жергілікті құрылғы әкімшісінің құпиясөзі бұлтпен синхрондауды күтуде</string>
     <string name="policy_parent_pin_sync">Синхрондау</string>
     <string name="policy_parent_pin_sync_hint">Синхрондауды аяқтау үшін онлайн кезде ағымдағы құрылғы әкімшісінің құпиясөзін енгізіңіз.</string>
@@ -20,7 +20,7 @@
     <string name="policy_parent_enable_remote">Бұлтты қорғауды қосу</string>
     <string name="policy_parent_enable_local">Жергілікті режимді қосу</string>
     <string name="policy_parent_settings">Ата-ана баптаулары</string>
-    <string name="policy_parent_remote_need_bind">Телефоннан уақыт пен қолданбаларды басқару үшін Family Check-in-ты байланыстырыңыз.</string>
+    <string name="policy_parent_remote_need_bind">Телефоннан уақыт пен қолданбаларды басқару үшін Youxiaobei Orchard-ты байланыстырыңыз.</string>
     <string name="policy_parent_remote_end_hint">Ағымдағы сессияны телефоннан аяқтаңыз.</string>
     <string name="policy_parent_pin_sync_failed">Синхрондау сәтсіз. Желіні тексеріп, қайталаңыз.</string>
 
@@ -70,13 +70,13 @@
     <string name="policy_parent_focus_hint">↑↓ таңдау · ←→ реттеу · Back — бір деңгей жоғары</string>
     <string name="policy_parent_rail_hint">↑↓ таңдау · OK растау · → кіру</string>
     <string name="policy_parent_off_desc">Қосу кезінде әдепкі бойынша жергілікті балалар режимі офлайн аралықтар мен шектеулермен қосылады.</string>
-    <string name="policy_parent_off_bound">Family Check-in байланған; қосқаннан кейін бірден бұлтты қорғауға ауысуға болады.</string>
+    <string name="policy_parent_off_bound">Youxiaobei Orchard байланған; қосқаннан кейін бірден бұлтты қорғауға ауысуға болады.</string>
     <string name="policy_parent_off_hint">Сол жақтағы қосқышты қосу үшін OK басыңыз.</string>
     <string name="policy_parent_bind_mini">Шағын қолданбаны ашу</string>
-    <string name="policy_parent_bind_mini_caption">Family Check-in-ты ашу үшін WeChat-та сканерлеңіз</string>
+    <string name="policy_parent_bind_mini_caption">Youxiaobei Orchard-ты ашу үшін WeChat-та сканерлеңіз</string>
     <string name="policy_parent_bind_tv">Осы теледидарды байланыстыру</string>
     <string name="policy_parent_bind_tv_caption">Шағын қолданба сканері</string>
-    <string name="policy_parent_bind_step1">① Family Check-in-ты ашу үшін WeChat-та сканерлеңіз</string>
+    <string name="policy_parent_bind_step1">① Youxiaobei Orchard-ты ашу үшін WeChat-та сканерлеңіз</string>
     <string name="policy_parent_bind_step2">Осы байланыстыру кодын шағын қолданбамен сканерлеңіз</string>
     <string name="policy_parent_bind_step3">③ Байланғаннан кейін телефоннан басқарыңыз</string>
     <string name="policy_parent_bind_stays_local">Байланыстыру кезінде теледидар қорғауда қалады</string>
@@ -84,7 +84,7 @@
     <string name="policy_parent_tutorial_play">Обмен туралы бейнені ойнату</string>
     <string name="policy_parent_tutorial_steps">Обмен қадамдарын көру</string>
     <string name="policy_parent_tutorial_placeholder">Бейне жақында қосылады; төмендегі қадамдарды орындаңыз</string>
-    <string name="policy_parent_redeem_step1">① WeChat-та Family Check-in-ты ашыңыз</string>
+    <string name="policy_parent_redeem_step1">① WeChat-та Youxiaobei Orchard-ты ашыңыз</string>
     <string name="policy_parent_redeem_step2">② Фрукт уақытын алу үшін отбасылық топта белгілеу жасаңыз</string>
     <string name="policy_parent_redeem_step3">③ «Тілектер» бөлімінде «Теледидар» тілегін ашыңыз</string>
     <string name="policy_parent_redeem_step4">④ Теледидарға оралып, таймерді растаңыз</string>

@@ -1,8 +1,9 @@
 package app.orchard.tv.policy.web
 
 import android.app.Application
-import app.orchard.tv.policy.FamilyHub
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.FamilyHub
+import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.policy.TvRuntimeHost
 import app.orchard.tv.policy.MemberSwitchAuth
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SwitchProtectionSettings
@@ -12,6 +13,8 @@ import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.SwitchProtection
 import com.planyourtv.policy.TvStore
+import com.planyourtv.web.ParentCenterActions
+import com.planyourtv.web.ParentWebAccess
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -54,9 +57,10 @@ class GlobalSwitchProtectionTest {
         SwitchProtectionSettings.debugResetForTest()
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(parentPin, rules()))
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
+        ParentWebAccess.install(app, TvWebHost())
         ParentCenterActions.install(app)
         SwitchProtectionSettings.install(app)
     }
@@ -65,6 +69,7 @@ class GlobalSwitchProtectionTest {
     fun tearDown() {
         SwitchProtectionSettings.debugResetForTest()
         ParentCenterActions.stop()
+        ParentWebAccess.stop()
         PolicyModeCoordinator.debugForceMode(PolicyMode.NONE)
         LocalPolicyRuntime.debugResetForTest()
     }

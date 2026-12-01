@@ -1,12 +1,17 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.quiz.*
 import android.util.Log
 import com.planyourtv.policy.PolicyFlowTrace
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.quiz.QuizConfig
 import com.planyourtv.policy.quiz.QuizItem
 import com.planyourtv.policy.quiz.QuizSession
 import com.planyourtv.policy.quiz.QuizSessionStatus
 import com.planyourtv.policy.quiz.QuizVisual
+import com.planyourtv.quiz.QuizQuestionCache
+import com.planyourtv.quiz.QuizTtsCache
+import com.planyourtv.quiz.QuizVisualAssetStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -18,24 +23,28 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.security.MessageDigest
 
 /**
- * Prepares one cloud round for the source-agnostic cache.
+ * Prepares one cloud round on the unified QB run lifecycle.
  *
- * The engine never calls QB. This is the only cloud question source: it makes
- * sure the previous attempt is closed, pulls the next set, writes it to
- * [QuizQuestionCache] and leaves a READY session whose id encodes the attempt.
- * A bound TV always goes through here; an unbound TV keeps the local QR flow.
+ * The engine still never calls QB directly: this object opens (or resumes) the
+ * round through [CloudRunClient] — the same main-backend `quiz-unlock/runs` +
+ * QB `quiz/runs` API the phone uses — and leaves a READY session whose items
+ * carry no answers. Grading, extra practice, and settlement all stay on the
+ * server; the TV only renders and submits. A bound TV always goes through
+ * here; an unbound TV keeps the local QR flow and never touches the network.
  *
- * Reuse rule: if the existing READY session and the cache both belong to the
- * same unexpired attempt, the round is returned as-is. That makes retrying the
- * start button (or reopening the page) free instead of burning another pull.
- * The reuse also requires the same QCD revision, day profile and level, so a
- * parent edit made before the first tap is never executed with stale rules.
+ * Reuse rule: if the existing READY unified session belongs to the same
+ * unexpired run and the same QCD revision / day profile / level, it is
+ * returned as-is. Everything else is dropped before opening a new round; a
+ * legacy (pre-run) cloud READY session is discarded explicitly, never
+ * consumed as a fallback.
  */
 object CloudQuizPreparer {
     private const val TAG = "CloudQuizPreparer"
     private const val VISUAL_DOWNLOAD_CONCURRENCY = 4
+    private const val QB_STATUS_IN_PROGRESS = "IN_PROGRESS"
     private val prepareMutex = Mutex()
 
     sealed interface Outcome {
@@ -75,22 +84,13 @@ object CloudQuizPreparer {
      * or disappears. Only cloud scopes and a cloud session are touched: a local
      * bank (and a local round in progress) must survive binding changes.
      */
-    fun discardCloudState(deviceNo: String? = null) {
+    fun discardCloudState() {
         val session = QuizSessionStore.loadSession()
         val cloudSession = session?.takeIf { it.source == QbClient.CLOUD_SESSION_SOURCE }
-        cloudSession?.let { QuizCloudOutbox.attemptUidOf(it.id)?.let(QuizCloudOutbox::reset) }
-        QuizCloudOutbox.reset()
-        if (deviceNo.isNullOrBlank()) {
-            QuizQuestionCache.clearCloudScopes()
-        } else {
-            QuizQuestionCache.migrateLegacyCloudScope(deviceNo)
-            QuizQuestionCache.clearBank(
-                QuizQuestionCache.cloudScope(deviceNo),
-                QuizQuestionCache.ClearMode.ALL,
-            )
-        }
+        // Legacy pre-unified cloud pools (`cloud:*` banks) are never read again.
+        QuizQuestionCache.clearCloudScopes()
         if (cloudSession != null) {
-            // Stop the current cloud utterance before its attempt disappears.
+            // Stop the current cloud utterance before its round disappears.
             QuizSpeechPlayer.stop()
             QuizSessionStore.clearSession()
         }
@@ -133,80 +133,92 @@ object CloudQuizPreparer {
             )
         }
 
-        // A lost round must be finished before QB accepts another pull.
-        if (!QuizCloudOutbox.flushNow()) {
-            return Outcome.Unavailable("正在同步上一轮答题，请稍后重试")
-        }
-
         val document = plan.document
         val roundConfig = plan.config.copy(pullCount = selected.questionCount)
 
-        val current = QuizRuntime.refresh()
-        val session = current.session
+        var session = QuizRuntime.refresh().session
+        // Pre-unified READY / RUNNING cloud rounds (attempt-cache pool / outbox)
+        // can no longer be resumed: the legacy QB attempt endpoints are gone.
+        // Discard them explicitly — including RUNNING ones — instead of stranding
+        // the TV on a dead round. A SETTLING round falls through to the normal
+        // "not finished" refusal and keeps settling, never dropped.
+        if (session != null && session.source == QbClient.CLOUD_SESSION_SOURCE &&
+            session.cloudRunUid == null &&
+            (session.status == QuizSessionStatus.READY ||
+                session.status == QuizSessionStatus.RUNNING)
+        ) {
+            Log.i(
+                TAG,
+                "discarding pre-unified cloud session: id=${session.id} status=${session.status}",
+            )
+            QuizQuestionCache.clearCloudScopes()
+            QuizSpeechPlayer.stop()
+            QuizSessionStore.clearSession()
+            session = null
+        }
         if (session != null && session.status != QuizSessionStatus.READY) {
             return Outcome.Unavailable("本轮答题还没有结束，请先完成或在电视上结束它")
         }
-
-        val scope = QuizQuestionCache.cloudScope(cloud.deviceNo)
-        QuizQuestionCache.migrateLegacyCloudScope(cloud.deviceNo)
-        val cachedAttempt = QuizQuestionCache.cloudAttemptUid(scope)
-        val sessionAttempt = session?.let { QuizCloudOutbox.attemptUidOf(it.id) }
-        val reusable = session != null &&
-            session.status == QuizSessionStatus.READY &&
-            session.source == QbClient.CLOUD_SESSION_SOURCE &&
-            cachedAttempt != null &&
-            sessionAttempt == cachedAttempt &&
-            session.expiresAt > nowMs &&
-            QuizQuestionCache.availableCount(scope, nowMs) >= session.items.size &&
-            QuizVisualAssetStore.hasAllAssets(session.items) &&
-            // Freeze match: a parent edit or a different level fetches anew so
-            // the round never executes with rules the child did not see.
-            session.cloudMemberId == plan.memberId &&
-            session.qbLearnerId == plan.qbLearnerId &&
-            session.preparedLevelId == selected.id &&
-            session.docRevision == document.revision &&
-            session.docEtag == document.etag &&
-            session.levelsEtag == document.levelsEtag &&
-            session.dayType == plan.dayType.name &&
-            session.rewardProfile == plan.profile &&
-            session.config == roundConfig
-        if (reusable) {
+        if (session != null && isReusable(session, plan, selected, roundConfig, nowMs)) {
             PolicyFlowTrace.event(
                 "quiz.prepare.reuse",
+                "run" to (session.cloudRunUid ?: ""),
                 "questions" to session.items.size,
                 "expiresIn" to ((session.expiresAt - nowMs) / 1_000L),
             )
             return Outcome.Ready
         }
-
-        val previousAttempt = sessionAttempt ?: cachedAttempt
-        if (previousAttempt != null) {
-            val failure = abandonPrevious(previousAttempt)
-            if (failure != null) {
-                Log.w(TAG, "previous cloud attempt could not be closed: ${failure.message}")
-                return Outcome.Unavailable("上一轮答题还没有结束，请检查网络后重试")
-            }
+        // Anything left over is a stale local READY session: drop it explicitly
+        // and keep the local bank untouched.
+        if (session != null) {
+            Log.i(
+                TAG,
+                "dropping non-reusable READY session: id=${session.id} " +
+                    "source=${session.source} run=${session.cloudRunUid}",
+            )
+            QuizSessionStore.clearSession()
         }
-        QuizCloudOutbox.reset()
-        QuizQuestionCache.clearUnconsumed(scope)
-        QuizSessionStore.clearSession()
 
-        val set = try {
-            QbClient.fetchNext(selected.questionCount, selected.qbLevelId)
+        val opened = try {
+            CloudRunClient.open(plan, selected, cloud.deviceNo)
+        } catch (error: CloudRunClient.RunRejectedException) {
+            Log.w(TAG, "cloud run rejected: ${error.userMessage}")
+            return Outcome.Unavailable(error.userMessage)
+        } catch (error: CloudRunClient.RunExpiredException) {
+            Log.w(TAG, "cloud run is no longer resumable", error)
+            return Outcome.Unavailable("上一轮答题已经过期，请重新开始")
         } catch (error: QbClient.QbException) {
-            val message = error.businessMessage
-            Log.w(TAG, "QB refused the next set: ${error.message}")
-            return Outcome.Unavailable(message ?: "题目获取失败，请稍后重试")
+            Log.w(TAG, "cloud run open refused: ${error.message}")
+            return Outcome.Unavailable(error.businessMessage ?: "题目获取失败，请稍后重试")
         } catch (error: IOException) {
             // Protocol or transport failure: details stay in the log, never on screen.
-            Log.w(TAG, "QB next failed", error)
+            Log.w(TAG, "cloud run open failed", error)
             return Outcome.Unavailable("题目获取失败，请检查网络后重试")
         }
 
-        // Figures are prefetched before the cache/session are written. A failed
-        // picture fails the whole round explicitly: a "如图" question without
-        // its figure must never reach the child.
-        val visualItems = when (val result = attachVisuals(set)) {
+        val qbStatus = opened.state.optString("status", "").trim()
+        if (qbStatus != QB_STATUS_IN_PROGRESS) {
+            // The run was already finished elsewhere (e.g. the phone): settle it
+            // through the same finish call, then let the child start a new one.
+            val failure = finishEndedRun(opened)
+            if (failure != null) return Outcome.Unavailable(failure)
+            return Outcome.Unavailable("上一轮答题已经结束，请重新选择关卡开始")
+        }
+
+        val runItems = try {
+            CloudRunClient.parseItems(opened.state, opened.runUid, 1)
+        } catch (error: QbClient.QbContractException) {
+            Log.e(TAG, "cloud run question contract is invalid", error)
+            return Outcome.Unavailable("题目格式异常，请稍后重试")
+        } catch (error: IOException) {
+            Log.w(TAG, "cloud run question parsing failed", error)
+            return Outcome.Unavailable("题目获取失败，请检查网络后重试")
+        }
+
+        // Figures are prefetched before the session is written. A failed picture
+        // fails the whole round explicitly: a "如图" question without its figure
+        // must never reach the child.
+        val items = when (val result = attachVisuals(runItems)) {
             is VisualAttachResult.Ready -> result.items
             is VisualAttachResult.Failed -> {
                 Log.w(TAG, "question figure failed: ${result.reason}")
@@ -215,23 +227,16 @@ object CloudQuizPreparer {
             }
         }
 
-        // The member config owns the answer window. QB's per-question timer is
-        // the question's own default and must not override the parent setting.
-        val timeLimitSec = document.rules.timeLimitSec
-        val items = visualItems.map {
-            it.copy(timeLimitSec = timeLimitSec, recommendedTimeSec = timeLimitSec)
-        }
-        if (!QuizQuestionCache.replaceCloudSet(set.attemptUid, items, set.expiresAt, scope, nowMs)) {
-            return Outcome.Unavailable("题目保存失败，请重试")
-        }
+        // The QB-snapshot question keeps the server's own answer window and type;
+        // the TV must not re-time or re-type it.
         val prepared = QuizSession(
-            id = QbClient.SESSION_ID_PREFIX + set.attemptUid,
+            id = unifiedSessionId(opened.runUid),
             source = QbClient.CLOUD_SESSION_SOURCE,
             createdAt = nowMs,
             updatedAt = nowMs,
-            expiresAt = set.expiresAt,
+            expiresAt = opened.runExpiresAt,
             status = QuizSessionStatus.READY,
-            config = roundConfig,
+            config = roundConfig.copy(pullCount = items.size),
             docRevision = document.revision,
             docEtag = document.etag,
             levelsEtag = document.levelsEtag,
@@ -240,49 +245,103 @@ object CloudQuizPreparer {
             cloudMemberId = plan.memberId,
             qbLearnerId = plan.qbLearnerId,
             preparedLevelId = selected.id,
+            cloudRunUid = opened.runUid,
+            cloudRunToken = opened.credential.token,
+            cloudRunTokenExpiresAt = opened.credential.tokenExpiresAt,
+            cloudRunRequest = opened.requestJson,
             items = items,
         )
         if (!QuizSessionStore.saveSession(prepared)) {
-            // Compensation: the cache must not outlive a session that cannot be read.
-            QuizQuestionCache.clearUnconsumed(scope)
             return Outcome.Unavailable("题目保存失败，请重试")
         }
-        QuizCloudOutbox.begin(set.attemptUid)
         runCatching {
             QuizVisualAssetStore.prune(QuizVisualAssetStore.protectedShas(items))
         }.onFailure { Log.w(TAG, "question figure cache cleanup failed", it) }
         QuizRuntime.refresh()
         PolicyFlowTrace.event(
             "quiz.prepare.fetched",
-            "attempt" to set.attemptUid,
+            "run" to opened.runUid,
             "level" to selected.id,
             "questions" to items.size,
-            "requested" to set.requested,
-            "available" to set.available,
+            "revision" to document.revision,
         )
         Log.i(
             TAG,
-            "cloud round prepared: attempt=${set.attemptUid} level=${selected.id} " +
-                "questions=${items.size} requested=${set.requested} " +
-                "available=${set.available} revision=${document.revision}",
+            "cloud round prepared: run=${opened.runUid} level=${selected.id} " +
+                "questions=${items.size} revision=${document.revision}",
         )
         return Outcome.Ready
     }
 
-    private sealed interface VisualAttachResult {
+    /**
+     * A READY unified session is reusable only when it still describes this run
+     * and this round: same unexpired run, same frozen member/level/document/day
+     * profile, unanswered items, and every figure still on disk.
+     */
+    private fun isReusable(
+        session: QuizSession,
+        plan: QuizCloudRoundPlan,
+        selected: QuizCloudLevel,
+        roundConfig: QuizConfig,
+        nowMs: Long,
+    ): Boolean {
+        val document = plan.document
+        return session.status == QuizSessionStatus.READY &&
+            session.source == QbClient.CLOUD_SESSION_SOURCE &&
+            session.cloudRunUid != null &&
+            session.expiresAt > nowMs &&
+            session.cloudMemberId == plan.memberId &&
+            session.qbLearnerId == plan.qbLearnerId &&
+            session.preparedLevelId == selected.id &&
+            session.docRevision == document.revision &&
+            session.docEtag == document.etag &&
+            session.levelsEtag == document.levelsEtag &&
+            session.dayType == plan.dayType.name &&
+            session.rewardProfile == plan.profile &&
+            session.config.copy(pullCount = roundConfig.pullCount) == roundConfig &&
+            session.items.isNotEmpty() &&
+            session.items.all { !it.answerKnown } &&
+            QuizVisualAssetStore.hasAllAssets(session.items)
+    }
+
+    /**
+     * Settles a run that was already FINISHED / SETTLED when the TV opened it.
+     * Returns a user-facing message when the retry did not go through.
+     */
+    private fun finishEndedRun(opened: CloudRunClient.OpenedRun): String? = try {
+        CloudRunClient.finishEnded(opened)
+        Log.i(TAG, "already-ended cloud run settled: run=${opened.runUid}")
+        null
+    } catch (error: QbClient.QbException) {
+        Log.w(TAG, "already-ended cloud run could not settle: ${error.message}")
+        error.businessMessage ?: "上一轮答题还没有结算完成，请稍后重试"
+    } catch (error: IOException) {
+        Log.w(TAG, "already-ended cloud run could not settle", error)
+        "上一轮答题还没有结算完成，请稍后重试"
+    }
+
+    /** 电视内部会话 id：`sess_` + runUid 的哈希，满足会话校验且不泄露轮次原文。 */
+    private fun unifiedSessionId(runUid: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(runUid.toByteArray(Charsets.UTF_8))
+        return QbClient.SESSION_ID_PREFIX + digest.take(16).joinToString("") { "%02x".format(it) }
+    }
+
+    /** 给题项预下载图片；[answer] 为空表示题项没有配图。 */
+    internal sealed interface VisualAttachResult {
         data class Ready(val items: List<QuizItem>) : VisualAttachResult
         data class Failed(val reason: String) : VisualAttachResult
     }
 
-    private suspend fun attachVisuals(
-        set: QbClient.CloudQuestionSet,
+    internal suspend fun attachVisuals(
+        runItems: CloudRunClient.RunItems,
     ): VisualAttachResult {
-        if (set.imageUrls.isEmpty()) return VisualAttachResult.Ready(set.items)
+        if (runItems.imageUrls.isEmpty()) return VisualAttachResult.Ready(runItems.items)
         val semaphore = Semaphore(VISUAL_DOWNLOAD_CONCURRENCY)
         val outcomes = coroutineScope {
-            set.items.map { item ->
+            runItems.items.map { item ->
                 async {
-                    val url = set.imageUrls[item.questionId]
+                    val url = runItems.imageUrls[item.questionId]
                         ?: return@async Result.success(item)
                     semaphore.withPermit { downloadVisual(item, url) }
                 }
@@ -296,6 +355,27 @@ object CloudQuizPreparer {
         return VisualAttachResult.Ready(outcomes.mapNotNull { it.getOrNull() })
     }
 
+    /**
+     * [attachVisuals] 的同步版本：供已经在 `Dispatchers.Default` 里的答题引擎
+     * （加练追加题）直接调用，不能依赖 runBlocking。
+     */
+    internal fun attachVisualsNow(runItems: CloudRunClient.RunItems): VisualAttachResult {
+        if (runItems.imageUrls.isEmpty()) return VisualAttachResult.Ready(runItems.items)
+        val items = ArrayList<QuizItem>(runItems.items.size)
+        for (item in runItems.items) {
+            val url = runItems.imageUrls[item.questionId]
+            if (url == null) {
+                items += item
+                continue
+            }
+            val outcome = downloadVisual(item, url).getOrElse { failure ->
+                return VisualAttachResult.Failed(failure.javaClass.simpleName)
+            }
+            items += outcome
+        }
+        return VisualAttachResult.Ready(items)
+    }
+
     private fun downloadVisual(item: QuizItem, url: String): Result<QuizItem> = try {
         QuizVisualAssetStore.fetchImage(QuizVisualAssetStore.QB_FIGURE_ASSET_ID, url)
             .map { stored -> item.copy(visual = QuizVisual(rich = stored.visual)) }
@@ -303,31 +383,6 @@ object CloudQuizPreparer {
         throw error
     } catch (error: Exception) {
         Result.failure(error)
-    }
-
-    /**
-     * Closes the cached attempt. A terminal rejection means the server already
-     * considers it finished; only a transport error is worth retrying.
-     */
-    private fun abandonPrevious(attemptUid: String): QbClient.QbException? {
-        return try {
-            QbClient.abandonAttempt(attemptUid)
-            null
-        } catch (error: QbClient.QbException) {
-            val terminal = error.httpCode == 404 || error.apiCode == 404 ||
-                error.httpCode == 409 || error.apiCode == 409
-            if (terminal) {
-                Log.i(TAG, "cached attempt $attemptUid already closed: ${error.message}")
-                null
-            } else {
-                error
-            }
-        } catch (error: IOException) {
-            Log.w(TAG, "cached attempt $attemptUid abandon failed", error)
-            // Surface a retryable state; a plain IOException cannot carry a message
-            // to the UI, so reuse the same neutral wording.
-            QbClient.QbException(0, 0, error.message.orEmpty())
-        }
     }
 }
 

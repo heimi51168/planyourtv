@@ -34,8 +34,10 @@ object LocalFruitAccountStore {
 
     /**
      * Creates an empty LOCAL account on first use. The Web ledger and the credit API use this so
-     * a parent sees a usable account immediately; the TV execution path only uses [load] and
-     * reports a missing account as unavailable until the parent has opened or credited it.
+     * a parent sees a usable account immediately. The TV execution path only uses [load]; the
+     * lock screen projects a missing document as an empty ledger (0 fruit at the default rate)
+     * so the child sees the same "ask the parent to record an entry" prompt as a spent-down
+     * account, and an exchange still fails closed until the parent has opened or credited it.
      */
     fun loadOrCreate(memberId: String, now: Long): FruitAccountSnapshot? {
         if (!validMember(memberId) || !TvStore.isReady) return null

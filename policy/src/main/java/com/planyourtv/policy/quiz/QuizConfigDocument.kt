@@ -24,6 +24,11 @@ const val QUIZ_DOC_MIN_ANSWER_REVEAL_SEC = 5
 const val QUIZ_DOC_MAX_ANSWER_REVEAL_SEC = 120
 const val QUIZ_DOC_MIN_MAX_EARNED_SECONDS = 60
 const val QUIZ_DOC_MAX_MAX_EARNED_SECONDS = 10800
+/**
+ * One extra-practice group is a fixed size in v1. It is a product constant
+ * rather than a parent setting, so the QCD only stores on/off.
+ */
+const val QUIZ_EXTRA_PRACTICE_BATCH = 5
 /** Largest whole-minute threshold whose seconds form still fits in an Int. */
 const val QUIZ_DOC_MAX_MIN_UNLOCK_SECONDS = (Int.MAX_VALUE / 60) * 60
 const val QUIZ_DOC_MAX_DAILY_SECONDS = 36000
@@ -61,6 +66,7 @@ enum class QuizJudgeMode {
 
 enum class QuizQuestionType {
     SINGLE,
+    MULTIPLE,
     FILL,
 }
 
@@ -122,6 +128,17 @@ data class QuizLegacyRules(
     val extra: JSONObject = JSONObject(),
 )
 
+/**
+ * The optional "extra practice" entry shown at the end of one question group.
+ * The batch size is a product constant, not a parent setting, so a parent only
+ * decides whether the entry exists. Enabled by default; a missing section in
+ * an older document means the entry is available.
+ */
+data class QuizExtraPracticeRules(
+    val enabled: Boolean = true,
+    val extra: JSONObject = JSONObject(),
+)
+
 data class QuizRules(
     val questionCount: Int = 5,
     val timeLimitSec: Int = 60,
@@ -135,6 +152,7 @@ data class QuizRules(
     ),
     val subjects: List<String> = emptyList(),
     val legacy: QuizLegacyRules? = null,
+    val extraPractice: QuizExtraPracticeRules = QuizExtraPracticeRules(),
     val extra: JSONObject = JSONObject(),
 )
 
@@ -233,6 +251,12 @@ data class QuizLevelDoc(
     val questionTypes: List<QuizQuestionType> = emptyList(),
     /** Raw cloud source scopes. The TV never resolves questions from this block. */
     val sourceScopes: JSONObject? = null,
+    /**
+     * QB run scope verbatim. Cloud rounds hand it back to the main backend when
+     * creating a run; the TV never resolves questions from it. Null on local
+     * levels and on old backends that cannot restore the scope faithfully.
+     */
+    val runScope: JSONObject? = null,
     val localScope: QuizLocalScope? = null,
     val extra: JSONObject = JSONObject(),
 )

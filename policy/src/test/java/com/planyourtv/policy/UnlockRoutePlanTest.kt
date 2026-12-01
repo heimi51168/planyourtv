@@ -34,7 +34,6 @@ class UnlockRoutePlanTest {
             dayGroups = listOf(
                 LocalDayGroup(
                     days = (1..7).toList(),
-                    studyWindows = listOf(LocalTimeWindow(0, 24 * 60)),
                     studyDailyLimitMinutes = null,
                     entertainmentWindows = windows,
                     entertainmentDailyLimitMinutes = quotaMinutes,

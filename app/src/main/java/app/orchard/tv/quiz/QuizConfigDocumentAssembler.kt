@@ -77,16 +77,26 @@ object QuizConfigDocumentAssembler {
                 .put("advisoryQuestionCount", level.advisoryQuestionCount ?: JSONObject.NULL)
                 .put("questionTypes", JSONArray(questionTypes.map { it.name }))
                 .put("sourceScopes", level.sourceScopes)
+                .put("runScope", level.runScope)
             levelJson.put(encoded)
+            // A cloud level without a run scope cannot be handed back to the
+            // main backend, so it is not usable even when QB reports questions.
+            val runScopeMissing = level.runScope == null
             status.put(
                 qcdLevelId,
                 JSONObject()
                     .put("qbLevelId", level.id)
-                    .put("available", level.available)
+                    .put("available", level.available && !runScopeMissing)
                     .put("availableCount", level.availableCount)
                     .put(
                         "unavailableReason",
-                        level.unavailableReason ?: JSONObject.NULL,
+                        level.unavailableReason
+                            ?: if (runScopeMissing) {
+                                "题库服务未返回出题范围，请升级题库服务后再试"
+                            } else {
+                                null
+                            }
+                            ?: JSONObject.NULL,
                     )
                     .put("questionCount", level.questionCount),
             )

@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
 import app.orchard.tv.policy.FamilyAvatarStore
-import app.orchard.tv.policy.FamilyHub
+import com.planyourtv.runtime.FamilyHub
 import app.orchard.tv.policy.MemberSwitchAuth
 import app.orchard.tv.policy.PolicyAvatarStore
 import app.orchard.tv.policy.PolicyCloud
@@ -85,9 +85,11 @@ import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.CloudMember
 import com.planyourtv.policy.FamilyMember
+import com.planyourtv.policy.GuardStatus
 import com.planyourtv.policy.MemberPin
 import com.planyourtv.policy.MemberSource
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.SessionState
 import com.planyourtv.policy.SwitchProtection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -189,6 +191,51 @@ internal fun CloudSubjectChip(
         onFocused = onFocused,
     ) {
         CloudMemberAvatar(name, avatarUrl, Modifier.fillMaxSize())
+    }
+}
+
+/**
+ * The child's face beside the clock on the active session's Home. While a session runs the lock
+ * desktop is replaced by Aerial Home, so the identity has to follow the child there; switching
+ * belongs to the lock desktop and is deliberately not offered here. This is a display-only
+ * drawing: no focus node, no click target, no focus-ring state.
+ */
+@Composable
+internal fun PolicyHomeSubjectBadge(
+    diameter: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val state by PolicyModeCoordinator.state.collectAsState()
+    if (state.guardState != GuardStatus.ENFORCING ||
+        state.sessionState != SessionState.ACTIVE
+    ) {
+        return
+    }
+    val family by FamilyHub.state.collectAsState()
+    val cloud = state.cloudSubjectMember()
+    val local = family.activeMember
+    if (cloud == null && local == null) return
+    val name = cloud?.name?.takeIf { it.isNotBlank() } ?: local?.displayName.orEmpty()
+    val label = stringResource(R.string.policy_subject_chip, name)
+    Box(
+        modifier = modifier
+            .size(diameter)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .border(
+                width = if (diameter >= 60.dp) 2.dp else 1.dp,
+                color = SubjectAvatarRing,
+                shape = CircleShape,
+            )
+            .padding(diameter * 0.07f)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (cloud != null) {
+            CloudMemberAvatar(cloud.name, cloud.avatarUrl, Modifier.fillMaxSize())
+        } else if (local != null) {
+            MemberAvatar(local, Modifier.fillMaxSize())
+        }
     }
 }
 

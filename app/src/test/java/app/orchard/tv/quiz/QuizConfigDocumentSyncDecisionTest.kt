@@ -1,6 +1,7 @@
 package app.orchard.tv.quiz
 
 import com.planyourtv.policy.TvStore
+import com.planyourtv.quiz.*
 import com.planyourtv.policy.quiz.QuizConfig
 import com.planyourtv.policy.quiz.QuizDocOrigin
 import org.json.JSONObject
@@ -52,6 +53,67 @@ class QuizConfigDocumentSyncDecisionTest {
         assertEquals(
             RevisionDecision.Unchanged,
             QuizConfigDocumentSync.decide(cloud(revision = 3), cloud(revision = 3)),
+        )
+    }
+
+    @Test
+    fun unchangedDocumentForAnotherLearnerStillNeedsActivation() {
+        val candidate = cloud(
+            revision = 8,
+            documentId = "quizcfg:family:3:member:9",
+        )
+        val previousMember = cloud(
+            revision = 31,
+            documentId = "quizcfg:family:3:member:4",
+        )
+
+        assertEquals(
+            true,
+            QuizConfigDocumentSync.needsActivation(
+                ActiveCloudQuizDocument(learnerId = 4, cloud = previousMember),
+                learnerId = 9,
+                candidate = candidate,
+            ),
+        )
+    }
+
+    @Test
+    fun activeDocumentWithoutALearnerNeedsActivation() {
+        assertEquals(
+            true,
+            QuizConfigDocumentSync.needsActivation(
+                active = null,
+                learnerId = 9,
+                candidate = cloud(revision = 8),
+            ),
+        )
+    }
+
+    @Test
+    fun matchingActiveDocumentDoesNotNeedActivation() {
+        val candidate = cloud(revision = 8)
+
+        assertEquals(
+            false,
+            QuizConfigDocumentSync.needsActivation(
+                ActiveCloudQuizDocument(learnerId = 9, cloud = candidate),
+                learnerId = 9,
+                candidate = candidate,
+            ),
+        )
+    }
+
+    @Test
+    fun activeDocumentAtAnotherRevisionNeedsActivation() {
+        val active = cloud(revision = 7)
+
+        assertEquals(
+            true,
+            QuizConfigDocumentSync.needsActivation(
+                ActiveCloudQuizDocument(learnerId = 9, cloud = active),
+                learnerId = 9,
+                candidate = cloud(revision = 8),
+            ),
         )
     }
 

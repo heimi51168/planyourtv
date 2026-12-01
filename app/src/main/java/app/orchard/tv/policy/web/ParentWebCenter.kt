@@ -1,6 +1,9 @@
 package app.orchard.tv.policy.web
 
 import android.content.Context
+import com.planyourtv.web.ParentCenterActions
+import com.planyourtv.web.ParentEditorLease
+import com.planyourtv.web.ParentWebAccess
 
 /**
  * Build-time switch for the V27 web parent center.
@@ -15,14 +18,16 @@ object ParentWebCenter {
 
     fun install(context: Context) {
         if (!ENABLED) return
-        ParentWebAccess.install(context.applicationContext)
+        ParentWebAccess.install(context.applicationContext, TvWebHost())
         ParentCenterActions.install(context.applicationContext)
+        TvParentCenterActions.install(context.applicationContext)
     }
 
     fun stop() {
         if (!ENABLED) return
         ParentWebAccess.stop()
         ParentCenterActions.stop()
+        TvParentCenterActions.stop()
         ParentEditorLease.invalidate("stop")
     }
 }

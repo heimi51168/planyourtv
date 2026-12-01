@@ -61,8 +61,8 @@ internal fun QuizQuestionBodyRouter(
     selectedIndices: Set<Int>,
     promptFocus: FocusRequester,
     optionFocuses: List<FocusRequester>,
-    confirmFocus: FocusRequester,
-    exitFocus: FocusRequester,
+    afterOptionsFocus: FocusRequester,
+    speechFocus: FocusRequester,
     onOptionClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -73,8 +73,8 @@ internal fun QuizQuestionBodyRouter(
             selectedIndices = selectedIndices,
             promptFocus = promptFocus,
             optionFocuses = optionFocuses,
-            confirmFocus = confirmFocus,
-            exitFocus = exitFocus,
+            afterOptionsFocus = afterOptionsFocus,
+            speechFocus = speechFocus,
             onOptionClick = onOptionClick,
             modifier = modifier,
         )
@@ -88,15 +88,15 @@ private fun QuizChoiceQuestionBody(
     selectedIndices: Set<Int>,
     promptFocus: FocusRequester,
     optionFocuses: List<FocusRequester>,
-    confirmFocus: FocusRequester,
-    exitFocus: FocusRequester,
+    afterOptionsFocus: FocusRequester,
+    speechFocus: FocusRequester,
     onOptionClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val promptScroll = remember(item.questionId) { ScrollState(0) }
     val optionsScroll = remember(item.questionId) { ScrollState(0) }
     var promptFocused by remember(item.questionId) { mutableStateOf(false) }
-    val lastFocus = if (item.isMultipleChoice) confirmFocus else exitFocus
+    val lastFocus = afterOptionsFocus
     // Exam layout for questions with a figure: the prompt gets its own
     // full-width strip, then the answers keep the left of the body and the
     // figure sits to their right. Keeping the figure beside the option rows
@@ -112,6 +112,7 @@ private fun QuizChoiceQuestionBody(
             promptScroll = promptScroll,
             promptFocused = promptFocused,
             optionFocuses = optionFocuses,
+            speechFocus = speechFocus,
             onPromptFocusChanged = { promptFocused = it },
             modifier = Modifier
                 .fillMaxWidth()
@@ -146,10 +147,11 @@ private fun QuizChoiceQuestionBody(
                             enabled = !submitting,
                             selected = index in selectedIndices,
                             multiple = item.isMultipleChoice,
-                            // Up/Left and Down/Right both walk the answer list.
-                            // The first answer returns to the prompt; the last
-                            // hands over to confirmation (multiple) or exit
-                            // (single).
+                            // Up from the first answer jumps straight to the
+                            // read control; Left still returns to the prompt
+                            // for normal backward navigation. The last answer
+                            // hands Down/Right to confirmation (multiple) or
+                            // exit (single).
                             onKey = linearDpadFocus(
                                 previous = if (index == 0) promptFocus else optionFocuses[index - 1],
                                 next = if (index == item.options.lastIndex) {
@@ -157,6 +159,7 @@ private fun QuizChoiceQuestionBody(
                                 } else {
                                     optionFocuses[index + 1]
                                 },
+                                up = if (index == 0) speechFocus else optionFocuses[index - 1],
                             ),
                         )
                     }
@@ -185,6 +188,7 @@ private fun QuizPromptCard(
     promptScroll: ScrollState,
     promptFocused: Boolean,
     optionFocuses: List<FocusRequester>,
+    speechFocus: FocusRequester,
     onPromptFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -207,7 +211,14 @@ private fun QuizPromptCard(
                         NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
                             val down = key == NativeKeyEvent.KEYCODE_DPAD_DOWN
                             if (event.type == KeyEventType.KeyDown) {
-                                if (down && promptScroll.value >= promptScroll.maxValue) {
+                                if (!down && promptScroll.value <= 0) {
+                                    // Up at the top is the only way into the
+                                    // top-right read control, so answering
+                                    // downwards never reaches it by accident.
+                                    if (event.nativeKeyEvent.repeatCount == 0) {
+                                        runCatching { speechFocus.requestFocus() }
+                                    }
+                                } else if (down && promptScroll.value >= promptScroll.maxValue) {
                                     if (event.nativeKeyEvent.repeatCount == 0) {
                                         optionFocuses.firstOrNull()?.let {
                                             runCatching { it.requestFocus() }

@@ -1,6 +1,8 @@
 package app.orchard.tv.wallpaper
 
 import android.content.Context
+import app.orchard.tv.policy.web.TvWebHost
+import com.planyourtv.web.ParentWebAccess
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +45,7 @@ class PhoneWebStatusTest {
 
     @Test
     fun loopbackProbeReachesTheParentGate() {
+        ParentWebAccess.install(context, TvWebHost())
         val server = requireNotNull(PhoneServer.listen(context)) { "phone page did not start" }
         try {
             assertTrue("parent gate did not answer on loopback", server.probeParentWeb())

@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.orchard.tv.CcPage
+import app.orchard.tv.ControlCenterFocus
 import app.orchard.tv.BuildConfig
 import app.orchard.tv.HomeViewModel
 import app.orchard.tv.Overlay
@@ -157,6 +158,7 @@ fun ControlCenter(
     /** Home is on its top row: no tiles under the panel, only the wallpaper (see liquidGlass). */
     onShelf: Boolean = false,
     focusInputSettings: Boolean = false,
+    focus: ControlCenterFocus = ControlCenterFocus.Default,
 ) {
     BackHandler(enabled = visible) {
         when (page) {
@@ -226,7 +228,7 @@ fun ControlCenter(
                             CcPage.Main -> if (Restricted.active) {
                                 KidsPage(vm, now, visible)
                             } else {
-                                MainPage(vm, now, takeFocus = visible, poll = visible, onOpen = onOpen)
+                                MainPage(vm, now, takeFocus = visible, focus = focus, poll = visible, onOpen = onOpen)
                             }
                             CcPage.Inputs -> InputsPage(vm, visible && page == p, focusInputSettings, onOpen)
                             CcPage.InputSettings -> InputSettingsPage(vm, visible && page == p)
@@ -437,6 +439,7 @@ private fun MainPage(
     vm: HomeViewModel,
     now: LocalDateTime,
     takeFocus: Boolean,
+    focus: ControlCenterFocus = ControlCenterFocus.Default,
     /** The row polls the picture service, so only the copy that is on screen may do it. */
     poll: Boolean,
     onOpen: (android.content.Intent) -> Unit,
@@ -481,6 +484,7 @@ private fun MainPage(
     val showsBrightness = remember { OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context) }
     PollBrightness(vm, laser, poll)
     val first = remember { FocusRequester() }
+    val personalizeFocus = remember { FocusRequester() }
     val networkFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     // With no system row, the first control left is the volume slider, then brightness, then the
@@ -515,10 +519,11 @@ private fun MainPage(
     // The three button flags are in the key for the case where the row loses or keeps only some
     // buttons, so focus must leave a vanished one for the first still there. Volume and brightness
     // can be absent on a box or a panel-less TV, hence their keys too.
-    LaunchedEffect(takeFocus, showInputs, showNetwork, showSettings, showsVolume, showsBrightness) {
+    LaunchedEffect(takeFocus, focus, showInputs, showNetwork, showSettings, showsVolume, showsBrightness) {
         if (!takeFocus) return@LaunchedEffect
         withFrameNanos { }
         val target = when {
+            focus == ControlCenterFocus.Personalize -> personalizeFocus
             showInputs -> first
             showNetwork -> networkFocus
             showSettings -> settingsFocus
@@ -660,8 +665,8 @@ private fun MainPage(
             MenuRow(
                 Glyph.Photo,
                 stringResource(R.string.cc_personalize),
-                focusRequester = if (Restricted.enabled && Restricted.suspended) null else menuFallback,
-                onClick = { vm.overlay = Overlay.Wallpaper },
+                focusRequester = if (Restricted.enabled && Restricted.suspended) null else (menuFallback ?: personalizeFocus),
+                onClick = { vm.overlay = Overlay.Wallpaper() },
             )
             MenuRow(
                 Glyph.Shield,

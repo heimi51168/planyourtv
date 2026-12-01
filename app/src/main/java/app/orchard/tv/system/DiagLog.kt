@@ -34,8 +34,12 @@ object DiagLog {
     private val stamp = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
     @Volatile private var file: File? = null
 
-    /** Whether lines go to the file as well; set from ConfigReceiver, on in a diagnostic build. */
-    fun enabled(context: Context): Boolean = BuildConfig.DIAG || prefs(context).getBoolean("diag", false)
+    /**
+     * Whether lines go to the file as well; set from ConfigReceiver, on in a diagnostic build
+     * or in a temporary --debug-logs build.
+     */
+    fun enabled(context: Context): Boolean =
+        BuildConfig.DIAG || BuildConfig.DEBUG_LOGS || prefs(context).getBoolean("diag", false)
 
     fun setEnabled(context: Context, on: Boolean) {
         setOption(context, "diag", on)

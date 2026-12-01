@@ -18,18 +18,25 @@ class QuizDeviceCapabilitiesTest {
     }
 
     @Test
-    fun cloudRoundRejectsMoreThanTenQuestionsButLocalDoesNot() {
+    fun cloudRoundAcceptsRemoteQuestionCountAndRejectsMoreThanFifty() {
         val document = decode("valid-local.json")
-        val eleven = document.copy(rules = document.rules.copy(questionCount = 11))
+        val remoteCount = document.copy(rules = document.rules.copy(questionCount = 31))
+        assertFalse(
+            "rules.questionCount:CLOUD_QUESTION_LIMIT_50" in
+                QuizDeviceCapabilities.issues(remoteCount, cloudRound = true)
+                    .map { "${it.field}:${it.code}" }
+                    .toSet(),
+        )
+        val overLimit = document.copy(rules = document.rules.copy(questionCount = 51))
         assertTrue(
-            "rules.questionCount:CLOUD_QUESTION_LIMIT_10" in
-                QuizDeviceCapabilities.issues(eleven, cloudRound = true)
+            "rules.questionCount:CLOUD_QUESTION_LIMIT_50" in
+                QuizDeviceCapabilities.issues(overLimit, cloudRound = true)
                     .map { "${it.field}:${it.code}" }
                     .toSet(),
         )
         assertFalse(
-            "rules.questionCount:CLOUD_QUESTION_LIMIT_10" in
-                QuizDeviceCapabilities.issues(eleven, cloudRound = false)
+            "rules.questionCount:CLOUD_QUESTION_LIMIT_50" in
+                QuizDeviceCapabilities.issues(overLimit, cloudRound = false)
                     .map { "${it.field}:${it.code}" }
                     .toSet(),
         )

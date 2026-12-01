@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * The web parent page may reproduce the lock-screen PIN and start one manual session. It must
@@ -55,7 +56,7 @@ class LocalPolicyRuntimeWebUnlockTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.HOSTED)
         LocalPolicyRuntime.activate()
@@ -136,7 +137,7 @@ class LocalPolicyRuntimeWebUnlockTest {
     @Test
     fun setupRequiredRefusesTheWebUnlock() {
         LocalPolicyRuntime.debugResetForTest()
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertTrue(LocalPolicyRuntime.isSetupRequired)
 
         assertFalse(LocalPolicyRuntime.canBeginParentOverrideFromLockScreen())

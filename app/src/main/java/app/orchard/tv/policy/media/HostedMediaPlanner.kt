@@ -1,6 +1,7 @@
 package app.orchard.tv.policy.media
 
 import com.planyourtv.log.TvLog
+import com.planyourtv.policy.PolicyFlowTrace
 import org.json.JSONObject
 
 /**
@@ -87,6 +88,22 @@ object HostedMediaPlanner {
         }
         val customSelection = custom as CustomWallpaper.Parsed
 
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.plan.in",
+                "member" to memberId,
+                "schema" to mediaSchema,
+                "theme" to theme,
+                "rotate" to rotateWire,
+                "rotateDays" to (result.opt("wallpaperRotateDays") as? Number)?.toInt(),
+                "item" to result.optString("wallpaperItem", ""),
+                "playlistSet" to result.opt(PLAYLIST_SET_WIRE),
+                "playlist" to (result.optJSONArray(PLAYLIST_WIRE)?.length() ?: -1),
+                "custom" to customSelection.videos.size,
+                "sound" to soundValue,
+            )
+        }
+
         val themeItems = when (val parsed = themeItemsOf(result)) {
             is ThemeItems.Rejected -> return reject(parsed.error, parsed.detail)
             is ThemeItems.Parsed -> parsed.items
@@ -141,7 +158,7 @@ object HostedMediaPlanner {
         // Without an explicit decision the TV keeps the V52 precedence untouched.
         when (val playlist = parsePlaylist(result, themeItems, customSelection.videos)) {
             is Playlist.Rejected -> return reject(playlist.error, playlist.detail)
-            is Playlist.Parsed -> return HostedMediaPlanResult.Success(
+            is Playlist.Parsed -> return succeed(
                 HostedMediaPlan(
                     memberId = memberId,
                     sound = soundValue,
@@ -172,49 +189,65 @@ object HostedMediaPlanner {
         }
 
         if (customSelection.videos.isNotEmpty()) {
-            val wallpaperItems = when (customSelection.mode) {
-                HostedWallpaperMode.FIXED -> {
-                    val active = customSelection.videos.firstOrNull {
-                        customNumericId(it) == customSelection.activeId
+            // The backend also returns landscape videos uploaded on the member's other
+            // devices (e.g. a phone or a second TV) so they can be downloaded and picked
+            // here. Those shared entries are a library, not this device's configuration:
+            // when this device has no explicit selection the backend reports
+            // landscapeActiveId as null. Play only what this device actually selected and
+            // otherwise keep the saved theme / default wallpaper.
+            if (customSelection.activeId > 0L) {
+                val wallpaperItems = when (customSelection.mode) {
+                    HostedWallpaperMode.FIXED -> {
+                        val active = customSelection.videos.firstOrNull {
+                            customNumericId(it) == customSelection.activeId
+                        }
+                        if (active == null) {
+                            TvLog.w(
+                                TAG,
+                                "FIXED active id=${customSelection.activeId} missing; using first",
+                            )
+                        }
+                        listOfNotNull(active ?: customSelection.videos.firstOrNull())
                     }
-                    if (active == null && customSelection.activeId > 0L) {
-                        TvLog.w(TAG, "FIXED active id=${customSelection.activeId} missing; using first")
-                    }
-                    listOfNotNull(active ?: customSelection.videos.firstOrNull())
+                    // DAILY is not produced for custom; keep the rest in catalog order.
+                    else -> customSelection.videos
                 }
-                // DAILY is not produced for custom; keep the remaining videos in catalog order.
-                else -> customSelection.videos
+                return succeed(
+                    HostedMediaPlan(
+                        memberId = memberId,
+                        sound = soundValue,
+                        source = HostedMediaOrigin.CUSTOM,
+                        mode = customSelection.mode,
+                        rotateDays = 1,
+                        activeKey = if (customSelection.mode == HostedWallpaperMode.FIXED) {
+                            wallpaperItems.firstOrNull()?.key
+                        } else {
+                            null
+                        },
+                        wallpaperItems = wallpaperItems,
+                        quizIntro = quizItem,
+                        quizIntroItemId = quizIntroItemId,
+                        sourceItemCount = customSelection.videos.size,
+                        audio = audio,
+                        quizAudio = quizAudioTrack,
+                        quizAudioEnabled = quizAudioEnabled,
+                        mediaSchema = mediaSchema,
+                    ),
+                )
             }
-            return HostedMediaPlanResult.Success(
-                HostedMediaPlan(
-                    memberId = memberId,
-                    sound = soundValue,
-                    source = HostedMediaOrigin.CUSTOM,
-                    mode = customSelection.mode,
-                    rotateDays = 1,
-                    activeKey = if (customSelection.mode == HostedWallpaperMode.FIXED) {
-                        wallpaperItems.firstOrNull()?.key
-                    } else {
-                        null
-                    },
-                    wallpaperItems = wallpaperItems,
-                    quizIntro = quizItem,
-                    quizIntroItemId = quizIntroItemId,
-                    sourceItemCount = customSelection.videos.size,
-                    audio = audio,
-                    quizAudio = quizAudioTrack,
-                    quizAudioEnabled = quizAudioEnabled,
-                    mediaSchema = mediaSchema,
-                ),
+            TvLog.i(
+                TAG,
+                "custom library has no selection on this device " +
+                    "(items=${customSelection.videos.size}); use theme=$theme",
+            )
+        } else {
+            TvLog.w(
+                TAG,
+                "custom has no landscape video; use theme=$theme rotate=$rotateWire",
             )
         }
-
-        TvLog.w(
-            TAG,
-            "custom has no landscape video; use theme=$theme rotate=$rotateWire",
-        )
         return when (theme) {
-            THEME_NONE -> HostedMediaPlanResult.Success(
+            THEME_NONE -> succeed(
                 HostedMediaPlan(
                     memberId = memberId,
                     sound = soundValue,
@@ -373,6 +406,7 @@ object HostedMediaPlanner {
         val array = result.optJSONArray("wallpaperMedia")
             ?: return ThemeItems.Rejected(HostedMediaError.BAD_PAYLOAD, "wallpaperMedia missing")
         val items = ArrayList<HostedMediaPlanItem>()
+        var skipped = 0
         for (index in 0 until array.length()) {
             val entry = array.optJSONObject(index) ?: continue
             val kind = when (entry.optString("kind", "").trim().uppercase()) {
@@ -380,12 +414,14 @@ object HostedMediaPlanner {
                 "VIDEO" -> PolicyMediaKind.VIDEO
                 else -> {
                     TvLog.w(TAG, "skip theme media kind=${entry.optString("kind", "")}")
+                    skipped++
                     continue
                 }
             }
             val orientation = entry.optString("orientation", "").trim().lowercase()
             if (orientation != "landscape") {
                 TvLog.w(TAG, "skip non-landscape theme media file=${entry.optString("file", "")}")
+                skipped++
                 continue
             }
             val item = themeItemOf(entry, kind, index)
@@ -397,6 +433,14 @@ object HostedMediaPlanner {
         }
         if (items.map { it.key }.distinct().size != items.size) {
             return ThemeItems.Rejected(HostedMediaError.ITEM_INVALID, "duplicate theme key")
+        }
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.catalog",
+                "catalog" to array.length(),
+                "tvPlayable" to items.size,
+                "skipped" to skipped,
+            )
         }
         return ThemeItems.Parsed(items)
     }
@@ -484,7 +528,7 @@ object HostedMediaPlanner {
             // The catalog has no TV-playable item. This is a published NONE, not a fallback to
             // the child's custom pictures or to local media.
             TvLog.w(TAG, "theme MEDIA has no TV-playable item; publish empty plan")
-            return HostedMediaPlanResult.Success(
+            return succeed(
                 HostedMediaPlan(
                     memberId = memberId,
                     sound = sound,
@@ -559,7 +603,7 @@ object HostedMediaPlanner {
             activeKey = null
         }
 
-        return HostedMediaPlanResult.Success(
+        return succeed(
             HostedMediaPlan(
                 memberId = memberId,
                 sound = sound,
@@ -983,7 +1027,37 @@ object HostedMediaPlanner {
         detail: String,
     ): HostedMediaPlanResult.Rejected {
         TvLog.w(TAG, "plan rejected code=${error.wire} detail=$detail")
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.plan.reject",
+                "code" to error.wire,
+                "detail" to detail,
+            )
+        }
         return HostedMediaPlanResult.Rejected(error)
+    }
+
+    /** Every accepted branch funnels through here so one log line explains what the TV will play. */
+    private fun succeed(plan: HostedMediaPlan): HostedMediaPlanResult {
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.plan.ok",
+                "member" to plan.memberId,
+                "source" to plan.source.name,
+                "mode" to plan.mode.name,
+                "rotateDays" to plan.rotateDays,
+                "items" to plan.wallpaperItems.size,
+                "catalog" to plan.sourceItemCount,
+                "active" to (plan.activeKey ?: "-"),
+                "interval" to plan.intervalMs,
+                "quiz" to (plan.quizIntro?.key ?: "-"),
+                "sound" to plan.sound,
+                "audio" to (plan.audio?.id ?: "-"),
+                "quizAudio" to (plan.quizAudio?.id ?: "-"),
+                "schema" to plan.mediaSchema,
+            )
+        }
+        return HostedMediaPlanResult.Success(plan)
     }
 
     private fun libraryReject(

@@ -16,19 +16,19 @@ data class LocalTimeWindow(
 }
 
 /**
- * One or more weekdays sharing the same study and entertainment schedule. Every day 1..7 must
- * belong to exactly one group; [days] is normalized to a sorted, duplicate-free list.
+ * One or more weekdays sharing the same available time and quotas. Every day 1..7 must belong
+ * to exactly one group; [days] is normalized to a sorted, duplicate-free list.
  *
- * A daily limit of `null` means unlimited. A numeric zero is a real limit of zero minutes and
- * locks that category for the day. This distinction is deliberate: the uniapp contract uses
+ * [entertainmentWindows] is the single available window for both study and entertainment. It
+ * keeps its historical name for storage/cloud compatibility; the Web UI labels it "available
+ * time". A daily limit of `null` means unlimited. A numeric zero is a real limit of zero minutes
+ * and locks that category for the day. This distinction is deliberate: the uniapp contract uses
  * zero for unlimited, but the TV web UI has an explicit unlimited option and maps it to null.
  */
 data class LocalDayGroup(
     val days: List<Int> = emptyList(),
-    /** Empty closes study for the group; [LocalTimeWindow] 0..1440 means all day. */
-    val studyWindows: List<LocalTimeWindow> = emptyList(),
     val studyDailyLimitMinutes: Int? = null,
-    /** Empty closes entertainment for the group; 0..1440 means all day. */
+    /** The single available window for study and entertainment; empty closes both. */
     val entertainmentWindows: List<LocalTimeWindow> = emptyList(),
     val entertainmentDailyLimitMinutes: Int? = null,
 ) {
@@ -56,10 +56,10 @@ enum class LocalRulesError {
  * Offline screen-time rules. This class is pure: no Android, clock or locale. The app converts
  * the TV's local date/time into [dayOfWeek] (1 = Monday ... 7 = Sunday) and [secondOfDay].
  *
- * Schema 3 makes [dayGroups] the only schedule source. Each group carries its own study and
- * entertainment windows and nullable daily limits (`null` = unlimited). The old weekday/weekend
- * properties at the bottom of this class are derived projections for the cloud/handoff contract;
- * runtime, web and local storage must read the groups.
+ * Schema 3 makes [dayGroups] the only schedule source. Each group carries one available window
+ * shared by study and entertainment, plus nullable daily limits (`null` = unlimited). The old
+ * weekday/weekend properties at the bottom of this class are derived projections for the
+ * cloud/handoff contract; runtime, web and local storage must read the groups.
  *
  * App scopes have a fixed precedence: study > unlimited > entertainment. [normalized] enforces
  * that a package appears in only one category, and every effective timed/study/unlimited view
@@ -132,16 +132,15 @@ data class LocalRules(
     fun groupForDay(dayOfWeek: Int): LocalDayGroup? =
         dayGroups.firstOrNull { it.includes(dayOfWeek) }
 
-    /** Entertainment windows for [dayOfWeek]; an empty list closes entertainment. */
+    /**
+     * The single available window for study and entertainment on [dayOfWeek]. An empty list
+     * closes both. The name is kept for storage/cloud compatibility.
+     */
     fun entertainmentWindowsFor(dayOfWeek: Int): List<LocalTimeWindow> =
         groupForDay(dayOfWeek)?.entertainmentWindows.orEmpty()
 
     /** Legacy name for [entertainmentWindowsFor]. */
     fun windowsFor(dayOfWeek: Int): List<LocalTimeWindow> = entertainmentWindowsFor(dayOfWeek)
-
-    /** Study windows for [dayOfWeek]; an empty list closes study. */
-    fun studyWindowsFor(dayOfWeek: Int): List<LocalTimeWindow> =
-        groupForDay(dayOfWeek)?.studyWindows.orEmpty()
 
     /** Entertainment quota for [dayOfWeek]; null means unlimited. */
     fun entertainmentDailyLimitFor(dayOfWeek: Int): Int? =
@@ -164,27 +163,15 @@ data class LocalRules(
         },
     )
 
-    /** Replaces the study windows of the group that owns [dayOfWeek]. */
-    fun withStudyWindowsForDay(
-        dayOfWeek: Int,
-        windows: List<LocalTimeWindow>,
-    ): LocalRules = copy(
-        dayGroups = dayGroups.map {
-            if (it.includes(dayOfWeek)) it.copy(studyWindows = windows) else it
-        },
-    )
-
     /** Rest is a single value; the argument is kept so call sites stay schedule-shaped. */
     fun restFor(dayOfWeek: Int): Int = restMinutes
 
     /** Screen-off grace is a single value; the argument is kept so call sites stay shaped. */
     fun screenOffBufferFor(dayOfWeek: Int): Int = sessionScreenOffBufferMinutes
 
-    /** At least one study or entertainment window exists across the schedule. */
+    /** At least one available window exists across the schedule. */
     val hasAnyWindow: Boolean
-        get() = dayGroups.any {
-            it.studyWindows.isNotEmpty() || it.entertainmentWindows.isNotEmpty()
-        }
+        get() = dayGroups.any { it.entertainmentWindows.isNotEmpty() }
 
     /** True when the entertainment list is the explicit all-apps sentinel. */
     val allowsAllEntertainmentApps: Boolean
@@ -397,12 +384,10 @@ data class LocalRules(
             for (day in group.days) {
                 if (!assignedDays.add(day)) return LocalRulesError.INVALID_DAY_GROUPS
             }
-            if (group.studyWindows.size > MAX_WINDOWS_PER_GROUP ||
-                group.entertainmentWindows.size > MAX_WINDOWS_PER_GROUP
-            ) {
+            if (group.entertainmentWindows.size > MAX_WINDOWS_PER_GROUP) {
                 return LocalRulesError.TOO_MANY_WINDOWS
             }
-            for (window in group.studyWindows + group.entertainmentWindows) {
+            for (window in group.entertainmentWindows) {
                 if (window.startMinute !in 0 until 1440 ||
                     window.endMinute !in 1..1440 ||
                     window.startMinute >= window.endMinute
@@ -410,7 +395,7 @@ data class LocalRules(
                     return LocalRulesError.INVALID_WINDOW
                 }
             }
-            if (group.studyWindows.overlaps() || group.entertainmentWindows.overlaps()) {
+            if (group.entertainmentWindows.overlaps()) {
                 return LocalRulesError.OVERLAPPING_WINDOWS
             }
             if (!validLimit(group.studyDailyLimitMinutes) ||
@@ -525,22 +510,19 @@ data class LocalRules(
         const val STUDY_EARN_MINUTE_STEP = 5
 
         /**
-         * Default schedule: workdays and weekends share the same all-day 00:00–24:00 window for
-         * study and entertainment. Both daily quotas start unlimited so a first-run family is
-         * never stopped by a cap they did not choose. The window itself stays unrestricted for
-         * the same reason.
+         * Default schedule: workdays and weekends share the same all-day 00:00–24:00 available
+         * window. Both daily quotas start unlimited so a first-run family is never stopped by a
+         * cap they did not choose. The window itself stays unrestricted for the same reason.
          */
         val DEFAULT_DAY_GROUPS: List<LocalDayGroup> = listOf(
             LocalDayGroup(
                 days = listOf(1, 2, 3, 4, 5),
-                studyWindows = listOf(LocalTimeWindow(0, 24 * 60)),
                 studyDailyLimitMinutes = null,
                 entertainmentWindows = listOf(LocalTimeWindow(0, 24 * 60)),
                 entertainmentDailyLimitMinutes = null,
             ),
             LocalDayGroup(
                 days = listOf(6, 7),
-                studyWindows = listOf(LocalTimeWindow(0, 24 * 60)),
                 studyDailyLimitMinutes = null,
                 entertainmentWindows = listOf(LocalTimeWindow(0, 24 * 60)),
                 entertainmentDailyLimitMinutes = null,
@@ -564,19 +546,16 @@ data class LocalRules(
             weekendWindows: List<LocalTimeWindow>,
             weekdayLimitMinutes: Int?,
             weekendLimitMinutes: Int?,
-            studyWindows: List<LocalTimeWindow> = listOf(LocalTimeWindow(0, 24 * 60)),
             studyLimitMinutes: Int? = null,
         ): List<LocalDayGroup> = listOf(
             LocalDayGroup(
                 days = listOf(1, 2, 3, 4, 5),
-                studyWindows = studyWindows,
                 studyDailyLimitMinutes = studyLimitMinutes,
                 entertainmentWindows = weekdayWindows,
                 entertainmentDailyLimitMinutes = weekdayLimitMinutes,
             ),
             LocalDayGroup(
                 days = listOf(6, 7),
-                studyWindows = studyWindows,
                 studyDailyLimitMinutes = studyLimitMinutes,
                 entertainmentWindows = weekendWindows,
                 entertainmentDailyLimitMinutes = weekendLimitMinutes,

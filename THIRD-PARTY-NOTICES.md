@@ -65,8 +65,11 @@ the project, replace them with media you have the right to distribute.
   any film is bundled or licensed under this project's MIT license. If you add a catalogue
   yourself, you are responsible for its content and for Apple's terms. Apple and Apple TV are
   trademarks of Apple Inc.
-- **Weather.** Weather data is requested from Open-Meteo (https://open-meteo.com/) and location
-  lookup from ipinfo.io and Open-Meteo geocoding. Follow their attribution and usage terms.
+- **Weather.** Weather data is requested from Open-Meteo (https://open-meteo.com/); location
+  lookup uses ipwho.is, ipinfo.io, ipv4.icanhazip.com and Open-Meteo geocoding. Follow their
+  attribution and usage terms.
+- **Quiz voice reading.** Local quizzes use Bing's speech service by default; a parent can switch
+  to DeepSeek with their own key. Neither service's audio is bundled with this repository.
 - **Daily wallpaper.** Daily landscape photographs are requested from Bing's image service and are
   not bundled with this repository.
 - **City list.** `app/src/main/assets/cities-cn.tsv` is derived from GeoNames

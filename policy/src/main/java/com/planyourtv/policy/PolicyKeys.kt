@@ -26,7 +26,7 @@ internal object PolicyKeys {
     const val PIN_ITERATIONS = "pin_iterations"
     const val PIN_FAILED = "pin_failed"
     const val PIN_LOCKOUT = "pin_lockout_until"
-    // One-time privacy consent before local rules/password may be uploaded for remote control.
+    // One-time privacy consent before hosted binding may upload device/usage/quiz data.
     const val CLOUD_UPLOAD_CONSENT = "cloud_upload_consent_v1"
     // Expiry of a parent-auth proof. The proof itself (and the PIN) is memory-only.
     const val PARENT_AUTH_EXPIRES_AT = "parent_auth_expires_at_v1"
@@ -49,6 +49,8 @@ internal object PolicyKeys {
     const val REMOTE_POLICY = "remote_policy_v1"
     // Pending rule usage START/PROGRESS/END events. END must survive until acknowledged.
     const val RULE_USAGE_QUEUE = "rule_usage_queue_v1"
+    // Pending hosted study-focus START/PROGRESS/END events; see StudyFocusStore.
+    const val STUDY_FOCUS_QUEUE = "study_focus_queue_v1"
 
     // Local engine. PIN keys stay separate physically, but TvPinStore writes both copies so
     // LOCAL and CLOUD share one logical password. The session/rules keys remain mode-specific.
@@ -129,6 +131,9 @@ internal object PolicyKeys {
     // Cloud fruit account projection for the hosted rule guard. Written only by the device
     // context fetch, scoped by cloud member; the LOCAL fruit ledger stays untouched.
     const val HOSTED_FRUIT_FACTS_V1 = "hosted_fruit_facts_v1"
+    // Device-control entitlement for the bound family. Unscoped: it describes the family, not
+    // one child, and is read only while the executor is on the HOSTED partition.
+    const val HOSTED_ENTITLEMENT_V1 = "hosted_entitlement_v1"
     // The cloud roster is per member since 2026-11-21. Every hosted key above gains a
     // `@member:<id>` suffix so one child's ledger, rest cursor and study round can never leak
     // into another's. The bare key remains as the pre-scope partition used for migration.

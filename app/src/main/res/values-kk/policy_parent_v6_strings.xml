@@ -1,7 +1,7 @@
 <resources>
     <string name="policy_v6_remote_manage">Қашықтан басқару</string>
-    <string name="policy_v6_remote_unbound">Телефонды байланыстыру үшін сканерлеңіз</string>
-    <string name="policy_v6_remote_pending">Жергілікті параметрлер синхрондалуда</string>
+    <string name="policy_v6_remote_unbound">Коммерциялық қызмет · Телефонда іске қосу</string>
+    <string name="policy_v6_remote_pending">Телефондағы конфигурацияны күту</string>
     <string name="policy_v6_remote_done">Телефоннан басқару</string>
     <string name="policy_v6_pin_local_only">Тек осы теледидар</string>
     <string name="policy_v6_pin_migrating">Синхрондалуда; қайталауға болады</string>
@@ -17,32 +17,43 @@
     <string name="policy_v6_status_redeem">Байланысты · Айырбас режимі</string>
 
     <string name="policy_v6_off_title">Балалар режимі өшірулі</string>
-    <string name="policy_v6_off_body">Қосу үшін OK басыңыз. Жергілікті ережелерді орнатыңыз немесе телефонды байланыстырыңыз.</string>
+    <string name="policy_v6_off_body">Қосу үшін OK басыңыз. Жергілікті ережелерді орнатыңыз немесе телефонды байланыстырыңыз. Жергілікті сұрақтар әдепкіде Bing арқылы дауысталады, мәтін Bing-ке жіберіледі.</string>
+    <string name="policy_v6_speech_consent_title">Балалар режимін қосу</string>
+    <string name="policy_v6_speech_consent_positioning">Балалар режимі қатаң бақылау емес, балаға уақытты басқаруды үйренуге көмектеседі. Қоспас бұрын балаңызбен алдын ала сөйлесіп, ережелерді бірге келісіңіз.</string>
+    <string name="policy_v6_speech_consent_data">Жергілікті сұрақтар әдепкіде Bing арқылы дауысталады; сұрақ, нұсқалар, жауап және шешу мәтіні Microsoft Bing серверлеріне жіберіледі.</string>
+    <string name="policy_v6_speech_consent_stability">Bing дауысы ресми емес интерфейсті пайдаланады, кез келген уақытта істемей қалуы немесе жиілік шектеуіне түсуі мүмкін; дауыс қатесі жауап беруге кедергі келтірмейді.</string>
+    <string name="policy_v6_speech_consent_personal">Сұрақ мазмұнына аты-жөні, мектеп, телефон және басқа жеке деректерді қоспаңыз.</string>
+    <string name="policy_v6_speech_consent_hint">Викторина беттері әдепкіде дауыстап оқылады. Бала «Тоқтату» түймесін басып, келесі беттерді автоматты оқуды өшіре алады, кейін қалаған кезде «Оқу» түймесін басып бетті қайта тыңдай алады. Дауыс көзін ата-ана орталығында ауыстыруға болады.</string>
+    <string name="policy_v6_speech_consent_toggle">Сұрақтарды автоматты дауыстап оқу</string>
+    <string name="policy_v6_speech_consent_cancel">Болдырмау</string>
+    <string name="policy_v6_speech_consent_continue">Түсіндім, жалғастыру</string>
 
     <string name="policy_v6_local_title">Жергілікті ережелер</string>
-    <string name="policy_v6_local_note">Қосылғаннан кейін теледидар параметрлері тек оқуға болатын болады; жергілікті және бұлттық конфигурациялар бір-бірінен тәуелсіз қалады.</string>
+    <string name="policy_v6_local_note">Қашықтан басқаруды байланыстырғаннан кейін теледидардағы ережелер тек оқуға болады. Қашықтан басқару — коммерциялық қызмет; оны телефондағы Youxiaobei Orchard ішінде іске қосыңыз.</string>
     <string name="policy_v6_edit_hint">Сол/оң — өзгерту; OK/Артқа — дайын</string>
     <string name="policy_v6_nav_hint">Жоғары/төмен — таңдау, OK — өзгерту, солға — артқа</string>
     <string name="policy_v6_rail_hint">Жоғары/төмен — таңдау · OK — растау · → — ашу</string>
     <string name="policy_v6_save_failed">Сақталмады. Қайталаңыз.</string>
     <string name="policy_v6_readonly_hint">Тек оқу. Ережелерді телефоннан өзгертіңіз.</string>
 
-    <string name="policy_v6_migrate_title">Жергілікті параметрлер жүктелуде…</string>
-    <string name="policy_v6_migrate_body">Теледидар жергілікті ережелерді және уақыт параметрлерін автоматты түрде жүктейді. Әрекет қажет емес. Аяқталғаннан кейін теледидардағы ережелер тек оқуға болады.</string>
-    <string name="policy_v6_migrate_retry">Жүктеуді қайталау</string>
-    <string name="policy_v6_migrate_step_bind">Байланысты</string>
-    <string name="policy_v6_migrate_step_upload">Жергілікті параметрлер жүктелуде</string>
+    <string name="policy_v6_migrate_title">Қашықтан басқаруға дайындалуда…</string>
+    <string name="policy_v6_migrate_body">Ережелер телефонда конфигурацияланады; теледидардағы ережелер тек оқуға болады.</string>
+    <string name="policy_v6_migrate_retry">Қайталау</string>
+    <string name="policy_v6_migrate_step_bind">Байланыстырылды</string>
+    <string name="policy_v6_migrate_step_upload">Күй синхрондалуда</string>
     <string name="policy_v6_migrate_step_done">Дайын</string>
-    <string name="policy_v6_migrate_failed">Жүктеу орындалмады. Желіні тексеріп, қайталаңыз.</string>
-    <string name="policy_v6_migrate_need_pin">Жүктеуді аяқтау үшін құрылғы әкімшісінің құпиясөзін енгізіңіз.</string>
-    <string name="policy_v6_migrate_no_rules">Жергілікті ережелер толық емес. Жүктеу басталмайды.</string>
+    <string name="policy_v6_migrate_failed">Синхрондау сәтсіз. Желіні тексеріп, қайталаңыз.</string>
+    <string name="policy_v6_migrate_need_pin">Жалғастыру үшін әкімші құпиясөзін енгізіңіз.</string>
+    <string name="policy_v6_migrate_no_rules">Қолжетімді жергілікті ереже жоқ.</string>
 
     <string name="policy_v6_wait_config">Байланысты, бұлт конфигурациясын күту</string>
     <string name="policy_v6_wait_config_body">Теледидар ағымдағы ережелермен қорғалуда. Желі қалпына келгенде қайталаңыз.</string>
     <string name="policy_v6_retry">Қайталау</string>
     <string name="policy_v6_retry_failed">Бұлт конфигурациясы әлі алынбады. Желіні тексеріп, қайталаңыз.</string>
 
-    <string name="policy_v6_summary_title">Бұлтты қорғау</string>
+    <string name="policy_v6_summary_title">Қашықтан басқару</string>
+    <string name="policy_v6_service">Қызмет</string>
+    <string name="policy_v6_service_value">Youxiaobei Education Technology · Youxiaobei Orchard</string>
     <string name="policy_v6_summary_managed">Байланысты · Телефоннан басқару</string>
     <string name="policy_v6_mode">Қорғау режимі</string>
     <string name="policy_v6_mode_rule">Ереже режимі</string>
@@ -60,7 +71,7 @@
     <string name="policy_v6_redeem_active">Айырбаста %1$d мин қалды</string>
     <string name="policy_v6_today_redeemed">Бүгін айырбасталды</string>
     <string name="policy_v6_rule_template_saved">Ереже үлгісі сақталды; қазір орындалмайды</string>
-    <string name="policy_v6_phone_only">Ережелер мен айырбасты PlanYourTV қолданбасында өзгертіңіз.</string>
+    <string name="policy_v6_phone_only">Ережелер мен айырбасты телефондағы Youxiaobei Orchard ішінде өзгертіңіз.</string>
 
     <string name="policy_v6_activation_section">Уақыт есебі</string>
     <string name="policy_v6_activation">Режим</string>
@@ -79,6 +90,7 @@
     <string name="policy_v29_qr_pane_title">Ата-ана орталығы</string>
     <string name="policy_v29_qr_pane_status">Телефоннан баптау</string>
     <string name="policy_v29_qr_pane_summary">Ата-ана орталығын телефонда ашу үшін кодты браузермен сканерлеңіз</string>
+    <string name="policy_v29_qr_pane_download_hint">Android телефон қолданбасын жүйе параметрлерінен жүктеп алуға болады</string>
     <string name="policy_v6_study_apps">Оқу қолданбалары</string>
     <string name="policy_v6_study_none">Жоқ</string>
     <string name="policy_v6_study_hint">Оқу қолданбалары есепке алынбайды және тек оқу режимінде ашылады.</string>
@@ -94,15 +106,36 @@
     <string name="policy_v6_source_entries_saved">Сигнал көздерінің параметрі сақталды</string>
 
     <string name="policy_v6_switch_off_confirm">Өшіру үшін OK қайта басыңыз</string>
-    <string name="policy_v6_switch_off_migrating">Көшіру аяқталмады. Жалғастыру үшін қайта қосыңыз.</string>
+    <string name="policy_v6_switch_off_migrating">Синхрондау аяқталмады. Жалғастыру үшін қайта қосыңыз.</string>
     <string name="policy_v6_remove_confirm">Аралықты жою үшін OK қайта басыңыз</string>
-    <string name="policy_v6_bind_note">Қосылғаннан кейін теледидардағы ережелер мен құрылғы әкімшісінің құпиясөзін енгізу тек оқуға болатын болады; жергілікті және бұлттық конфигурациялар тәуелсіз. Оларды телефоннан басқарыңыз.</string>
-    <string name="policy_v6_upload_done">Жергілікті параметрлер жүктелді. Енді теледидарда тек оқуға болады.</string>
+    <string name="policy_v6_bind_note">Байланыстырғаннан кейін теледидардағы ережелер мен әкімші құпиясөзіне кіру тек оқуға болады; байланған кезде жергілікті режим қолжетімсіз. Байланыстырудан шыққаннан кейін балалар режимі өшеді; жергілікті ережелер сақталады, оны қолмен қайта қосыңыз. Іске қосу — Youxiaobei Orchard ішінде.</string>
+    <string name="policy_v6_bind_provider">Коммерциялық қызмет · Hangzhou Youxiaobei Education Technology Co., Ltd. · Телефондағы Youxiaobei Orchard</string>
+    <string name="policy_v6_upload_done">Сақталды.</string>
 
-    <string name="policy_v6_consent_title">Қашықтан басқару және құпиялық</string>
-    <string name="policy_v6_consent_body">Қашықтан басқару қосулы кезде теледидар PlanYourTV бұлтына құрылғы күйін, уақыт прогресін және викторина жазбаларын телефоннан қашықтан басқару және жазбаларды қарау үшін жібереді, жарнама немесе басқа мақсаттар үшін емес. Теледидарда сақталған ережелер, құрылғы әкімшісінің құпиясөзі және AI моделінің кілті (API Key) жүктелмейді; бұлттық және жергілікті конфигурациялар бір-бірінен тәуелсіз. Құрылғыны кез келген уақытта телефоннан ажыратуға болады; жіберу тоқтайды, жергілікті параметрлер сақталады. Жалғастыру арқылы сіз осы теледидарды басқаруға құқығыңыз бар екенін растайсыз.</string>
-    <string name="policy_v6_consent_agree">Келісемін және QR кодын көрсету</string>
-    <string name="policy_v6_consent_cancel">Қазір емес</string>
+    <string name="policy_v6_consent_title">Қашықтан басқаруды қосу керек пе?</string>
+    <string name="policy_v6_consent_subtitle">Жергілікті режим толық функционалды және мәңгі тегін; қашықтан басқару — міндетті емес бұлттық қызмет.</string>
+    <string name="policy_v6_consent_body">Қашықтан басқаруға бұлттық серверлер мен қашықтан жүйені ұзақ уақыт қолдау қажет, сондықтан ол коммерциялық қызмет ретінде ұсынылады. Оны Youxiaobei Orchard ішінде ашыңыз; ашпасаңыз, жергілікті режимнің барлық мүмкіндіктері өзгеріссіз қалады.</string>
+    <string name="policy_v6_consent_agree">Телефонда ашу және байланыстыру</string>
+    <string name="policy_v6_consent_cancel">Жергілікті режимде қалу</string>
+    <string name="policy_v6_consent_provider">Hangzhou Youxiaobei Education Technology Co., Ltd. ұсынады · Телефондағы Youxiaobei Orchard</string>
+    <string name="policy_v6_consent_local_title">Жергілікті режим</string>
+    <string name="policy_v6_consent_local_badge">Ашық код · Ағымдағы</string>
+    <string name="policy_v6_consent_local_body">Интернетсіз де жұмыс істейді: ережелер, құлпын ашу және сұрақтар теледидарда орындалады.</string>
+    <string name="policy_v6_consent_remote_title">Қашықтан басқару</string>
+    <string name="policy_v6_consent_remote_badge">Міндетті емес · Бұлттық қызмет</string>
+    <string name="policy_v6_consent_remote_body">· Телефоннан ережелерді баптап, құрылғы құпиясөзін өзгертіңіз\n· Пайдалану уақыты мен сұрақ жауаптарын қараңыз\n· Бұлттық сұрақтар банкін пайдаланыңыз</string>
+    <string name="policy_v6_consent_point_bind">Байланыстырғаннан кейін: балалар режимі телефоннан бапталады, теледидар параметрлері тек оқуға болатын болады; жергілікті ережелер сақталады.</string>
+    <string name="policy_v6_consent_point_password">Байланыстырғаннан кейін әкімші құпиясөзін Youxiaobei Orchard ішінде орнатуға немесе өзгертуге болады; жаңа құпиясөз теледидарға жіберіледі. Теледидар жергілікті құпиясөзді жүктемейді.</string>
+    <string name="policy_v6_consent_point_unbind">Байланыстырудан шыққаннан кейін: балалар режимі автоматты түрде өшеді (теледидар уақытша шектелмейді); жергілікті ережелер сақталады, оларды қайта қосуға болады.</string>
+    <string name="policy_v6_consent_privacy">Байланыстырғаннан кейін құрылғы нөмірі, модель мен ОЖ нұсқасы, қолданба нұсқасы, іске қосылатын қолданбалар тізімі мен белгішелері, пайдалану уақыты және сұрақ жауаптары телефоннан басқару мен есепке алу үшін бұлтқа синхрондалады; жергілікті ережелер теледидарда қалады және жүктелмейді. Толығырақ — Құпиялық саясатында.</string>
+    <string name="policy_v6_consent_checkbox">Жоғарыдағы хабарламаны оқыдым, Пайдаланушы келісімімен және Құпиялық саясатымен келісемін және осы теледидарды басқаруға құқығым бар екенін растаймын.</string>
+    <string name="policy_v6_consent_legal_open">Пайдаланушы келісімі мен Құпиялық саясатын ашу</string>
+    <string name="policy_v6_legal_title">Пайдаланушы келісімі мен Құпиялық саясаты</string>
+    <string name="policy_v6_legal_version">v1.2 · 2026-11-28</string>
+    <string name="policy_v6_legal_note">Толық мәтін қытай тілінде. Аудармалар (бар болса) тек анықтама үшін; қытай тіліндегі нұсқа басым.</string>
+    <string name="policy_v6_legal_scroll_hint">Жоғары/төмен — айналдыру · Артқа — жабу</string>
+    <string name="policy_v6_legal_load_failed">Келісімді жүктеу мүмкін болмады. Артқа оралып, қайталап көріңіз.</string>
+    <string name="policy_v6_consent_need_check">Алдымен шарттарды қабылдаңыз</string>
 
     <string name="policy_v6_auto_update">Автоматты жаңарту</string>
     <string name="policy_v6_auto_consent_title">Балалар режимін және автоматты жаңартуды қосу керек пе?</string>

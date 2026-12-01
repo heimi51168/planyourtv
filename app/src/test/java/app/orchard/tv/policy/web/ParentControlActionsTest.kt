@@ -1,10 +1,11 @@
 package app.orchard.tv.policy.web
 
 import android.os.PowerManager
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.policy.TvRuntimeHost
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.UserConfigPinSettings
-import app.orchard.tv.quiz.QuizAccess
+import com.planyourtv.web.QuizAccess
 import com.planyourtv.policy.GuardStatus
 import com.planyourtv.policy.LocalDayGroup
 import com.planyourtv.policy.LocalRules
@@ -14,6 +15,10 @@ import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.policy.SessionState
 import com.planyourtv.policy.TvStore
+import com.planyourtv.web.ParentCenterActions
+import com.planyourtv.web.ParentControlActions
+import com.planyourtv.web.ParentSensitiveAuth
+import com.planyourtv.web.ParentWebAccess
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -60,10 +65,11 @@ class ParentControlActionsTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
+        ParentWebAccess.install(app, TvWebHost())
         ParentControlActions.resetForTest()
         ParentSensitiveAuth.resetForTest()
         QuizAccess.onPinReset()
@@ -126,11 +132,9 @@ class ParentControlActionsTest {
         days: List<Int>,
         studyLimit: Int? = null,
         entertainmentLimit: Int? = 60,
-        studyWindows: List<JSONObject> = listOf(windowJson()),
         entertainmentWindows: List<JSONObject> = listOf(windowJson()),
     ): JSONObject = JSONObject()
         .put("days", JSONArray(days))
-        .put("studyWindows", JSONArray(studyWindows))
         .put("studyDailyLimitMinutes", studyLimit ?: JSONObject.NULL)
         .put("entertainmentWindows", JSONArray(entertainmentWindows))
         .put("entertainmentDailyLimitMinutes", entertainmentLimit ?: JSONObject.NULL)
@@ -523,21 +527,18 @@ class ParentControlActionsTest {
             dayGroups = listOf(
                 LocalDayGroup(
                     days = listOf(1, 2),
-                    studyWindows = allDay,
                     studyDailyLimitMinutes = null,
                     entertainmentWindows = listOf(LocalTimeWindow(600, 1200)),
                     entertainmentDailyLimitMinutes = 30,
                 ),
                 LocalDayGroup(
                     days = listOf(3, 4, 5),
-                    studyWindows = allDay,
                     studyDailyLimitMinutes = 45,
                     entertainmentWindows = allDay,
                     entertainmentDailyLimitMinutes = 60,
                 ),
                 LocalDayGroup(
                     days = listOf(6, 7),
-                    studyWindows = allDay,
                     studyDailyLimitMinutes = 0,
                     entertainmentWindows = emptyList(),
                     entertainmentDailyLimitMinutes = null,
@@ -577,6 +578,8 @@ class ParentControlActionsTest {
         assertEquals(0, groups.getJSONObject(2).getInt("studyDailyLimitMinutes"))
         assertTrue(groups.getJSONObject(2).isNull("entertainmentDailyLimitMinutes"))
         assertEquals(0, groups.getJSONObject(2).getJSONArray("entertainmentWindows").length())
+        // The study window was merged into the single available window and is not published.
+        assertFalse(groups.getJSONObject(0).has("studyWindows"))
 
         val unlimited = json.getJSONArray("unlimitedPackages")
         assertEquals(1, unlimited.length())

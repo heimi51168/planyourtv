@@ -1,6 +1,7 @@
 package app.orchard.tv.quiz
 
 import com.planyourtv.policy.TvStore
+import com.planyourtv.quiz.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

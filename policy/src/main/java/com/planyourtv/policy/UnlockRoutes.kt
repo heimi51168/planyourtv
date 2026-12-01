@@ -31,6 +31,8 @@ enum class UnlockRouteReason {
     NOT_EARNED,
     /** The member has no fruit account, the account is disabled, or its rate is invalid. */
     ACCOUNT_DISABLED,
+    /** The orchard returned one or more parent-side blockers for this exchange. */
+    HOSTED_BLOCKED,
     /** The whole-fruit balance is zero. */
     BALANCE_EMPTY,
     /** The balance is positive but below one whole fruit; TV exchanges whole fruits only. */
@@ -106,6 +108,10 @@ data class UnlockRouteFacts(
  * orchard has already applied its balance / single-capture / quota / window / daily-count
  * ceilings, so those two values replace the planner's LOCAL arithmetic instead of being
  * intersected with unrelated device counters. Both stay null for the LOCAL ledger.
+ *
+ * [hostedBalanceType] / [hostedBalanceTypeLabel] and [hostedBlockers] are HOSTED-only display
+ * metadata. They do not change any LOCAL decision; they let the TV name the debited account and
+ * show the orchard's own unmet-condition text.
  */
 data class FruitFacts(
     val accountPresent: Boolean = false,
@@ -116,6 +122,9 @@ data class FruitFacts(
     val supported: Boolean = true,
     val hostedMaxFruits: Int? = null,
     val hostedRemaining: Int? = null,
+    val hostedBalanceType: String? = null,
+    val hostedBalanceTypeLabel: String? = null,
+    val hostedBlockers: List<String> = emptyList(),
 ) {
     val wholeFruits: Long
         get() = (availableFruitHundredths / 100L).coerceAtLeast(0L)
@@ -180,6 +189,14 @@ data class UnlockRoutePlan(
     /** At least one route can actually establish a session right now. */
     val anyAvailable: Boolean
         get() = decisions.any { it.available }
+
+    /**
+     * True when the shared entertainment window is closed. OUTSIDE_WINDOW is decided before
+     * every per-route condition except an invalid rule set, so one visible route reporting it
+     * proves the window is closed for all of them (2026-11-30).
+     */
+    val outsideWindow: Boolean
+        get() = decisions.any { it.visible && it.reason == UnlockRouteReason.OUTSIDE_WINDOW }
 }
 
 /**
@@ -350,10 +367,17 @@ object UnlockRoutePlanner {
             facts.resting -> UnlockRouteReason.RESTING
             facts.busy -> UnlockRouteReason.BUSY
             !accountReady -> UnlockRouteReason.ACCOUNT_DISABLED
+            // No fruit at all is the reason the child must act on first; a zero daily count or
+            // an exhausted quota only explains why a non-empty balance cannot be used today.
+            fruit.availableFruitHundredths <= 0L -> UnlockRouteReason.BALANCE_EMPTY
             cloudMax == null && dailyLimit == 0 -> UnlockRouteReason.COUNT_ZERO
             cloudMax == null && dailyLimit > 0 && remaining == 0 ->
                 UnlockRouteReason.COUNT_EXHAUSTED
-            fruit.availableFruitHundredths <= 0L -> UnlockRouteReason.BALANCE_EMPTY
+            // The orchard's ceiling is zero and it said why. Keep that reason ahead of the
+            // balance checks so check-in / threshold / quota refusals are not misreported as
+            // "not enough fruit for the selected amount".
+            cloudMax != null && cloudMax < 1L && fruit.hostedBlockers.isNotEmpty() ->
+                UnlockRouteReason.HOSTED_BLOCKED
             wholeBalance < 1L -> UnlockRouteReason.BALANCE_BELOW_ONE
             cloudMax == null && maxByCap < 1L -> UnlockRouteReason.CAP_TOO_SMALL
             cloudMax == null && maxByWindow < 1L -> UnlockRouteReason.WINDOW_TOO_SHORT

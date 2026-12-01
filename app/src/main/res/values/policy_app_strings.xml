@@ -9,7 +9,7 @@
     <string name="policy_locked_out">Too many attempts. Try again shortly.</string>
     <string name="policy_pin_hint">6 digits</string>
     <string name="policy_temp_unlock_note">Temporary access only. Screen off, power off or restart returns to guard.</string>
-    <string name="policy_temp_unlock_cloud_note">Daily use: complete tasks in the Family Check-in family group and redeem screen time. Set the example.</string>
+    <string name="policy_temp_unlock_cloud_note">Daily use: complete tasks in the Youxiaobei Orchard family group and redeem screen time. Set the example.</string>
     <string name="policy_confirm_start">Confirm and start timer</string>
     <string name="policy_parent_unlock">Temporary unlock</string>
     <string name="policy_exit_child_mode">Temporarily leave child mode</string>
@@ -88,21 +88,43 @@
     <string name="policy_quiz_exit">Exit challenge</string>
     <string name="policy_quiz_exit_title">Exit this round?</string>
     <string name="policy_quiz_exit_body">Exiting clears this round’s progress and earned time.</string>
+    <string name="policy_quiz_exit_body_keep">Your progress is saved. Come back before this round expires to continue it.</string>
     <string name="policy_quiz_exit_confirm">Exit and clear</string>
+    <string name="policy_quiz_exit_ending">Ending…</string>
+    <string name="policy_quiz_exit_failed">Couldn’t end the round. Please try again.</string>
     <string name="policy_quiz_keep_going">Keep answering</string>
     <string name="policy_quiz_progress">Question %1$d / %2$d</string>
     <string name="policy_quiz_time_left">%1$d s left</string>
     <string name="policy_quiz_points_hint">Earns %1$d min</string>
     <string name="policy_quiz_points_hint_duration">Earns %1$s</string>
+    <string name="policy_quiz_server_hint">Correct earns TV time · wrong or timed out is scored by the practice rule</string>
     <string name="policy_quiz_question_scroll_hint">Use Up/Down to read the whole question and scroll the choices</string>
+    <string name="policy_quiz_read_aloud">Read aloud</string>
+    <string name="policy_quiz_stop_reading">Stop reading</string>
+    <string name="policy_quiz_speaking_hint">Reading aloud; press the stop button to silence</string>
     <string name="policy_quiz_single_hint">Single choice: choose one answer to submit</string>
     <string name="policy_quiz_multiple_hint">Multiple choice: select every correct answer, then press Confirm</string>
     <string name="policy_quiz_confirm_answer">Confirm answer</string>
     <string name="policy_quiz_select_at_least_one">Select at least one answer, then confirm</string>
-    <string name="policy_quiz_feedback_scroll_hint">Use Up/Down to read; press OK to continue</string>
+    <string name="policy_quiz_feedback_scroll_hint">Use Up/Down to read; Up at the top reads aloud</string>
     <string name="policy_quiz_feedback_continue">Got it — I’ve learned this</string>
     <string name="policy_quiz_feedback_wait">Continue in %1$d s</string>
     <string name="policy_quiz_view_result">See challenge result</string>
+    <string name="policy_quiz_finish_group">Finish this group</string>
+    <string name="policy_quiz_extra_title_below">Group complete</string>
+    <string name="policy_quiz_extra_title_reached">You can watch TV now</string>
+    <string name="policy_quiz_extra_gate_line">TV time threshold %1$s</string>
+    <string name="policy_quiz_extra_progress_line">Net time %1$s · %2$s to go</string>
+    <string name="policy_quiz_extra_net_line">Net time %1$s</string>
+    <string name="policy_quiz_extra_available_line">Net time %1$s · Available now %2$s</string>
+    <string name="policy_quiz_extra_cap_line">Up to %1$s per session</string>
+    <string name="policy_quiz_extra_continue_hint">Answer %1$d more questions to keep earning net time.</string>
+    <string name="policy_quiz_extra_reached_hint">Not enough time? Keep practising to earn more.</string>
+    <string name="policy_quiz_extra_penalty_warning">A wrong answer deducts net time and may drop you below the threshold.</string>
+    <string name="policy_quiz_extra_limit_hint">No more practice questions. You can unlock with the time you have.</string>
+    <string name="policy_quiz_extra_continue">Practise more</string>
+    <string name="policy_quiz_extra_exit">Exit this round</string>
+    <string name="policy_quiz_extra_view_result">See result</string>
     <string name="policy_quiz_result_title">Challenge complete</string>
     <string name="policy_quiz_result_body">%1$d correct; earned %2$d minutes.</string>
     <string name="policy_quiz_result_none">%1$d correct. Keep going — every challenge is practice!</string>
@@ -172,6 +194,7 @@
     <string name="policy_quiz_review_correct_answer">Correct answer</string>
     <string name="policy_quiz_review_unanswered">Not answered</string>
     <string name="policy_quiz_review_solution">Solution</string>
+    <string name="policy_quiz_review_listen_text">Recording transcript</string>
     <string name="policy_quiz_review_scroll_hint">Long solution — use Up/Down to scroll</string>
     <string name="policy_quiz_review_start">Start screen time</string>
     <string name="policy_quiz_review_return">Back</string>
@@ -255,7 +278,7 @@
     <string name="policy_lock_detail_paused">Paused for this window</string>
     <string name="policy_lock_detail_under_minute">Under 1 min</string>
     <string name="policy_lock_dock_idle">Entertainment: unlock · Study: quota · Unlimited: always on</string>
-    <string name="policy_lock_study_footer">Study app · Timed by study hours and quota</string>
+    <string name="policy_lock_study_footer">Study app · Timed by available time and quota</string>
     <string name="policy_lock_study_app_footer">Study app · Open %1$s. Counts against the study quota.</string>
     <string name="policy_lock_unlimited_app_footer">Unlimited app · Open %1$s. No quota used.</string>
     <string name="policy_lock_study_empty_footer">Study app · None configured. Ask a parent to add one.</string>
@@ -276,7 +299,7 @@
     <string name="policy_route_quota_exhausted">Today’s entertainment time is used up</string>
     <string name="policy_route_study_not_configured">Ask a parent to add a study app</string>
     <string name="policy_route_quiz_hint">Based on your quiz result</string>
-    <string name="policy_route_direct_hint">%1$d min per viewing</string>
+    <string name="policy_route_available_minutes">%1$d min available this time</string>
     <string name="policy_route_study_hint">Study %1$d min → earn %2$d min</string>
     <string name="policy_route_study_inputs_unavailable">Study time cannot unlock a TV input</string>
     <string name="policy_route_busy">The TV is busy right now</string>
@@ -285,12 +308,17 @@
     <string name="policy_route_quiz_unavailable">The quiz is not available right now</string>
     <string name="policy_route_study_title">Study to earn</string>
     <string name="policy_route_direct_title">Direct start</string>
-    <string name="policy_route_study_pick">Choose a study app</string>
     <string name="policy_fruit_title">Fruit exchange</string>
-    <string name="policy_fruit_available">%1$d fruits available · 1 fruit = %2$d min</string>
+    <string name="policy_fruit_available">%1$d fruits available (1 fruit = %2$d min)</string>
+    <string name="policy_fruit_account">Spending account: %1$s</string>
+    <string name="policy_fruit_account_new">Newly earned</string>
+    <string name="policy_fruit_account_total">Total reserve</string>
+    <string name="policy_fruit_account_history">Stored reserve</string>
+    <string name="policy_fruit_account_available">Spending account: %1$s, %2$d fruits available (1 fruit = %3$d min)</string>
+    <string name="policy_fruit_hosted_blocked">Parent exchange conditions are not met yet</string>
     <string name="policy_fruit_count">%1$d fruits</string>
-    <string name="policy_fruit_minutes">= %1$d min</string>
-    <string name="policy_fruit_max">Up to %1$d fruits / %2$d min this time</string>
+    <string name="policy_fruit_minutes">%1$d min available this time</string>
+    <string name="policy_fruit_max">Up to %1$d fruits this time (%2$d min)</string>
     <string name="policy_fruit_no_refund">Fruits are not refunded if the session ends early.</string>
     <string name="policy_fruit_ok">Press OK to exchange and start</string>
     <string name="policy_fruit_cancel">Back</string>
@@ -310,7 +338,7 @@
     <string name="policy_focus_study_counted">Studied %1$d min. This time counts against the study quota.</string>
     <string name="policy_focus_study_reward_progress">Studied %1$d of %2$d min · %3$d min entertainment follows.</string>
     <string name="policy_focus_study_reward_missed">The reward was unavailable this time. Studying continues and is still counted.</string>
-    <string name="policy_focus_study_reward_unreachable">This study window is too short for a reward. Studying continues and is still counted.</string>
+    <string name="policy_focus_study_reward_unreachable">This available time is too short for a reward. Studying continues and is still counted.</string>
     <string name="policy_focus_study_reward_countdown_label">Time to reward</string>
     <string name="policy_focus_study_session_countdown_label">Study time left</string>
     <string name="policy_focus_study_exit">Exit focus mode</string>
@@ -335,6 +363,9 @@
     <string name="policy_next_window">Next TV time: %1$s %2$s</string>
     <string name="policy_outside_window">Outside allowed time</string>
     <string name="policy_outside_window_title">Not TV time yet</string>
+    <string name="policy_window_closed_notice">Not TV time. Allowed window: %1$s</string>
+    <string name="policy_window_closed_next">Not TV time. %1$s</string>
+    <string name="policy_window_closed_generic">Not TV time. Ask a parent to check the schedule.</string>
     <string name="policy_time_up_body">Give your eyes a rest and come back tomorrow. Choose “Temporary unlock” and enter the device admin password to watch now.</string>
     <string name="policy_parent_unlock_hint">Choose “Temporary unlock” and enter the device admin password. Turn the screen off and on to return to child mode.</string>
     <string name="policy_window_today">Today’s TV time: %1$s</string>
@@ -434,13 +465,13 @@
     <string name="policy_switch_failed">Switch failed. The current mode is unchanged.</string>
     <string name="cc_parent_control">Parent Center</string>
 
-    <string name="policy_cloud_need_grant_title">Get screen time in Family Check-in</string>
-    <string name="policy_cloud_need_grant_body">Open WeChat, search for Family Check-in, complete tasks in the family group and redeem screen time with points. Set the example.</string>
-    <string name="policy_cloud_need_grant_hint">WeChat → Family Check-in → Device → Redeem</string>
-    <string name="policy_bind_kicker">PARENTAL CONTROLS</string>
-    <string name="policy_bind_title">Bind Family Check-in</string>
-    <string name="policy_bind_desc">Open WeChat, search for the mini program Family Check-in, then scan this code to bind the TV.</string>
-    <string name="policy_bind_step1">1. Open WeChat and search Family Check-in</string>
+    <string name="policy_cloud_need_grant_title">Get screen time in Youxiaobei Orchard</string>
+    <string name="policy_cloud_need_grant_body">Open WeChat, search for Youxiaobei Orchard, complete tasks in the family group and redeem screen time with points. Set the example.</string>
+    <string name="policy_cloud_need_grant_hint">WeChat → Youxiaobei Orchard → Device → Redeem</string>
+    <string name="policy_bind_kicker">Remote management</string>
+    <string name="policy_bind_title">Bind remote management</string>
+    <string name="policy_bind_desc">Open WeChat, search for the mini program Youxiaobei Orchard, then scan this code to bind the TV.</string>
+    <string name="policy_bind_step1">1. Open WeChat and search Youxiaobei Orchard</string>
     <string name="policy_bind_step2">2. Scan this QR code</string>
     <string name="policy_bind_step3">3. Confirm the device binding</string>
     <string name="policy_bind_device_id">Device ID</string>
@@ -466,5 +497,5 @@
     <string name="policy_parent_web_pair_close">Close</string>
     <string name="policy_parent_web_pair_qr_failed">Could not create the QR code. Enter the code on your phone.</string>
     <string name="policy_parent_web_pair_hint">After pairing, this parent center closes on the TV and editing continues on the phone.</string>
-    <string name="cloud_unbound_child_mode_off">Cloud unbinding completed. Child mode is off; turn it on manually on this TV if you still need limits.</string>
+    <string name="cloud_unbound_child_mode_off">Remote management is unbound and child mode is off. Local settings are kept; turn on child mode manually if you still need limits.</string>
 </resources>

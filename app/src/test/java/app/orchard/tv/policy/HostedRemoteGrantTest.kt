@@ -6,7 +6,9 @@ import com.planyourtv.policy.LocalPolicyStore
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicyConfig
+import com.planyourtv.policy.PolicySessionOrigin
 import com.planyourtv.policy.PolicySource
+import com.planyourtv.policy.PolicyStateRepository
 import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.RuleUsageEvent
 import com.planyourtv.policy.RuleUsageEventType
@@ -25,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.time.LocalDateTime
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * The hosted remote grant is two-phase: MQTT and the REST poll only arm a pending gate, and the
@@ -70,7 +73,7 @@ class HostedRemoteGrantTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.HOSTED)
         LocalPolicyRuntime.activate()
@@ -78,6 +81,14 @@ class HostedRemoteGrantTest {
     }
 
     private fun state() = LocalPolicyRuntime.state.value
+
+    /**
+     * The grant ledger belongs to the execution partition. These tests run the hosted guard, so
+     * a record is settled only when the HOSTED key carries it; the LOCAL key must stay pristine
+     * for the TV's own child mode.
+     */
+    private fun settled(recordId: Int): Boolean =
+        recordId in LocalPolicyStore.settledGrantRecordIds(hosted = true)
 
     @Test
     fun mqttDispatchOnlyArmsUntilChildConfirms() {
@@ -151,7 +162,7 @@ class HostedRemoteGrantTest {
         assertEquals(SessionStartResult.Started, LocalPolicyRuntime.confirmRemoteManualSession())
         assertEquals(SessionState.ACTIVE, state().sessionState)
         assertEquals(900L, LocalPolicyRuntime.currentPlan?.budgetSeconds)
-        assertTrue(77 in LocalPolicyStore.settledGrantRecordIds())
+        assertTrue(settled(77))
 
         // The grant may still report costTime=0 while the segment runs; it must not re-arm.
         assertEquals(
@@ -212,7 +223,7 @@ class HostedRemoteGrantTest {
         // The attached record now owns the gate, so a phone cancel can match it.
         assertTrue(LocalPolicyRuntime.cancelRemotePending(91))
         assertEquals(SessionState.IDLE, state().sessionState)
-        assertTrue(91 in LocalPolicyStore.settledGrantRecordIds())
+        assertTrue(settled(91))
     }
 
     @Test
@@ -239,7 +250,7 @@ class HostedRemoteGrantTest {
 
         assertTrue(LocalPolicyRuntime.cancelRemotePending(51))
         assertEquals(SessionState.IDLE, state().sessionState)
-        assertTrue(51 in LocalPolicyStore.settledGrantRecordIds())
+        assertTrue(settled(51))
 
         assertEquals(
             SessionStartResult.Pending,
@@ -253,7 +264,7 @@ class HostedRemoteGrantTest {
         assertFalse(LocalPolicyRuntime.stopRemoteSessionByParent(commandRecordId = 51))
         assertTrue(LocalPolicyRuntime.stopRemoteSessionByParent(commandRecordId = 52))
         assertEquals(SessionState.IDLE, state().sessionState)
-        assertTrue(52 in LocalPolicyStore.settledGrantRecordIds())
+        assertTrue(settled(52))
     }
 
     @Test
@@ -265,7 +276,7 @@ class HostedRemoteGrantTest {
 
         LocalPolicyRuntime.onHostedGrantRemoved()
         assertEquals(SessionState.IDLE, state().sessionState)
-        assertTrue(61 in LocalPolicyStore.settledGrantRecordIds())
+        assertTrue(settled(61))
         assertEquals(
             SessionStartResult.Rejected(RejectReason.INVALID_COMMAND),
             LocalPolicyRuntime.confirmRemoteManualSession(),
@@ -336,7 +347,7 @@ class HostedRemoteGrantTest {
             SessionStartResult.Rejected(RejectReason.BUSY),
             LocalPolicyRuntime.armRemoteManualSessionFromGrant(grant(recordId = 72)),
         )
-        assertTrue(72 in LocalPolicyStore.settledGrantRecordIds())
+        assertTrue(settled(72))
         assertTrue(LocalPolicyRuntime.endSessionByUser())
         assertEquals(
             SessionStartResult.Rejected(RejectReason.EXPIRED),
@@ -392,8 +403,13 @@ class HostedRemoteGrantTest {
             assertTrue(events.any { it.type == RuleUsageEventType.START })
 
             // A hosted local start has no exchange record. Persisting its origin is what keeps
-            // a raced grant unconsumed after the process restarts.
-            assertEquals(true, LocalPolicyStore.loadSession()?.startedLocally)
+            // a raced grant unconsumed after the process restarts. HOSTED sessions live in the
+            // hosted partition, never in the LOCAL legacy mirror.
+            assertEquals(
+                PolicySessionOrigin.LOCAL,
+                PolicyStateRepository.loadRuntimeOrMigrate(hosted = true)
+                    .snapshot.session?.origin,
+            )
         } finally {
             LocalPolicyRuntime.setUsageSink(null)
         }
@@ -435,7 +451,7 @@ class HostedRemoteGrantTest {
         )
         // The running local segment owns no grant, so this arrival is a new authorization.
         // Consuming it here would lose the phone's request permanently.
-        assertFalse(73 in LocalPolicyStore.settledGrantRecordIds())
+        assertFalse(settled(73))
 
         assertTrue(LocalPolicyRuntime.endSessionByUser())
         assertEquals(SessionState.IDLE, state().sessionState)

@@ -28,7 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.orchard.tv.policy.FamilyHub
+import com.planyourtv.runtime.FamilyHub
 import app.orchard.tv.policy.media.HostedMediaRoute
 import app.orchard.tv.policy.media.PolicyMediaKind
 import app.orchard.tv.policy.media.PolicyVideoLibrary
@@ -42,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.planyourtv.log.TvLog
+import com.planyourtv.policy.PolicyFlowTrace
 
 /**
  * The self-discipline wallpaper, used by the lock screen and by the active child session's Home.
@@ -213,11 +215,25 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
         // wallpaper must not spend a frame on the library's filesystem checks.
         val loaded = withContext(Dispatchers.IO) {
             runCatching { PolicyVideoLibrary.lockSelection(context) }
-                .getOrElse { PolicyWallpaperSelection(emptyList(), 0L) }
+                .getOrElse { error ->
+                    TvLog.w(PolicyFlowTrace.TAG, "wallpaper.ui.read failed", error)
+                    PolicyWallpaperSelection(emptyList(), 0L)
+                }
         }
         selection = loaded
         val retained = loaded.items.indexOfFirst { it.id == previousId }
         activeIndex = if (retained >= 0) retained else 0
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.ui.selection",
+                "user" to activeUserId,
+                "items" to loaded.items.size,
+                "index" to activeIndex,
+                "active" to (loaded.items.getOrNull(activeIndex)?.id ?: "-"),
+                "interval" to loaded.intervalMs,
+                "retained" to (retained >= 0),
+            )
+        }
     }
 
     val items = selection?.items.orEmpty()
@@ -249,6 +265,13 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
     LaunchedEffect(selection, activeIndex) {
         val expectedSelection = selection ?: return@LaunchedEffect
         if (active == null) {
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event(
+                    "wallpaper.ui.default",
+                    "reason" to "no-active-item",
+                    "items" to items.size,
+                )
+            }
             loadPolicyDefaultWallpaper(context)
             firstReady = true
             return@LaunchedEffect

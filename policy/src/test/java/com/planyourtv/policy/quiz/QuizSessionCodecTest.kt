@@ -195,6 +195,53 @@ class QuizSessionCodecTest {
     }
 
     @Test
+    fun roundTripsExtraPracticeAndLocalTargets() {
+        val source = session(
+            config = QuizConfig(minCorrectCount = 1),
+        ).copy(localLevelId = "lvl-extra", localSubjectUserId = "member_a")
+
+        val wire = JSONObject(QuizSessionCodec.encode(source))
+        // On is the default and is omitted, so old session hashes stay stable.
+        assertTrue(!wire.getJSONObject("config").has("extraPracticeEnabled"))
+        assertEquals("lvl-extra", wire.getString("localLevelId"))
+        assertEquals("member_a", wire.getString("localSubjectUserId"))
+
+        val decoded = QuizSessionCodec.decode(wire.toString())
+        assertTrue(decoded is QuizDecodeResult.Success)
+        val restored = (decoded as QuizDecodeResult.Success).session
+        assertTrue(restored.config.extraPracticeEnabled)
+        assertEquals("lvl-extra", restored.localLevelId)
+        assertEquals("member_a", restored.localSubjectUserId)
+    }
+
+    @Test
+    fun extraPracticeDefaultsOnAndOnlyTheOptOutIsEncoded() {
+        val on = QuizSessionCodec.encodeConfig(QuizConfig())
+        assertTrue(!on.has("extraPracticeEnabled"))
+        assertTrue(QuizSessionCodec.decodeConfig(on)!!.extraPracticeEnabled)
+
+        val off = QuizSessionCodec.encodeConfig(QuizConfig(extraPracticeEnabled = false))
+        assertTrue(off.has("extraPracticeEnabled"))
+        assertTrue(!off.getBoolean("extraPracticeEnabled"))
+        assertTrue(!QuizSessionCodec.decodeConfig(off)!!.extraPracticeEnabled)
+    }
+
+    @Test
+    fun oldSessionWithoutLocalTargetsDecodesAsNull() {
+        val wire = JSONObject(QuizSessionCodec.encode(session()))
+            .apply {
+                remove("localLevelId")
+                remove("localSubjectUserId")
+            }
+            .toString()
+        val decoded = QuizSessionCodec.decode(wire)
+        assertTrue(decoded is QuizDecodeResult.Success)
+        val restored = (decoded as QuizDecodeResult.Success).session
+        assertNull(restored.localLevelId)
+        assertNull(restored.localSubjectUserId)
+    }
+
+    @Test
     fun defaultsAnswerDisplayTimeForLegacyConfig() {
         val legacy = QuizSessionCodec.encodeConfig(QuizConfig()).apply { remove("answerDisplaySec") }
         assertEquals(
@@ -423,6 +470,59 @@ class QuizSessionCodecTest {
         val decoded = QuizSessionCodec.decode(QuizSessionCodec.encode(overCap))
         assertTrue(decoded is QuizDecodeResult.Failure)
         assertTrue((decoded as QuizDecodeResult.Failure).errors.any { it.contains("explanation") })
+    }
+
+    @Test
+    fun omitsListeningFieldsByDefaultAndRoundTripsThem() {
+        // Non-listening items keep the pre-listening wire shape byte for byte.
+        val plainWire = QuizSessionCodec.encodeItem(item)
+        assertTrue(!plainWire.has("hasListen"))
+        assertTrue(!plainWire.has("listenText"))
+
+        val listen = item.copy(
+            hasListen = true,
+            listenText = "W: What time is it? M: It's eight o'clock.",
+        )
+        val wire = QuizSessionCodec.encodeItem(listen)
+        assertTrue(wire.getBoolean("hasListen"))
+        assertEquals(listen.listenText, wire.getString("listenText"))
+        assertEquals(listen, QuizSessionCodec.decodeItem(wire.toString()))
+    }
+
+    @Test
+    fun theListenFlagAloneSurvivesBeforeTheTranscriptIsRevealed() {
+        // The run state carries only hasListen; listenText arrives with the answer result.
+        val wire = QuizSessionCodec.encodeItem(item.copy(hasListen = true))
+        assertTrue(wire.getBoolean("hasListen"))
+        assertTrue(!wire.has("listenText"))
+        val decoded = QuizSessionCodec.decodeItem(wire.toString())!!
+        assertTrue(decoded.hasListen)
+        assertEquals("", decoded.listenText)
+    }
+
+    @Test
+    fun acceptsTheListenTranscriptAtTheCapAndRejectsLongerText() {
+        val atCap = session(
+            items = listOf(
+                item.copy(
+                    hasListen = true,
+                    listenText = "x".repeat(QUIZ_MAX_LISTEN_TEXT_CHARS),
+                ),
+            ),
+        )
+        assertTrue(QuizSessionCodec.decode(QuizSessionCodec.encode(atCap)) is QuizDecodeResult.Success)
+
+        val overCap = session(
+            items = listOf(
+                item.copy(
+                    hasListen = true,
+                    listenText = "x".repeat(QUIZ_MAX_LISTEN_TEXT_CHARS + 1),
+                ),
+            ),
+        )
+        val decoded = QuizSessionCodec.decode(QuizSessionCodec.encode(overCap))
+        assertTrue(decoded is QuizDecodeResult.Failure)
+        assertTrue((decoded as QuizDecodeResult.Failure).errors.any { it.contains("listenText") })
     }
 
     @Test

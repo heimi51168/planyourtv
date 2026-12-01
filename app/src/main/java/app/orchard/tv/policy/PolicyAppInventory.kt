@@ -7,7 +7,10 @@ import android.os.Process
 import android.os.UserHandle
 import android.util.Base64
 import android.util.Log
+import app.orchard.tv.guard.HomeGuardService
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.runtime.PolicyInstalledApp
+import com.planyourtv.runtime.PolicyInstalledApps
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -237,7 +240,7 @@ object PolicyAppInventory {
     }
 
     private fun scan(context: Context): Scanned {
-        val apps = PolicyInstalledApps.scan(context)
+        val apps = PolicyInstalledApps.scan(context, HomeGuardService.stockHomes()?.keys.orEmpty())
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cached = readIconCache(prefs)
         val hashes = LinkedHashMap<String, String>()

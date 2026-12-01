@@ -2,17 +2,22 @@ package app.orchard.tv.policy.web
 
 import android.app.Application
 import android.os.PowerManager
-import app.orchard.tv.policy.FamilyHub
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.FamilyHub
+import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.policy.TvRuntimeHost
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.UserConfigPinSettings
-import app.orchard.tv.quiz.QuizAccess
+import com.planyourtv.web.QuizAccess
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.MemberStatus
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.TvStore
+import com.planyourtv.web.ParentCenterActions
+import com.planyourtv.web.ParentSensitiveAuth
+import com.planyourtv.web.ParentWebAccess
+import com.planyourtv.web.ParentWebAdmin
 import fi.iki.elonen.NanoHTTPD
 import java.net.HttpURLConnection
 import java.net.URL
@@ -64,11 +69,12 @@ class ParentWebAdminFruitTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
         ParentCenterActions.install(app)
+        ParentWebAccess.install(app, TvWebHost())
         UserConfigPinSettings.debugResetForTest()
         UserConfigPinSettings.install(app)
         // The PIN-path cases below assume protection is on; the pinless case flips it off.

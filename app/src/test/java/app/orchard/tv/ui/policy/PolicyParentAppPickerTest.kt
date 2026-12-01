@@ -1,6 +1,6 @@
 package app.orchard.tv.ui.policy
 
-import app.orchard.tv.policy.PolicyInstalledApp
+import com.planyourtv.runtime.PolicyInstalledApp
 import com.planyourtv.policy.ALL_VALID_APP
 import com.planyourtv.policy.LocalRules
 import org.junit.Assert.assertEquals

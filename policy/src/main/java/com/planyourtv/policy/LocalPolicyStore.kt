@@ -271,6 +271,7 @@ object LocalPolicyStore {
             PolicyKeys.HOSTED_GUARD_V2,
             PolicyKeys.HOSTED_STUDY_ROUND_V1,
             PolicyKeys.HOSTED_FRUIT_FACTS_V1,
+            PolicyKeys.HOSTED_ENTITLEMENT_V1,
         )
         bases.forEach { TvStore.remove(it) }
         hostedSubjects().forEach { id ->
@@ -851,6 +852,23 @@ object LocalPolicyStore {
         TvStore.sync()
     }
 
+    /**
+     * Family-level device-control entitlement. Unscoped because the membership belongs to the
+     * whole family, not to the child currently selected on the TV. Read only in HOSTED mode.
+     */
+    fun loadHostedEntitlement(): HostedEntitlement? {
+        if (!TvStore.isReady) return null
+        return HostedEntitlement.decode(
+            TvStore.getString(PolicyKeys.HOSTED_ENTITLEMENT_V1, null),
+        )
+    }
+
+    fun saveHostedEntitlement(entitlement: HostedEntitlement) {
+        if (!TvStore.isReady) return
+        TvStore.putString(PolicyKeys.HOSTED_ENTITLEMENT_V1, entitlement.encode().toString())
+        TvStore.sync()
+    }
+
     /** Removes local rules/PIN/recovery but keeps the mode and cloud data. Used by recovery reset. */
     fun resetLocalSetup() {
         if (!TvStore.isReady) return
@@ -908,7 +926,6 @@ private fun List<LocalTimeWindow>.toJson(): JSONArray = JSONArray().also { array
 
 private fun LocalDayGroup.toJson(): JSONObject = JSONObject()
     .put("days", JSONArray(days))
-    .put("studyWindows", studyWindows.toJson())
     .put("studyDailyLimitMinutes", studyDailyLimitMinutes ?: JSONObject.NULL)
     .put("entertainmentWindows", entertainmentWindows.toJson())
     .put("entertainmentDailyLimitMinutes", entertainmentDailyLimitMinutes ?: JSONObject.NULL)
@@ -956,16 +973,22 @@ private fun JSONArray.toDayGroupsStrict(): List<LocalDayGroup>? = buildList {
             }
         }
         if (days.isEmpty() || days.toSet().size != days.size) return null
-        val studyWindows = group.optJSONArray("studyWindows")?.toWindowsStrict() ?: return null
-        val entertainmentWindows =
-            group.optJSONArray("entertainmentWindows")?.toWindowsStrict() ?: return null
+        // `entertainmentWindows` is the single available window. Documents written before
+        // the merge also carried `studyWindows`; it is ignored. A document that predates
+        // `entertainmentWindows` entirely falls back to the old study window so its schedule
+        // survives instead of becoming "no available time".
+        val entertainmentJson = group.optJSONArray("entertainmentWindows")
+        val entertainmentWindows = if (entertainmentJson != null) {
+            entertainmentJson.toWindowsStrict() ?: return null
+        } else {
+            group.optJSONArray("studyWindows")?.toWindowsStrict() ?: return null
+        }
         val studyLimit = group.nullableLimit("studyDailyLimitMinutes") ?: return null
         val entertainmentLimit =
             group.nullableLimit("entertainmentDailyLimitMinutes") ?: return null
         add(
             LocalDayGroup(
                 days = days,
-                studyWindows = studyWindows,
                 studyDailyLimitMinutes = studyLimit.value,
                 entertainmentWindows = entertainmentWindows,
                 entertainmentDailyLimitMinutes = entertainmentLimit.value,

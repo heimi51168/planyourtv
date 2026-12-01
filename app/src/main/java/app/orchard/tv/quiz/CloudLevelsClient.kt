@@ -27,6 +27,8 @@ data class CloudLevel(
     val advisoryQuestionCount: Int?,
     val questionTypes: List<String>,
     val sourceScopes: JSONObject,
+    /** QB 可还原的出题范围；null 表示该关卡无法原样重建，云模式不可用。 */
+    val runScope: JSONObject?,
     val origin: String,
     val questionCount: Int,
     val available: Boolean,

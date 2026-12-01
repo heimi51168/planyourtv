@@ -7,7 +7,9 @@ import com.planyourtv.policy.LocalRuleSets
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalSharedAppScope
 import com.planyourtv.policy.LocalTimeWindow
+import com.planyourtv.policy.LockReason
 import com.planyourtv.policy.PolicySource
+import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.policy.TvStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * The runtime keeps one materialized [LocalRules] for the executor. Applying a stored manual set
@@ -63,7 +66,7 @@ class RuleSetRuntimeTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.HOSTED)
         LocalPolicyRuntime.activate()
@@ -94,6 +97,70 @@ class RuleSetRuntimeTest {
     }
 
     @Test
+    fun aRestEditDuringASessionAppliesToItsSettlement() {
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 10), 1L))
+        assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(5 * 60L))
+        repeat(5) { LocalPolicyRuntime.onTick() }
+
+        // The parent shortens the rest while the child is still watching. The settlement at
+        // the end of this very session reads the new value instead of the one it started with.
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 2), 2L))
+        assertTrue(LocalPolicyRuntime.endSessionByUser())
+
+        assertEquals(120L, state().restRemainingSeconds)
+        assertEquals(LockReason.RESTING, state().lockReason)
+    }
+
+    @Test
+    fun aRestEditWhileRestingReanchorsTheRunningBreak() {
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 10), 1L))
+        assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(5 * 60L))
+        repeat(5) { LocalPolicyRuntime.onTick() }
+        assertTrue(LocalPolicyRuntime.endSessionByUser())
+        assertEquals(600L, state().restRemainingSeconds)
+
+        // A longer value extends the countdown from the same session end; it never restarts it.
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 20), 2L))
+        assertEquals(1200L, state().restRemainingSeconds)
+        assertEquals(LockReason.RESTING, state().lockReason)
+
+        // A shorter value shortens the countdown.
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 1), 3L))
+        assertEquals(60L, state().restRemainingSeconds)
+
+        // Zero ends the break at once and the child may start again.
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 0), 4L))
+        assertEquals(0L, state().restRemainingSeconds)
+        assertEquals(LockReason.MANUAL_WAITING, state().lockReason)
+        assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(60L))
+    }
+
+    @Test
+    fun aLaterEditDoesNotResurrectASettledBreak() {
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 10), 1L))
+        assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(5 * 60L))
+        repeat(5) { LocalPolicyRuntime.onTick() }
+        assertTrue(LocalPolicyRuntime.endSessionByUser())
+
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 0), 2L))
+        assertEquals(0L, state().restRemainingSeconds)
+
+        // The break is over; raising the value again must not invent a new one.
+        assertTrue(LocalPolicyRuntime.setRuleSetsWithVersion(manualSet(restMinutes = 30), 3L))
+        assertEquals(0L, state().restRemainingSeconds)
+        assertEquals(LockReason.MANUAL_WAITING, state().lockReason)
+    }
+
+    private fun manualSet(restMinutes: Int) = LocalRuleSets(
+        manual = LocalRuleSet(
+            dayGroups = allDayGroups(120),
+            sessionLimitMinutes = 30,
+            restMinutes = restMinutes,
+        ),
+        shared = LocalSharedAppScope(allowedPackages = setOf(videoPackage)),
+    )
+
+    @Test
     fun anUnusableSetIsRejectedWithoutTouchingTheExecutor() {
         val before = LocalPolicyRuntime.currentRules
 
@@ -102,7 +169,7 @@ class RuleSetRuntimeTest {
                 sets(
                     manual = LocalRuleSet(
                         dayGroups = allDayGroups(120).map {
-                            it.copy(studyWindows = emptyList(), entertainmentWindows = emptyList())
+                            it.copy(entertainmentWindows = emptyList())
                         },
                     ),
                 ),

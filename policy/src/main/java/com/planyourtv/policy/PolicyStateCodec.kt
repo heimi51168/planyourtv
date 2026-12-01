@@ -42,6 +42,7 @@ object PolicyStateCodec {
             put("phase", snapshot.phase.name)
             put("override", snapshot.override?.toJson() ?: JSONObject.NULL)
             put("study", snapshot.study?.toJson() ?: JSONObject.NULL)
+            put("forceLock", snapshot.forceLock?.toJson() ?: JSONObject.NULL)
             put("screenOff", snapshot.screenOff.toJson())
         }.toString())
 
@@ -62,6 +63,13 @@ object PolicyStateCodec {
                 payload.optJSONObject("study")?.toStudyLease()
                     ?: return@decodeEnvelope null
             }
+            // V62: optional so every pre-V62 guard payload keeps decoding unchanged.
+            val forceLock = if (payload.isNull("forceLock")) {
+                null
+            } else {
+                payload.optJSONObject("forceLock")?.toForceLockLease()
+                    ?: return@decodeEnvelope null
+            }
             val screenOff = payload.optJSONObject("screenOff")?.toScreenOff()
                 ?: return@decodeEnvelope null
             when (phase) {
@@ -69,10 +77,17 @@ object PolicyStateCodec {
                 GuardStatus.STUDY_MODE -> if (study == null) return@decodeEnvelope null
                 GuardStatus.ENFORCING -> Unit
             }
+            // A parent override and a force lock are mutually exclusive in the product. A
+            // payload containing both is corrupt rather than a lock that silently disappears
+            // when the override ends.
+            if (forceLock != null && phase == GuardStatus.PARENT_OVERRIDE) {
+                return@decodeEnvelope null
+            }
             GuardSnapshot(
                 phase = phase,
                 override = if (phase == GuardStatus.PARENT_OVERRIDE) override else null,
                 study = if (phase == GuardStatus.STUDY_MODE) study else null,
+                forceLock = forceLock,
                 screenOff = screenOff,
             )
         }
@@ -405,6 +420,38 @@ object PolicyStateCodec {
             startedAsleepMs = optLong("startedAsleep", 0L),
             hardCapWallMs = optLong("hardCapWall", 0L),
             hardCapElapsedMs = optLong("hardCapElapsed", 0L),
+            boot = BootEvidence(
+                bootId = optString("bootId", ""),
+                bootStampMs = optLong("bootStamp", 0L),
+            ),
+        )
+    }
+
+    private fun ForceLockLease.toJson(): JSONObject = JSONObject()
+        .put("id", leaseId)
+        .put("startedWall", startedWallMs)
+        .put("startedElapsed", startedElapsedMs)
+        .put("duration", durationMs)
+        .put("untilWall", untilWallMs)
+        .put("bootId", boot.bootId)
+        .put("bootStamp", boot.bootStampMs)
+
+    private fun JSONObject.toForceLockLease(): ForceLockLease? {
+        val id = optString("id", "")
+        if (id.isBlank()) return null
+        val startedWall = optLong("startedWall", -1L)
+        val startedElapsed = optLong("startedElapsed", -1L)
+        val duration = optLong("duration", 0L)
+        val untilWall = optLong("untilWall", 0L)
+        if (startedWall < 0L || startedElapsed < 0L) return null
+        if (duration <= 0L || untilWall <= startedWall) return null
+        if (duration > ForceLockTiming.MAX_MINUTES * 60_000L) return null
+        return ForceLockLease(
+            leaseId = id,
+            startedWallMs = startedWall,
+            startedElapsedMs = startedElapsed,
+            durationMs = duration,
+            untilWallMs = untilWall,
             boot = BootEvidence(
                 bootId = optString("bootId", ""),
                 bootStampMs = optLong("bootStamp", 0L),

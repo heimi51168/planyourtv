@@ -3,6 +3,7 @@ package app.orchard.tv.policy.media
 import android.content.Context
 import android.net.Uri
 import com.planyourtv.log.TvLog
+import com.planyourtv.policy.PolicyFlowTrace
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -329,18 +330,29 @@ object HostedMediaStore {
             )
             entry.key to item
         }
+        var dailyRotate = manifest.wallpaper.rotateDays
+        var dailyPick = -1
         val items = when (manifest.wallpaper.mode) {
             HostedWallpaperMode.FIXED -> {
                 val active = resolved.firstOrNull { it.first == manifest.wallpaper.activeKey }
+                if (active == null && manifest.wallpaper.activeKey != null) {
+                    TvLog.w(
+                        TAG,
+                        "member=$memberId FIXED activeKey=${manifest.wallpaper.activeKey} " +
+                            "not resolved; use first",
+                    )
+                }
                 listOfNotNull(active ?: resolved.firstOrNull()).map { it.second }
             }
             HostedWallpaperMode.CAROUSEL -> resolved.map { it.second }
             HostedWallpaperMode.DAILY -> {
                 val rotateDays = dailyRotateDays(memberId, manifest.wallpaper.rotateDays)
+                dailyRotate = rotateDays
                 if (resolved.isEmpty()) {
                     emptyList()
                 } else {
                     val index = dailyIndex(todayEpochDay, rotateDays, resolved.size)
+                    dailyPick = index
                     listOf(resolved[index].second)
                 }
             }
@@ -356,6 +368,23 @@ object HostedMediaStore {
         }
         val audio = resolveAudio(context, memberId, manifest.audio, "background music")
         val quizAudio = resolveAudio(context, memberId, manifest.quizAudio, "quiz intro audio")
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.snapshot",
+                "member" to memberId,
+                "mode" to manifest.wallpaper.mode.name,
+                "rotateDays" to dailyRotate,
+                "epochDay" to todayEpochDay,
+                "planned" to manifest.wallpaper.items.size,
+                "resolved" to resolved.size,
+                "index" to dailyPick,
+                "activeKey" to (manifest.wallpaper.activeKey ?: "-"),
+                "selected" to items.joinToString(",") { it.id },
+                "quiz" to (quizSource != null),
+                "audio" to (audio != null),
+                "quizAudio" to (quizAudio != null),
+            )
+        }
         return HostedMediaSnapshot(
             memberId = memberId,
             sound = manifest.sound,

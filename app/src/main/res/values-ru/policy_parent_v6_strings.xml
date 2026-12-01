@@ -1,7 +1,7 @@
 <resources>
     <string name="policy_v6_remote_manage">Удалённое управление</string>
-    <string name="policy_v6_remote_unbound">Сканируйте, чтобы привязать телефон</string>
-    <string name="policy_v6_remote_pending">Синхронизация локальных настроек</string>
+    <string name="policy_v6_remote_unbound">Коммерческая услуга · Активация на телефоне</string>
+    <string name="policy_v6_remote_pending">Ожидание настройки с телефона</string>
     <string name="policy_v6_remote_done">Управление с телефона</string>
     <string name="policy_v6_pin_local_only">Только этот телевизор</string>
     <string name="policy_v6_pin_migrating">Синхронизация; можно повторить</string>
@@ -17,32 +17,43 @@
     <string name="policy_v6_status_redeem">Привязано · Режим обмена</string>
 
     <string name="policy_v6_off_title">Детский режим выключен</string>
-    <string name="policy_v6_off_body">Нажмите OK, чтобы включить. Настройте локальные правила или привяжите телефон.</string>
+    <string name="policy_v6_off_body">Нажмите OK, чтобы включить. Настройте локальные правила или привяжите телефон. Локальные вопросы по умолчанию озвучиваются через Bing, текст отправляется в Bing.</string>
+    <string name="policy_v6_speech_consent_title">Включить детский режим</string>
+    <string name="policy_v6_speech_consent_positioning">Детский режим — это не жёсткий контроль, а помощь ребёнку в освоении управления временем. Поговорите с ребёнком заранее и вместе договоритесь о правилах, прежде чем включать его.</string>
+    <string name="policy_v6_speech_consent_data">Локальные вопросы по умолчанию озвучиваются через Bing; текст вопроса, вариантов, ответа и решения отправляется на серверы Microsoft Bing.</string>
+    <string name="policy_v6_speech_consent_stability">Озвучка Bing использует неофициальный интерфейс и может в любой момент перестать работать или быть ограничена по частоте; сбой озвучки не мешает отвечать.</string>
+    <string name="policy_v6_speech_consent_personal">Не включайте в вопросы имена, школы, телефоны и другие личные данные.</string>
+    <string name="policy_v6_speech_consent_hint">Страницы викторины по умолчанию читаются вслух. Ребёнок может нажать «Стоп», чтобы отключить автоматическое чтение следующих страниц, и в любой момент нажать «Прочитать», чтобы прослушать страницу снова. Источник голоса меняется в родительском центре.</string>
+    <string name="policy_v6_speech_consent_toggle">Автоматически озвучивать вопросы</string>
+    <string name="policy_v6_speech_consent_cancel">Отмена</string>
+    <string name="policy_v6_speech_consent_continue">Понятно, продолжить</string>
 
     <string name="policy_v6_local_title">Локальные правила</string>
-    <string name="policy_v6_local_note">После привязки настройки телевизора станут только для чтения; локальная и облачная конфигурации остаются независимыми.</string>
+    <string name="policy_v6_local_note">После привязки удалённого управления правила на телевизоре становятся доступны только для чтения. Удалённое управление — коммерческая услуга; активируйте её в Youxiaobei Orchard на телефоне.</string>
     <string name="policy_v6_edit_hint">Влево/вправо — изменить; OK/Назад — готово</string>
     <string name="policy_v6_nav_hint">Вверх/вниз — выбор, OK — изменить, влево — назад</string>
     <string name="policy_v6_rail_hint">Вверх/вниз — выбор · OK — подтвердить · → — открыть</string>
     <string name="policy_v6_save_failed">Не удалось сохранить. Повторите.</string>
     <string name="policy_v6_readonly_hint">Только чтение. Изменяйте правила на телефоне.</string>
 
-    <string name="policy_v6_migrate_title">Загрузка локальных настроек…</string>
-    <string name="policy_v6_migrate_body">Телевизор автоматически загружает локальные правила и настройки времени. Действий не требуется. После завершения правила на телевизоре станут доступны только для чтения.</string>
-    <string name="policy_v6_migrate_retry">Повторить загрузку</string>
+    <string name="policy_v6_migrate_title">Подготовка удалённого управления…</string>
+    <string name="policy_v6_migrate_body">Правила настраиваются на телефоне; правила на телевизоре станут доступны только для чтения.</string>
+    <string name="policy_v6_migrate_retry">Повторить</string>
     <string name="policy_v6_migrate_step_bind">Привязано</string>
-    <string name="policy_v6_migrate_step_upload">Загрузка локальных настроек</string>
+    <string name="policy_v6_migrate_step_upload">Синхронизация состояния</string>
     <string name="policy_v6_migrate_step_done">Готово</string>
-    <string name="policy_v6_migrate_failed">Загрузка не удалась. Проверьте сеть и повторите.</string>
-    <string name="policy_v6_migrate_need_pin">Введите пароль администратора устройства, чтобы завершить загрузку.</string>
-    <string name="policy_v6_migrate_no_rules">Локальные правила неполные. Загрузка не может начаться.</string>
+    <string name="policy_v6_migrate_failed">Не удалось синхронизировать. Проверьте сеть и повторите.</string>
+    <string name="policy_v6_migrate_need_pin">Введите пароль администратора устройства, чтобы продолжить.</string>
+    <string name="policy_v6_migrate_no_rules">Нет доступных локальных правил.</string>
 
     <string name="policy_v6_wait_config">Привязано, ожидание облачной конфигурации</string>
     <string name="policy_v6_wait_config_body">Телевизор по-прежнему защищён текущими правилами. Повторите при появлении сети.</string>
     <string name="policy_v6_retry">Повторить</string>
     <string name="policy_v6_retry_failed">Конфигурация из облака недоступна. Проверьте сеть и повторите.</string>
 
-    <string name="policy_v6_summary_title">Облачная защита</string>
+    <string name="policy_v6_summary_title">Удалённое управление</string>
+    <string name="policy_v6_service">Сервис</string>
+    <string name="policy_v6_service_value">Youxiaobei Education Technology · Youxiaobei Orchard</string>
     <string name="policy_v6_summary_managed">Привязано · Управление с телефона</string>
     <string name="policy_v6_mode">Режим защиты</string>
     <string name="policy_v6_mode_rule">Режим правил</string>
@@ -60,7 +71,7 @@
     <string name="policy_v6_redeem_active">В обмене осталось %1$d мин</string>
     <string name="policy_v6_today_redeemed">Обменяно сегодня</string>
     <string name="policy_v6_rule_template_saved">Шаблон правил сохранён; сейчас не выполняется</string>
-    <string name="policy_v6_phone_only">Изменяйте правила и обмен в приложении PlanYourTV.</string>
+    <string name="policy_v6_phone_only">Изменяйте правила и обмен в Youxiaobei Orchard на телефоне.</string>
 
     <string name="policy_v6_activation_section">Учёт времени</string>
     <string name="policy_v6_activation">Режим</string>
@@ -79,6 +90,7 @@
     <string name="policy_v29_qr_pane_title">Центр для родителей</string>
     <string name="policy_v29_qr_pane_status">Настройка с телефона</string>
     <string name="policy_v29_qr_pane_summary">Отсканируйте код браузером, чтобы открыть центр для родителей на телефоне</string>
+    <string name="policy_v29_qr_pane_download_hint">Android-приложение для телефона можно скачать в настройках системы</string>
     <string name="policy_v6_study_apps">Учебные приложения</string>
     <string name="policy_v6_study_none">Нет</string>
     <string name="policy_v6_study_hint">Учебные приложения не учитываются и открываются только в режиме учёбы.</string>
@@ -94,15 +106,36 @@
     <string name="policy_v6_source_entries_saved">Настройка источников сохранена</string>
 
     <string name="policy_v6_switch_off_confirm">Нажмите OK ещё раз, чтобы выключить</string>
-    <string name="policy_v6_switch_off_migrating">Перенос не завершён. Включите снова, чтобы продолжить.</string>
+    <string name="policy_v6_switch_off_migrating">Синхронизация не завершена. Включите снова, чтобы продолжить.</string>
     <string name="policy_v6_remove_confirm">Нажмите OK ещё раз, чтобы удалить интервал</string>
-    <string name="policy_v6_bind_note">После привязки правила и ввод пароля администратора устройства на телевизоре станут только для чтения; локальная и облачная конфигурации независимы. Управляйте ими на телефоне.</string>
-    <string name="policy_v6_upload_done">Локальные настройки загружены. Теперь на телевизоре доступен только просмотр.</string>
+    <string name="policy_v6_bind_note">После привязки правила на телевизоре и вход в пароль администратора доступны только для чтения; локальный режим недоступен, пока устройство привязано. После отвязки детский режим выключается; локальные правила сохраняются, включите его снова вручную. Активация — в Youxiaobei Orchard.</string>
+    <string name="policy_v6_bind_provider">Коммерческая услуга · Hangzhou Youxiaobei Education Technology Co., Ltd. · Youxiaobei Orchard на телефоне</string>
+    <string name="policy_v6_upload_done">Сохранено.</string>
 
-    <string name="policy_v6_consent_title">Удалённое управление и конфиденциальность</string>
-    <string name="policy_v6_consent_body">При включённом удалённом управлении телевизор передаёт в облако PlanYourTV состояние устройства, прогресс времени и записи викторин для удалённого управления и просмотра записей на телефоне, не для рекламы или иных целей. Правила, пароль администратора устройства и ключ модели ИИ (API Key), сохранённые на телевизоре, не загружаются; облачная и локальная конфигурации независимы. Вы можете отвязать устройство в любой момент; передача прекратится, а локальные настройки останутся. Продолжая, вы подтверждаете право управлять этим телевизором.</string>
-    <string name="policy_v6_consent_agree">Согласиться и показать QR-код</string>
-    <string name="policy_v6_consent_cancel">Не сейчас</string>
+    <string name="policy_v6_consent_title">Включить удалённое управление?</string>
+    <string name="policy_v6_consent_subtitle">Локальный режим полностью функционален и бесплатен навсегда; удалённое управление — необязательный облачный сервис.</string>
+    <string name="policy_v6_consent_body">Удалённое управление требует облачных серверов и долгосрочного обслуживания удалённой системы, поэтому предоставляется как коммерческая услуга. Откройте его в Youxiaobei Orchard; если не открывать, все функции локального режима остаются доступны.</string>
+    <string name="policy_v6_consent_agree">Открыть на телефоне и привязать</string>
+    <string name="policy_v6_consent_cancel">Остаться в локальном режиме</string>
+    <string name="policy_v6_consent_provider">Предоставляет Hangzhou Youxiaobei Education Technology Co., Ltd. · Youxiaobei Orchard на телефоне</string>
+    <string name="policy_v6_consent_local_title">Локальный режим</string>
+    <string name="policy_v6_consent_local_badge">Открытый код · Текущий</string>
+    <string name="policy_v6_consent_local_body">Работает без интернета: правила, разблокировка и задания выполняются на телевизоре.</string>
+    <string name="policy_v6_consent_remote_title">Удалённое управление</string>
+    <string name="policy_v6_consent_remote_badge">Необязательно · Облачный сервис</string>
+    <string name="policy_v6_consent_remote_body">· Настраивайте правила и меняйте пароль с телефона\n· Смотрите время использования и записи заданий\n· Используйте облачный банк вопросов</string>
+    <string name="policy_v6_consent_point_bind">После привязки: детский режим настраивается с телефона, настройки телевизора становятся доступны только для чтения; локальные правила сохраняются.</string>
+    <string name="policy_v6_consent_point_password">После привязки пароль администратора устройства можно задать или изменить в Youxiaobei Orchard; новый пароль отправляется на телевизор. Телевизор не загружает локальный пароль.</string>
+    <string name="policy_v6_consent_point_unbind">После отвязки: детский режим выключается автоматически (телевизор временно без ограничений); локальные правила сохраняются, их можно снова включить.</string>
+    <string name="policy_v6_consent_privacy">После привязки номер устройства, модель и версия ОС, версия приложения, список запускаемых приложений и значки, время использования и записи заданий синхронизируются с облаком для управления и учёта с телефона; локальные правила остаются на телевизоре и не загружаются. Подробнее — в Политике конфиденциальности.</string>
+    <string name="policy_v6_consent_checkbox">Я прочитал(а) уведомление выше, принимаю Пользовательское соглашение и Политику конфиденциальности и подтверждаю право управлять этим телевизором.</string>
+    <string name="policy_v6_consent_legal_open">Открыть Пользовательское соглашение и Политику конфиденциальности</string>
+    <string name="policy_v6_legal_title">Пользовательское соглашение и Политика конфиденциальности</string>
+    <string name="policy_v6_legal_version">v1.2 · 2026-11-28</string>
+    <string name="policy_v6_legal_note">Полный текст — на китайском языке. Переводы, если они есть, даны для справки; преимущественную силу имеет китайская версия.</string>
+    <string name="policy_v6_legal_scroll_hint">Вверх/вниз — прокрутка · Назад — закрыть</string>
+    <string name="policy_v6_legal_load_failed">Не удалось загрузить соглашение. Вернитесь и повторите попытку.</string>
+    <string name="policy_v6_consent_need_check">Сначала примите условия</string>
 
     <string name="policy_v6_auto_update">Автообновление</string>
     <string name="policy_v6_auto_consent_title">Включить детский режим и автообновление?</string>

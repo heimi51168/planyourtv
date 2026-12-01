@@ -42,7 +42,7 @@ import app.orchard.tv.system.DeviceProfile
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.SystemProbe
 import app.orchard.tv.policy.PolicyProduct
-import app.orchard.tv.policy.LockLaunchPermit
+import com.planyourtv.runtime.LockLaunchPermit
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyCountdownOverlay
 import com.planyourtv.policy.LockSurfaceRelay
@@ -219,7 +219,12 @@ class HomeGuardService : AccessibilityService() {
     private fun continuousForegroundCheck(): Boolean =
         Build.VERSION.SDK_INT <= Build.VERSION_CODES.M ||
             INVISIBLE_LAUNCHERS.any { it in stockHomes } ||
-            PolicyModeCoordinator.isEnabled()
+            PolicyModeCoordinator.isEnabled() ||
+            // The device-level lock in answerForeground is the only backstop for switches
+            // accessibility events miss, for example MIUI recents restoring a single-task app
+            // without TYPE_WINDOW_STATE_CHANGED (issue #9). isEnabled() is false while locked
+            // with no session, which used to stop this poll exactly then.
+            PolicyModeCoordinator.isLockScreen()
 
     private fun restartForegroundCheck() {
         handler.removeCallbacks(foregroundCheck)
@@ -245,7 +250,14 @@ class HomeGuardService : AccessibilityService() {
                 broughtBackRecently = { SystemClock.uptimeMillis() - broughtBackAt < 1_000 },
                 bringHome = { goHome() },
             )
+            var wasLocked = false
             PolicyModeCoordinator.state.collect { state ->
+                // The state carries a per-second window countdown, so restart only on the
+                // unlocked -> locked edge; while locked the poll keeps itself alive through
+                // continuousForegroundCheck().
+                val locked = PolicyModeCoordinator.isLockScreen()
+                if (locked && !wasLocked) restartForegroundCheck()
+                wasLocked = locked
                 val edge = relay.onState(state) ?: return@collect
                 Log.i(TAG, "policy: $edge; bringing the lock screen forward")
             }
@@ -288,6 +300,8 @@ class HomeGuardService : AccessibilityService() {
         private fun answerForeground(window: Pair<String, String>, at: Long) {
             if (screenOff || SystemClock.uptimeMillis() < allowStockUntil) return
             if (at <= foregroundTakenAt) return
+            // A volume / Control Center panel just raised is not a move the guard should answer.
+            if (volumeQuiet()) return
             if (stockHomes.isEmpty()) refreshStockHomes()
             PolicyModeCoordinator.onForegroundChanged(window.first)
             // Its home screen only, as for window changes: PatchWall's children's mode, opened
@@ -736,7 +750,18 @@ class HomeGuardService : AccessibilityService() {
         if (run != chooserCheckRun || left <= 0 || aerialResumed) return
         handler.postDelayed({ closeChooserAfterWake(run, left - 1) }, WAKE_CHOOSER_RECHECK_MS)
         if (SystemClock.uptimeMillis() - aerialPausedAt > WAKE_CHOOSER_MS) return
-        val front = foreground()?.first ?: return
+        // Read off the main thread, as the foreground check is: called from Aerial's onPause in
+        // the boot window, the Binder call to usage stats held MainActivity's pause on MiTV4-ANSM0
+        // (Android 6.0.1, 1 GB) after a cold boot until the input dispatch timed out (issue #1783,
+        // the reporter's ANR stack on 2.17; #1284 was the same call from the periodic check).
+        usageWorker.post {
+            val front = foreground()?.first
+            handler.post { if (front != null && isRunning) answerChooserAfterWake(run, front) }
+        }
+    }
+
+    private fun answerChooserAfterWake(run: Int, front: Pair<String, String>) {
+        if (run != chooserCheckRun || aerialResumed) return
         if (!isHomeChooser(front.first, front.second)) return
         val since = SystemClock.uptimeMillis() - aerialPausedAt
         Log.i(TAG, "the Home chooser is in front after the wake; closing it")
@@ -925,6 +950,8 @@ class HomeGuardService : AccessibilityService() {
     private fun runningPackageChanged() {
         if (screenOff || !stockHomeMayCome(needsUsage = false)) return
         if (getSystemService<PowerManager>()?.isInteractive == false) return
+        // A volume / Control Center panel can be named here too; it is not a Home press.
+        if (volumeQuiet()) return
         val pkg = Settings.Global.getString(contentResolver, RUNNING_PACKAGE) ?: return
         if (stockHomes.isEmpty()) refreshStockHomes()
         val cls = stockHomes[pkg]?.firstOrNull() ?: return
@@ -970,6 +997,8 @@ class HomeGuardService : AccessibilityService() {
     private val stockHomeLook: Runnable = object : Runnable {
         override fun run() {
             if (!stockHomeMayCome()) return
+            // The volume panel's move can look like Home here; the bar is not a Home press.
+            if (volumeQuiet()) return
             val front = usageFront(STOCK_HOME_FRONT_MS)
             if (front != null && !front.closed && front.at >= stockHomeLookFrom - STOCK_HOME_FRONT_MS) {
                 if (stockHomes[front.pkg]?.contains(front.cls) == true) {
@@ -1218,8 +1247,11 @@ class HomeGuardService : AccessibilityService() {
         // so the guard is created after the screen lights, SCREEN_ON is already gone, and nothing
         // below counts as a wake — no boot window, no revival, nothing died in front. What the TV
         // starts on then stayed shut on every wake (issue #1229, the reporter's log).
+        // BootOpen reads credential storage: bound while locked outside the boot window (Aerial
+        // updated before the unlock, Android 9 emulator with a boot PIN), the guard crashed here
+        // three times in a row on 2026-11-27, as at #1213's sites above.
         if (!screenOff && !recoveryWindow() &&
-            (patchwallBootCover || BootOpen.dueAfterMissedWake(this))
+            (patchwallBootCover || (GuardSetup.isUserUnlocked(this) && BootOpen.dueAfterMissedWake(this)))
         ) {
             boundAwakeAt = SystemClock.elapsedRealtime()
         }
@@ -1464,7 +1496,7 @@ class HomeGuardService : AccessibilityService() {
     /**
      * Only the app the lock desktop explicitly launched may stay in front: the one-shot permit,
      * the running study round's app, or an unlimited app (never timed by policy). Listing every
-     * study app here would let an unadmitted study launch bypass its study window/quota.
+     * study app here would let an unadmitted study launch bypass its available window/study quota.
      */
     private fun lockStudyAppMayStayInFront(pkg: String): Boolean =
         LockLaunchPermit.allowsForeground(pkg) ||
@@ -1493,6 +1525,9 @@ class HomeGuardService : AccessibilityService() {
      */
     private fun takeOverIfStockHomeInFront(reason: String, woke: Boolean, coveredSilently: Boolean = false) {
         if (!GuardSetup.isUserUnlocked(this)) return
+        // A volume / Control Center panel takes over a moment after the press (SETTLE_MS), so a
+        // delayed take-over must not answer the panel as if it were the stock launcher.
+        if (volumeQuiet()) return
         // No window seen since bound: ask usage stats what moved to the front last. Revived after
         // the firmware killed Aerial in the background, an unknown front was taken for the stock
         // launcher and Aerial was pulled over the video the viewer was watching (Toshiba
@@ -1740,7 +1775,13 @@ class HomeGuardService : AccessibilityService() {
         // stopped, and the lift went to the system as a Home press of its own. Its "homekey" then
         // ended the visit and Aerial came back 0.4 s after the task manager opened.
         val homeStillDown = SystemClock.uptimeMillis() - homeDownTakenAt < HOME_DOWN_KEEP_MS
-        val wanted = !keysPassThrough && !screenOff && !padGame && !mouseHang &&
+        // With a gamepad connected too: pressed twice, Home opened SystemUI's recent apps, which
+        // made this a pad game in another app, so the filter stopped before the second press came
+        // up. The lift went to the system, which started the stock launcher 0.3 s later (NVIDIA
+        // SHIELD, Android 11, issue #1798: the reporter's logcat, "stopped filtering keys" 16 ms
+        // before WindowManager saw the key up). The hold ends with the key, as a press is short.
+        val padGameNow = padGame && !homeStillDown
+        val wanted = !keysPassThrough && !screenOff && !padGameNow && !mouseHang &&
             (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R || aerialInFront || always || homeStillDown)
         // A profile asking for the filter has it with Aerial the default Home too. Coocaa firmware
         // starts its own launcher on Home through a category of its own whatever Home resolves
@@ -1876,6 +1917,9 @@ class HomeGuardService : AccessibilityService() {
         keySeen = true
         if (!GuardSetup.isUserUnlocked(this)) return false
         if (event.keyCode in VOLUME_KEYS) {
+            // A volume press may show the system volume panel; its window can look like an app
+            // to the take-over paths. Keep those quiet for a moment (VOLUME_QUIET_MS).
+            volumeQuietUntil = SystemClock.uptimeMillis() + VOLUME_QUIET_MS
             return if (filteringForCecOnly || (isDefaultHome() && defaultHomeNeedsHomeFilter)) {
                 false
             } else {
@@ -2124,6 +2168,8 @@ class HomeGuardService : AccessibilityService() {
         // so nothing else shows one. Without it the volume moved unseen (MiTV4-ANSM0, Android 6,
         // issue #1498: "no volume window any more, only blind steps").
         SystemProbe.adjustVolume(this, volumeStepDirection, fromKey = true, showUi = true)
+        // The bar this step shows raises the volume panel too, after the key itself armed it.
+        volumeQuietUntil = SystemClock.uptimeMillis() + VOLUME_QUIET_MS
         // Its own step is no change the firmware made: the next press must not look moved first.
         volumeSeen = volumeNow()
     }
@@ -2155,6 +2201,8 @@ class HomeGuardService : AccessibilityService() {
                 return
             }
             SystemProbe.adjustVolume(this@HomeGuardService, volumeRepeatDirection, fromKey = true, showUi = volumeRepeatShowsUi)
+            // Steps that show the bar raise the panel again, so the quiet window has to cover them.
+            if (volumeRepeatShowsUi) volumeQuietUntil = SystemClock.uptimeMillis() + VOLUME_QUIET_MS
             handler.postDelayed(this, ViewConfiguration.getKeyRepeatDelay().toLong())
         }
     }
@@ -2278,6 +2326,10 @@ class HomeGuardService : AccessibilityService() {
             }
         }
         if (!GuardSetup.isUserUnlocked(this)) return
+        // A volume / Control Center panel's window change must not bring Aerial back over the
+        // playing app (see VOLUME_QUIET_MS). Foreground tracking above still runs, so the guard
+        // keeps an accurate picture of what is in front.
+        if (volumeQuiet()) return
         // XGIMI (Android 9): with no default Home set, Home from Aerial puts the Home chooser in front,
         // and frontAfterHome reaches it only FRONT_AFTER_HOME_MS later (issue #44). Its own start then
         // came through 4.4 s later; with the chooser closed first it would come through at once, but
@@ -2334,7 +2386,7 @@ class HomeGuardService : AccessibilityService() {
         // Our own activity hosts the lock screen and the parent center. Sending it "home" from a
         // window event of its own dialogs restarts the window under the parent (the floating
         // parent center bounces); the app can only be the locked foreground by showing the lock.
-        if (PolicyModeCoordinator.isLockScreen() && pkg != packageName &&
+        if (PolicyModeCoordinator.isLockScreen() && isActivity(pkg, cls) && pkg != packageName &&
             pkg !in stockHomes && isLockedForeground(pkg) && !lockStudyAppMayStayInFront(pkg)
         ) {
             Log.i(TAG, "policy: $pkg is in front while locked; bringing Aerial back")
@@ -2343,7 +2395,7 @@ class HomeGuardService : AccessibilityService() {
         }
         // APPS mode: ordinary apps, stock homes and maker Settings are all subject to the
         // allowlist; system overlays without a launcher entry stay fail-open.
-        if (PolicyModeCoordinator.isEnabled() &&
+        if (PolicyModeCoordinator.isEnabled() && isActivity(pkg, cls) &&
             pkg != packageName &&
             (isApp(pkg) || pkg in stockHomes || SystemProbe.isSettingsApp(this, pkg)) &&
             PolicyModeCoordinator.shouldBlock(this, pkg)
@@ -2675,11 +2727,16 @@ class HomeGuardService : AccessibilityService() {
         // Whether Aerial is in front, from Aerial itself: the window changes of the two starts can
         // arrive in either order, and Aerial's came last with PatchWall on top (MiTV-MFTR0).
         if (aerialResumed || SystemClock.uptimeMillis() < allowStockUntil) return@Runnable
+        // The volume panel can look like the stock launcher; it is not a Home press.
+        if (volumeQuiet()) return@Runnable
         val since = SystemClock.uptimeMillis() - broughtBackAt
         if (since < 1_000) return@Runnable
-        // Unless the viewer has opened an app since.
+        // Unless the viewer has opened an app since. Not a window of SystemUI or another package
+        // with nothing to launch: the recent apps Home opened went away under the stock launcher
+        // and sent the last window change, and the stock launcher stayed (NVIDIA SHIELD,
+        // Android 11, issue #1798: RecentsTvActivity, then tvlauncher, then a SystemUI event).
         val front = lastWindow?.first
-        if (front != null && front != packageName && front !in stockHomes) return@Runnable
+        if (front != null && front != packageName && front !in stockHomes && isApp(front)) return@Runnable
         // Up to Android 11, a Home the system handled itself holds app starts back for 5 s, and the
         // start is still to come (TCL MT5879): look once more after that rather than start twice.
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R && aerialResumedAt < broughtBackAt && since < APP_SWITCH_HOLD_MS) {
@@ -2895,6 +2952,18 @@ class HomeGuardService : AccessibilityService() {
             // watch history, not the running apps (issue #1525, the reporter's retest of 1.97).
         )
         private const val VOLUME_REPEAT_MAX_MS = 8_000L
+        /**
+         * Pressing a volume key brings up the system volume / Control Center panel. Some
+         * firmwares report its window under a package the take-over paths read as an app or the
+         * stock home, so a press in a playing app brought Aerial back over it. Ignore those
+         * take-overs briefly after any volume event; the Home key path is not affected.
+         */
+        private const val VOLUME_QUIET_MS = 1_000L
+        @Volatile
+        private var volumeQuietUntil = 0L
+
+        /** Whether a volume press is recent enough that a panel it raised may still be in front. */
+        private fun volumeQuiet(): Boolean = SystemClock.uptimeMillis() < volumeQuietUntil
         private const val HOME_PAUSE_MS = 400L
         /** "homekey" came 350 ms or more after the key while Aerial was busy (see noteHomeInAerial). */
         private const val OWN_HOME_MS = 1_500L
@@ -3130,9 +3199,14 @@ class HomeGuardService : AccessibilityService() {
             // Its elder mode's home, ElderMainActivity, is the one com.tianci.system starts on the
             // Home key once that mode is on (Skyworth 8R40_G20, RTD2852, Android 8, issue #1626;
             // persist.service.model.cls names it, see CoocaaHome.modeScreen).
+            // And the AI launcher built into this package rather than com.coocaa.aigc.home, where
+            // persist.service.homepage.* does not name it: Skyworth 8R710_A6E (rtd2885p, Android
+            // 13, issue #1787, the reporter's report) showed it as the stock launcher and the guard
+            // never took it for one. Only where the package has that activity (isActivity).
             "com.tianci.movieplatform" to listOf(
                 "com.coocaa.homepage.vast.HomePageActivity",
                 "com.ccos.cooui.movieplatform.ElderMainActivity",
+                "com.coocaa.aigc.home.home.rootpage.HomeActivity",
             ),
             // China Mobile "Mobile HD Box 6" 2024 (Skyworth E900V21F, S905L3S, Android 9): the
             // firmware starts LeJia's DesktopActivity by component at power-on and on the Home

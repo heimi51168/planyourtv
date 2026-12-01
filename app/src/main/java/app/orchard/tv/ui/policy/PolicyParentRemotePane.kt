@@ -34,6 +34,7 @@ import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
+import com.planyourtv.policy.HandoffResult
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicyUiState
@@ -54,6 +55,15 @@ internal fun V6BindPane(
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
         ) {
+            BasicText(
+                stringResource(R.string.policy_v6_bind_provider),
+                style = Type.Caption.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = Palette.Orange,
+                ),
+            )
+            Spacer(Modifier.height(12.dp))
             // The parent scans the mini program first, then scans the TV code from inside it.
             // The wide separator between the two plates makes it unlikely that one camera frame
             // comfortably contains both codes.
@@ -428,6 +438,10 @@ internal fun V6SummaryPane(
             .fillMaxSize()
             .verticalScroll(scroll),
     ) {
+        SummaryRow(
+            label = stringResource(R.string.policy_v6_service),
+            value = stringResource(R.string.policy_v6_service_value),
+        )
         if (remote.mode == RemotePolicyMode.REDEEM) {
             SummaryRow(
                 label = stringResource(R.string.policy_v6_mode),
@@ -559,12 +573,12 @@ internal fun formatMinute(minute: Int): String =
 internal fun displayDeviceNo(deviceNo: String): String =
     deviceNo.take(6).uppercase(Locale.ROOT)
 
-internal fun handoffLabel(result: PolicyModeCoordinator.HandoffResult): Int? = when (result) {
-    PolicyModeCoordinator.HandoffResult.Success,
-    PolicyModeCoordinator.HandoffResult.NotNeeded,
+internal fun handoffLabel(result: HandoffResult): Int? = when (result) {
+    HandoffResult.Success,
+    HandoffResult.NotNeeded,
     -> null
-    PolicyModeCoordinator.HandoffResult.NeedPassword -> R.string.policy_v6_migrate_need_pin
-    PolicyModeCoordinator.HandoffResult.NoRules -> R.string.policy_v6_migrate_no_rules
-    PolicyModeCoordinator.HandoffResult.Busy -> null
-    is PolicyModeCoordinator.HandoffResult.Failed -> R.string.policy_v6_migrate_failed
+    HandoffResult.NeedPassword -> R.string.policy_v6_migrate_need_pin
+    HandoffResult.NoRules -> R.string.policy_v6_migrate_no_rules
+    HandoffResult.Busy -> null
+    is HandoffResult.Failed -> R.string.policy_v6_migrate_failed
 }

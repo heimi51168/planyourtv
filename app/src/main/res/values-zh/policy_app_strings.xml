@@ -9,7 +9,7 @@
     <string name="policy_locked_out">尝试次数过多，请稍后再试</string>
     <string name="policy_pin_hint">6 位数字</string>
     <string name="policy_temp_unlock_note">仅限临时进入桌面；关机、息屏或重启后自动恢复守护。</string>
-    <string name="policy_temp_unlock_cloud_note">日常请在「家庭打卡」的家庭组完成打卡，用积分兑换屏幕时间，给孩子做榜样。</string>
+    <string name="policy_temp_unlock_cloud_note">日常请在「优小贝果园」的家庭组完成打卡，用积分兑换屏幕时间，给孩子做榜样。</string>
     <string name="policy_confirm_start">确认开始计时</string>
     <string name="policy_parent_unlock">家长临时解锁</string>
     <string name="policy_exit_child_mode">临时退出儿童模式</string>
@@ -88,21 +88,43 @@
     <string name="policy_quiz_exit">退出闯关</string>
     <string name="policy_quiz_exit_title">退出本轮闯关？</string>
     <string name="policy_quiz_exit_body">退出会清空本轮进度和已获得的时间。</string>
+    <string name="policy_quiz_exit_body_keep">退出会保留本轮进度，下次进入可以接着答。</string>
     <string name="policy_quiz_exit_confirm">退出并清空</string>
+    <string name="policy_quiz_exit_ending">正在结束…</string>
+    <string name="policy_quiz_exit_failed">结束本轮失败，请重试。</string>
     <string name="policy_quiz_keep_going">继续答题</string>
     <string name="policy_quiz_progress">第 %1$d / %2$d 题</string>
     <string name="policy_quiz_time_left">剩余 %1$d 秒</string>
     <string name="policy_quiz_points_hint">答对可获得 %1$d 分钟</string>
     <string name="policy_quiz_points_hint_duration">答对可获得 %1$s</string>
+    <string name="policy_quiz_server_hint">答对可解锁观看时间，答错或超时按练习规则计分</string>
     <string name="policy_quiz_question_scroll_hint">按上下键滚动，查看完整题目和选项</string>
+    <string name="policy_quiz_read_aloud">朗读</string>
+    <string name="policy_quiz_stop_reading">停止朗读</string>
+    <string name="policy_quiz_speaking_hint">正在朗读，按停止按钮可静音</string>
     <string name="policy_quiz_single_hint">单选题：选一个答案就会提交</string>
     <string name="policy_quiz_multiple_hint">多选题：选好全部答案后，按“确认答案”提交</string>
     <string name="policy_quiz_confirm_answer">确认答案</string>
     <string name="policy_quiz_select_at_least_one">请至少选择一项再确认</string>
-    <string name="policy_quiz_feedback_scroll_hint">按上下键阅读，按 OK 继续</string>
+    <string name="policy_quiz_feedback_scroll_hint">按上下键阅读，到顶部按上键可朗读</string>
     <string name="policy_quiz_feedback_continue">原来是这样，我学会了</string>
     <string name="policy_quiz_feedback_wait">%1$d 秒后可继续</string>
     <string name="policy_quiz_view_result">查看闯关结果</string>
+    <string name="policy_quiz_finish_group">完成本组</string>
+    <string name="policy_quiz_extra_title_below">本组完成</string>
+    <string name="policy_quiz_extra_title_reached">可以看电视了</string>
+    <string name="policy_quiz_extra_gate_line">答题看电视门槛 %1$s</string>
+    <string name="policy_quiz_extra_progress_line">净得 %1$s · 还差 %2$s</string>
+    <string name="policy_quiz_extra_net_line">净得 %1$s</string>
+    <string name="policy_quiz_extra_available_line">净得 %1$s · 本次可用 %2$s</string>
+    <string name="policy_quiz_extra_cap_line">单次最多可用 %1$s</string>
+    <string name="policy_quiz_extra_continue_hint">再答 %1$d 题，继续攒净得时间。</string>
+    <string name="policy_quiz_extra_reached_hint">时间不够？继续加练，多练多得。</string>
+    <string name="policy_quiz_extra_penalty_warning">答错会扣净得时间，可能低于门槛。</string>
+    <string name="policy_quiz_extra_limit_hint">加练已达上限，可以按当前已获得的时间解锁。</string>
+    <string name="policy_quiz_extra_continue">继续加练</string>
+    <string name="policy_quiz_extra_exit">退出本轮</string>
+    <string name="policy_quiz_extra_view_result">查看结果</string>
     <string name="policy_quiz_result_title">闯关完成</string>
     <string name="policy_quiz_result_body">答对 %1$d 题，获得 %2$d 分钟。</string>
     <string name="policy_quiz_result_none">答对 %1$d 题，坚持完成就很棒，下次继续努力！</string>
@@ -172,6 +194,7 @@
     <string name="policy_quiz_review_correct_answer">正确答案</string>
     <string name="policy_quiz_review_unanswered">未作答</string>
     <string name="policy_quiz_review_solution">解题过程</string>
+    <string name="policy_quiz_review_listen_text">录音原文</string>
     <string name="policy_quiz_review_scroll_hint">内容较长，使用上下键滚动</string>
     <string name="policy_quiz_review_start">开始计时</string>
     <string name="policy_quiz_review_return">返回</string>
@@ -255,7 +278,7 @@
     <string name="policy_lock_detail_paused">本时段已暂停</string>
     <string name="policy_lock_detail_under_minute">不足 1 分钟</string>
     <string name="policy_lock_dock_idle">娱乐需解锁 · 学习计额度 · 不限时可用</string>
-    <string name="policy_lock_study_footer">学习应用 · 按学习时段和额度计时</string>
+    <string name="policy_lock_study_footer">学习应用 · 按可用时间和额度计时</string>
     <string name="policy_lock_study_app_footer">学习应用 · 打开 %1$s，计入学习额度</string>
     <string name="policy_lock_unlimited_app_footer">不限时应用 · 打开 %1$s，不计额度</string>
     <string name="policy_lock_study_empty_footer">学习应用 · 未配置，请家长添加</string>
@@ -276,7 +299,7 @@
     <string name="policy_route_quota_exhausted">今日娱乐时间已用完</string>
     <string name="policy_route_study_not_configured">请家长先添加学习应用</string>
     <string name="policy_route_quiz_hint">按答题结果计算</string>
-    <string name="policy_route_direct_hint">每次观看 %1$d 分钟</string>
+    <string name="policy_route_available_minutes">本次可用 %1$d 分钟</string>
     <string name="policy_route_study_hint">学习 %1$d 分钟 → 奖励 %2$d 分钟</string>
     <string name="policy_route_study_inputs_unavailable">学习换娱乐不能用于信号源</string>
     <string name="policy_route_busy">电视正在使用中</string>
@@ -285,12 +308,17 @@
     <string name="policy_route_quiz_unavailable">题目暂时不可用</string>
     <string name="policy_route_study_title">学习换娱乐</string>
     <string name="policy_route_direct_title">直接使用</string>
-    <string name="policy_route_study_pick">选择学习应用</string>
     <string name="policy_fruit_title">果实兑换</string>
-    <string name="policy_fruit_available">可用 %1$d 果 · 1 果 = %2$d 分钟</string>
+    <string name="policy_fruit_available">可用 %1$d 果（1 果=%2$d 分钟）</string>
+    <string name="policy_fruit_account">支出账号：%1$s</string>
+    <string name="policy_fruit_account_new">新增储备</string>
+    <string name="policy_fruit_account_total">总储备</string>
+    <string name="policy_fruit_account_history">存量储备</string>
+    <string name="policy_fruit_account_available">支出账号：%1$s，可用 %2$d 果（1 果=%3$d 分钟）</string>
+    <string name="policy_fruit_hosted_blocked">还没有达到家长设置的兑换条件</string>
     <string name="policy_fruit_count">%1$d 果</string>
-    <string name="policy_fruit_minutes">= %1$d 分钟</string>
-    <string name="policy_fruit_max">本次最多 %1$d 果 / %2$d 分钟</string>
+    <string name="policy_fruit_minutes">本次可用 %1$d 分钟</string>
+    <string name="policy_fruit_max">本次最多 %1$d 果，共 %2$d 分钟</string>
     <string name="policy_fruit_no_refund">开始兑换后，提前结束不退还果实。</string>
     <string name="policy_fruit_ok">按 OK 兑换并开始</string>
     <string name="policy_fruit_cancel">返回</string>
@@ -310,7 +338,7 @@
     <string name="policy_focus_study_counted">已学习 %1$d 分钟，计入学习额度。</string>
     <string name="policy_focus_study_reward_progress">已学习 %1$d/%2$d 分钟 · 完成后奖励 %3$d 分钟娱乐时间。</string>
     <string name="policy_focus_study_reward_missed">本次奖励不可用，继续学习仍会计入学习额度。</string>
-    <string name="policy_focus_study_reward_unreachable">本学习时段不足以完成一次兑换，继续学习仍会计入学习额度。</string>
+    <string name="policy_focus_study_reward_unreachable">本可用时间不足以完成一次兑换，继续学习仍会计入学习额度。</string>
     <string name="policy_focus_study_reward_countdown_label">距离奖励</string>
     <string name="policy_focus_study_session_countdown_label">本轮学习剩余</string>
     <string name="policy_focus_study_exit">退出专注模式</string>
@@ -335,6 +363,9 @@
     <string name="policy_next_window">下次可以看：%1$s %2$s</string>
     <string name="policy_outside_window">不在允许时段</string>
     <string name="policy_outside_window_title">还没到使用时间</string>
+    <string name="policy_window_closed_notice">不在使用时间区间，生效区间是%1$s</string>
+    <string name="policy_window_closed_next">不在使用时间区间，%1$s</string>
+    <string name="policy_window_closed_generic">不在使用时间区间，请联系家长检查时间设置</string>
     <string name="policy_time_up_body">眼睛也该休息啦，明天再来。需要现在看，可以选择「家长临时解锁」并输入设备管理员密码。</string>
     <string name="policy_parent_unlock_hint">选择「家长临时解锁」并输入设备管理员密码；息屏再开即恢复儿童模式。</string>
     <string name="policy_window_today">可用时段：今天 %1$s</string>
@@ -434,13 +465,13 @@
     <string name="policy_switch_failed">切换失败，当前模式未改变。</string>
     <string name="cc_parent_control">家长中心</string>
 
-    <string name="policy_cloud_need_grant_title">请在家庭打卡兑换屏幕时间</string>
-    <string name="policy_cloud_need_grant_body">打开微信，搜索「家庭打卡」，在家庭组完成打卡，用积分兑换屏幕时间；时间到账后电视自动计时，家长请给孩子做榜样。</string>
-    <string name="policy_cloud_need_grant_hint">微信 → 家庭打卡 → 设备 → 兑换</string>
-    <string name="policy_bind_kicker">家长控制</string>
-    <string name="policy_bind_title">绑定家庭打卡</string>
-    <string name="policy_bind_desc">打开微信，搜索小程序「家庭打卡」，用小程序扫描二维码绑定这台电视。</string>
-    <string name="policy_bind_step1">1. 打开微信，搜索「家庭打卡」</string>
+    <string name="policy_cloud_need_grant_title">请在优小贝果园兑换屏幕时间</string>
+    <string name="policy_cloud_need_grant_body">打开微信，搜索「优小贝果园」，在家庭组完成打卡，用积分兑换屏幕时间；时间到账后电视自动计时，家长请给孩子做榜样。</string>
+    <string name="policy_cloud_need_grant_hint">微信 → 优小贝果园 → 设备 → 兑换</string>
+    <string name="policy_bind_kicker">远程管理</string>
+    <string name="policy_bind_title">绑定远程管理</string>
+    <string name="policy_bind_desc">打开微信，搜索小程序「优小贝果园」，用小程序扫描二维码绑定这台电视。</string>
+    <string name="policy_bind_step1">1. 打开微信，搜索「优小贝果园」</string>
     <string name="policy_bind_step2">2. 扫描左侧二维码</string>
     <string name="policy_bind_step3">3. 在手机上确认绑定设备</string>
     <string name="policy_bind_device_id">设备 ID</string>
@@ -466,5 +497,5 @@
     <string name="policy_parent_web_pair_close">关闭</string>
     <string name="policy_parent_web_pair_qr_failed">二维码生成失败，请手动输入配对码。</string>
     <string name="policy_parent_web_pair_hint">配对成功后，电视上的家长中心会关闭，改由手机继续编辑。</string>
-    <string name="cloud_unbound_child_mode_off">云端已解绑，儿童模式已关闭。如需继续限制，请在电视上手动开启儿童模式。</string>
+    <string name="cloud_unbound_child_mode_off">远程管理已解绑，儿童模式已关闭。本地设置已保留，如需继续限制，请手动开启儿童模式。</string>
 </resources>

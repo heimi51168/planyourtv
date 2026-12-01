@@ -9,7 +9,7 @@
     <string name="policy_locked_out">Әрекет тым көп. Кейінірек қайталаңыз.</string>
     <string name="policy_pin_hint">6 сан</string>
     <string name="policy_temp_unlock_note">Тек уақытша кіру. Экран, қуат өшсе немесе қайта жүктелсе, қорғаныс қайта қосылады.</string>
-    <string name="policy_temp_unlock_cloud_note">Күнделікті пайдалану үшін Family Check-in отбасылық тобында тапсырмаларды орындап, экран уақытын айырбастаңыз. Балаға үлгі болыңыз.</string>
+    <string name="policy_temp_unlock_cloud_note">Күнделікті пайдалану үшін Youxiaobei Orchard отбасылық тобында тапсырмаларды орындап, экран уақытын айырбастаңыз. Балаға үлгі болыңыз.</string>
     <string name="policy_confirm_start">Растап, бастау</string>
     <string name="policy_parent_unlock">Уақытша кіру</string>
     <string name="policy_exit_child_mode">Бала режимінен уақытша шығу</string>
@@ -89,20 +89,39 @@
     <string name="policy_quiz_exit_title">Осы раундтан шығу керек пе?</string>
     <string name="policy_quiz_exit_body">Шығу раунд барысын және жиналған уақытты тазалайды.</string>
     <string name="policy_quiz_exit_confirm">Шығып, тазалау</string>
+    <string name="policy_quiz_exit_ending">Аяқталуда…</string>
+    <string name="policy_quiz_exit_failed">Раундты аяқтау мүмкін болмады. Қайталап көріңіз.</string>
     <string name="policy_quiz_keep_going">Жалғастыру</string>
     <string name="policy_quiz_progress">%1$d / %2$d сұрақ</string>
     <string name="policy_quiz_time_left">%1$d секунд қалды</string>
     <string name="policy_quiz_points_hint">Дұрыс жауап: %1$d минут</string>
     <string name="policy_quiz_points_hint_duration">Дұрыс жауап: %1$s</string>
     <string name="policy_quiz_question_scroll_hint">Сұрақ пен нұсқаларды толық оқу үшін ↑/↓ пернелерін пайдаланыңыз</string>
+    <string name="policy_quiz_read_aloud">Дауыстап оқу</string>
+    <string name="policy_quiz_stop_reading">Оқуды тоқтату</string>
+    <string name="policy_quiz_speaking_hint">Дауыстап оқылуда; өшіру үшін «Тоқтату» түймесін басыңыз</string>
     <string name="policy_quiz_single_hint">Бір жауап: бір нұсқаны таңдасаңыз, жауап бірден жіберіледі</string>
     <string name="policy_quiz_multiple_hint">Бірнеше жауап: барлық дұрыс нұсқаларды таңдап, «Растау» түймесін басыңыз</string>
     <string name="policy_quiz_confirm_answer">Жауапты растау</string>
     <string name="policy_quiz_select_at_least_one">Кемінде бір нұсқаны таңдаңыз</string>
-    <string name="policy_quiz_feedback_scroll_hint">Оқу үшін ↑/↓ пернелерін пайдаланыңыз; жалғастыру үшін OK басыңыз</string>
+    <string name="policy_quiz_feedback_scroll_hint">↑/↓ — оқу; басында ↑ — дауыстап оқу</string>
     <string name="policy_quiz_feedback_continue">Түсінікті — мен мұны үйрендім</string>
     <string name="policy_quiz_feedback_wait">%1$d секундтан кейін жалғастыру</string>
     <string name="policy_quiz_view_result">Нәтижені көру</string>
+    <string name="policy_quiz_finish_group">Осы топты аяқтау</string>
+    <string name="policy_quiz_extra_title_below">Топ аяқталды</string>
+    <string name="policy_quiz_extra_title_reached">Енді теледидар көруге болады</string>
+    <string name="policy_quiz_extra_gate_line">ТВ уақыты шегі: %1$s</string>
+    <string name="policy_quiz_extra_progress_line">Таза уақыт %1$s · Тағы %2$s керек</string>
+    <string name="policy_quiz_extra_net_line">Таза уақыт %1$s</string>
+    <string name="policy_quiz_extra_available_line">Таза уақыт %1$s · Қазір қолжетімді %2$s</string>
+    <string name="policy_quiz_extra_cap_line">Бір сеанста %1$s-ке дейін</string>
+    <string name="policy_quiz_extra_continue_hint">Уақыт жинауды жалғастыру үшін тағы %1$d сұраққа жауап беріңіз.</string>
+    <string name="policy_quiz_extra_reached_hint">Уақыт жетпей ме? Көбірек уақыт алу үшін жаттығуды жалғастырыңыз.</string>
+    <string name="policy_quiz_extra_penalty_warning">Қате жауап таза уақытты азайтып, шектен төмен түсіруі мүмкін.</string>
+    <string name="policy_quiz_extra_continue">Одан әрі жаттығу</string>
+    <string name="policy_quiz_extra_exit">Раундтан шығу</string>
+    <string name="policy_quiz_extra_view_result">Нәтижені көру</string>
     <string name="policy_quiz_result_title">Викторина аяқталды</string>
     <string name="policy_quiz_result_body">Дұрыс: %1$d; %2$d минут алынды.</string>
     <string name="policy_quiz_result_none">Дұрыс: %1$d. Тырысқаныңыз керемет — жалғастырыңыз!</string>
@@ -172,6 +191,7 @@
     <string name="policy_quiz_review_correct_answer">Дұрыс жауап</string>
     <string name="policy_quiz_review_unanswered">Жауап жоқ</string>
     <string name="policy_quiz_review_solution">Шешу жолы</string>
+    <string name="policy_quiz_review_listen_text">Жазба мәтіні</string>
     <string name="policy_quiz_review_scroll_hint">Шешім ұзақ — ↑/↓ арқылы жылжытыңыз</string>
     <string name="policy_quiz_review_start">Уақытты бастау</string>
     <string name="policy_quiz_review_return">Артқа</string>
@@ -249,7 +269,7 @@
     <string name="policy_lock_detail_paused">Келесі терезеге дейін үзіліс</string>
     <string name="policy_lock_detail_under_minute">Бір минуттан аз</string>
     <string name="policy_lock_dock_idle">Ойын-сауық: ашу · Оқу: шек · Шектеусіз: әрдайым</string>
-    <string name="policy_lock_study_footer">Оқу қолданбасы · Оқу терезесі мен шекпен шектелген</string>
+    <string name="policy_lock_study_footer">Оқу қолданбасы · Қолжетімді уақыт пен шектеумен шектелген</string>
     <string name="policy_lock_study_app_footer">Оқу қолданбасы · «%1$s» ашу. Оқу шегіне есептеледі.</string>
     <string name="policy_lock_unlimited_app_footer">Шектеусіз қолданба · «%1$s» ашу. Шек жұмсалмайды.</string>
     <string name="policy_lock_study_empty_footer">Оқу қолданбасы · Орнатылмаған. Ата-анадан қосуды сұраңыз.</string>
@@ -270,7 +290,7 @@
     <string name="policy_route_quota_exhausted">Бүгінгі ойын-сауық уақыты таусылды</string>
     <string name="policy_route_study_not_configured">Ата-анаңыздан оқу қолданбасын қосуды сұраңыз</string>
     <string name="policy_route_quiz_hint">Викторина нәтижесі бойынша есептеледі</string>
-    <string name="policy_route_direct_hint">Бір көруге %1$d мин</string>
+    <string name="policy_route_available_minutes">Қолжетімді %1$d мин</string>
     <string name="policy_route_study_hint">Оқу %1$d мин → сыйақы %2$d мин</string>
     <string name="policy_route_study_inputs_unavailable">Оқу уақыты ТВ кірісін аша алмайды</string>
     <string name="policy_route_busy">Теледидар қазір бос емес</string>
@@ -279,12 +299,17 @@
     <string name="policy_route_quiz_unavailable">Викторина қазір қолжетімсіз</string>
     <string name="policy_route_study_title">Оқу арқылы уақыт алу</string>
     <string name="policy_route_direct_title">Тікелей бастау</string>
-    <string name="policy_route_study_pick">Оқу қолданбасын таңдаңыз</string>
     <string name="policy_fruit_title">Жеміс айырбасы</string>
-    <string name="policy_fruit_available">Қолжетімді жеміс: %1$d · 1 жеміс = %2$d мин</string>
+    <string name="policy_fruit_available">Қолжетімді жеміс: %1$d (1 жеміс = %2$d мин)</string>
+    <string name="policy_fruit_account">Шығын шоты: %1$s</string>
+    <string name="policy_fruit_account_new">Жаңа қор</string>
+    <string name="policy_fruit_account_total">Жалпы қор</string>
+    <string name="policy_fruit_account_history">Жинақталған қор</string>
+    <string name="policy_fruit_account_available">Шығын шоты: %1$s, қолжетімді жеміс: %2$d (1 жеміс = %3$d мин)</string>
+    <string name="policy_fruit_hosted_blocked">Ата-ана белгілеген айырбас шарттары әзірге орындалмады</string>
     <string name="policy_fruit_count">%1$d жеміс</string>
-    <string name="policy_fruit_minutes">= %1$d мин</string>
-    <string name="policy_fruit_max">Бұл жолы ең көбі %1$d жеміс / %2$d мин</string>
+    <string name="policy_fruit_minutes">Бұл жолы %1$d мин қолжетімді</string>
+    <string name="policy_fruit_max">Бұл жолы ең көбі %1$d жеміс (%2$d мин)</string>
     <string name="policy_fruit_no_refund">Сессия мерзімінен бұрын аяқталса, жемістер қайтарылмайды.</string>
     <string name="policy_fruit_ok">Айырбастап бастау үшін OK басыңыз</string>
     <string name="policy_fruit_cancel">Артқа</string>
@@ -304,7 +329,7 @@
     <string name="policy_focus_study_counted">Оқылды: %1$d мин. Уақыт оқу шегіне есептеледі.</string>
     <string name="policy_focus_study_reward_progress">Оқылды: %1$d/%2$d мин · кейін %3$d мин экран уақыты.</string>
     <string name="policy_focus_study_reward_missed">Сыйлық қазір қолжетімсіз. Оқу жалғасады және есептеледі.</string>
-    <string name="policy_focus_study_reward_unreachable">Оқу уақыты сыйлыққа жетпейді. Оқу жалғасады және есептеледі.</string>
+    <string name="policy_focus_study_reward_unreachable">Қолжетімді уақыт сыйлыққа жетпейді. Оқу жалғасады және есептеледі.</string>
     <string name="policy_focus_study_reward_countdown_label">Сыйлыққа дейін</string>
     <string name="policy_focus_study_session_countdown_label">Оқу уақыты қалды</string>
     <string name="policy_focus_study_exit">Фокус режимінен шығу</string>
@@ -426,13 +451,13 @@
     <string name="policy_switch_need_network">Алдымен бұлттық сеансты аяқтау үшін интернетке қосылыңыз.</string>
     <string name="policy_switch_failed">Ауыстыру сәтсіз. Ағымдағы режим өзгерген жоқ.</string>
     <string name="cc_parent_control">Ата-ана орталығы</string>
-    <string name="policy_cloud_need_grant_title">Family Check-in-та экран уақытын алыңыз</string>
-    <string name="policy_cloud_need_grant_body">WeChat-ты ашып, Family Check-in-ты тауып, отбасылық топта тапсырмаларды орындап, ұпайларды экран уақытына айырбастаңыз. Балаға үлгі болыңыз.</string>
-    <string name="policy_cloud_need_grant_hint">WeChat → Family Check-in → Құрылғы → Айырбастау</string>
-    <string name="policy_bind_kicker">АТА-АНА БАҚЫЛАУЫ</string>
-    <string name="policy_bind_title">Family Check-in-ты байланыстыру</string>
-    <string name="policy_bind_desc">WeChat-ты ашып, Family Check-in мини-бағдарламасын тауып, теледидарды байланыстыру үшін кодты сканерлеңіз.</string>
-    <string name="policy_bind_step1">1. WeChat-ты ашып, Family Check-in-ты табыңыз</string>
+    <string name="policy_cloud_need_grant_title">Youxiaobei Orchard-та экран уақытын алыңыз</string>
+    <string name="policy_cloud_need_grant_body">WeChat-ты ашып, Youxiaobei Orchard-ты тауып, отбасылық топта тапсырмаларды орындап, ұпайларды экран уақытына айырбастаңыз. Балаға үлгі болыңыз.</string>
+    <string name="policy_cloud_need_grant_hint">WeChat → Youxiaobei Orchard → Құрылғы → Айырбастау</string>
+    <string name="policy_bind_kicker">Қашықтан басқару</string>
+    <string name="policy_bind_title">Қашықтан басқаруды байланыстыру</string>
+    <string name="policy_bind_desc">WeChat-ты ашып, Youxiaobei Orchard мини-бағдарламасын тауып, теледидарды байланыстыру үшін кодты сканерлеңіз.</string>
+    <string name="policy_bind_step1">1. WeChat-ты ашып, Youxiaobei Orchard-ты табыңыз</string>
     <string name="policy_bind_step2">2. Осы QR-кодты сканерлеңіз</string>
     <string name="policy_bind_step3">3. Құрылғыны байланыстыруды растаңыз</string>
     <string name="policy_bind_device_id">Құрылғы ID</string>
@@ -458,4 +483,5 @@
     <string name="policy_parent_web_pair_close">Жабу</string>
     <string name="policy_parent_web_pair_qr_failed">QR код жасалмады. Кодты телефонға қолмен енгізіңіз.</string>
     <string name="policy_parent_web_pair_hint">Жұптасқаннан кейін теледидардағы ата-ана орталығы жабылады, әрі қарай телефоннан өңделеді.</string>
+    <string name="cloud_unbound_child_mode_off">Қашықтан басқару байланысы үзілді, балалар режимі өшірілді. Жергілікті параметрлер сақталды; шектеуді жалғастыру үшін балалар режимін қолмен қосыңыз.</string>
 </resources>

@@ -9,7 +9,7 @@
     <string name="policy_locked_out">Слишком много попыток. Попробуйте позже.</string>
     <string name="policy_pin_hint">6 цифр</string>
     <string name="policy_temp_unlock_note">Только временный вход. После выключения экрана, питания или перезагрузки защита включится снова.</string>
-    <string name="policy_temp_unlock_cloud_note">Для повседневного использования выполняйте задания в семейной группе Family Check-in и обменивайте время экрана. Подавайте пример.</string>
+    <string name="policy_temp_unlock_cloud_note">Для повседневного использования выполняйте задания в семейной группе Youxiaobei Orchard и обменивайте время экрана. Подавайте пример.</string>
     <string name="policy_confirm_start">Подтвердить и начать</string>
     <string name="policy_parent_unlock">Временный вход</string>
     <string name="policy_exit_child_mode">Временно выйти из детского режима</string>
@@ -89,20 +89,39 @@
     <string name="policy_quiz_exit_title">Выйти из раунда?</string>
     <string name="policy_quiz_exit_body">Выход очистит прогресс раунда и заработанное время.</string>
     <string name="policy_quiz_exit_confirm">Выйти и очистить</string>
+    <string name="policy_quiz_exit_ending">Завершаем…</string>
+    <string name="policy_quiz_exit_failed">Не удалось завершить раунд. Попробуйте ещё раз.</string>
     <string name="policy_quiz_keep_going">Продолжить</string>
     <string name="policy_quiz_progress">Вопрос %1$d / %2$d</string>
     <string name="policy_quiz_time_left">Осталось %1$d с</string>
     <string name="policy_quiz_points_hint">Верный ответ: %1$d мин</string>
     <string name="policy_quiz_points_hint_duration">Верный ответ: %1$s</string>
     <string name="policy_quiz_question_scroll_hint">Используйте ↑/↓, чтобы прочитать вопрос и варианты полностью</string>
+    <string name="policy_quiz_read_aloud">Прочитать вслух</string>
+    <string name="policy_quiz_stop_reading">Остановить чтение</string>
+    <string name="policy_quiz_speaking_hint">Идёт чтение; нажмите «Стоп», чтобы выключить</string>
     <string name="policy_quiz_single_hint">Один ответ: выберите один вариант — ответ отправится сразу</string>
     <string name="policy_quiz_multiple_hint">Несколько ответов: выберите все верные варианты и нажмите «Подтвердить»</string>
     <string name="policy_quiz_confirm_answer">Подтвердить ответ</string>
     <string name="policy_quiz_select_at_least_one">Выберите хотя бы один вариант</string>
-    <string name="policy_quiz_feedback_scroll_hint">Читайте с помощью ↑/↓; нажмите OK, чтобы продолжить</string>
+    <string name="policy_quiz_feedback_scroll_hint">↑/↓ — чтение; ↑ в начале — чтение вслух</string>
     <string name="policy_quiz_feedback_continue">Понятно — я это выучил(а)</string>
     <string name="policy_quiz_feedback_wait">Продолжить через %1$d с</string>
     <string name="policy_quiz_view_result">Посмотреть результат</string>
+    <string name="policy_quiz_finish_group">Завершить группу</string>
+    <string name="policy_quiz_extra_title_below">Группа завершена</string>
+    <string name="policy_quiz_extra_title_reached">Можно смотреть ТВ</string>
+    <string name="policy_quiz_extra_gate_line">Порог времени ТВ: %1$s</string>
+    <string name="policy_quiz_extra_progress_line">Чистое время %1$s · Осталось %2$s</string>
+    <string name="policy_quiz_extra_net_line">Чистое время %1$s</string>
+    <string name="policy_quiz_extra_available_line">Чистое время %1$s · Доступно сейчас %2$s</string>
+    <string name="policy_quiz_extra_cap_line">До %1$s за сеанс</string>
+    <string name="policy_quiz_extra_continue_hint">Ответьте ещё на %1$d вопросов, чтобы копить чистое время.</string>
+    <string name="policy_quiz_extra_reached_hint">Не хватает времени? Продолжайте тренироваться, чтобы получить больше.</string>
+    <string name="policy_quiz_extra_penalty_warning">Ошибка уменьшит чистое время и может опустить вас ниже порога.</string>
+    <string name="policy_quiz_extra_continue">Тренироваться ещё</string>
+    <string name="policy_quiz_extra_exit">Выйти из раунда</string>
+    <string name="policy_quiz_extra_view_result">Посмотреть результат</string>
     <string name="policy_quiz_result_title">Викторина завершена</string>
     <string name="policy_quiz_result_body">Верных: %1$d; получено %2$d мин.</string>
     <string name="policy_quiz_result_none">Верных: %1$d. Вы старались — продолжайте тренироваться!</string>
@@ -172,6 +191,7 @@
     <string name="policy_quiz_review_correct_answer">Правильный ответ</string>
     <string name="policy_quiz_review_unanswered">Нет ответа</string>
     <string name="policy_quiz_review_solution">Решение</string>
+    <string name="policy_quiz_review_listen_text">Текст записи</string>
     <string name="policy_quiz_review_scroll_hint">Длинное решение — прокручивайте ↑/↓</string>
     <string name="policy_quiz_review_start">Начать время</string>
     <string name="policy_quiz_review_return">Назад</string>
@@ -249,7 +269,7 @@
     <string name="policy_lock_detail_paused">Пауза до следующего окна</string>
     <string name="policy_lock_detail_under_minute">Меньше минуты</string>
     <string name="policy_lock_dock_idle">Развлечения: разблокировка · Учёба: квота · Без лимита: всегда</string>
-    <string name="policy_lock_study_footer">Учебное приложение · Ограничено учебным окном и квотой</string>
+    <string name="policy_lock_study_footer">Учебное приложение · Ограничено доступным временем и квотой</string>
     <string name="policy_lock_study_app_footer">Учебное приложение · Открыть «%1$s». Идёт в учебную квоту.</string>
     <string name="policy_lock_unlimited_app_footer">Без лимита · Открыть «%1$s». Квота не тратится.</string>
     <string name="policy_lock_study_empty_footer">Учебное приложение · Не настроено. Попросите родителя добавить.</string>
@@ -270,7 +290,7 @@
     <string name="policy_route_quota_exhausted">Развлекательное время на сегодня закончилось</string>
     <string name="policy_route_study_not_configured">Попросите родителя добавить учебное приложение</string>
     <string name="policy_route_quiz_hint">Рассчитывается по результату викторины</string>
-    <string name="policy_route_direct_hint">%1$d мин за один просмотр</string>
+    <string name="policy_route_available_minutes">Доступно %1$d мин</string>
     <string name="policy_route_study_hint">Учёба %1$d мин → награда %2$d мин</string>
     <string name="policy_route_study_inputs_unavailable">Учебное время не открывает вход ТВ</string>
     <string name="policy_route_busy">Телевизор сейчас занят</string>
@@ -279,12 +299,17 @@
     <string name="policy_route_quiz_unavailable">Викторина сейчас недоступна</string>
     <string name="policy_route_study_title">Учёба за время</string>
     <string name="policy_route_direct_title">Прямой запуск</string>
-    <string name="policy_route_study_pick">Выберите учебное приложение</string>
     <string name="policy_fruit_title">Обмен фруктов</string>
-    <string name="policy_fruit_available">Доступно фруктов: %1$d · 1 фрукт = %2$d мин</string>
+    <string name="policy_fruit_available">Доступно фруктов: %1$d (1 фрукт = %2$d мин)</string>
+    <string name="policy_fruit_account">Счёт списания: %1$s</string>
+    <string name="policy_fruit_account_new">Новый запас</string>
+    <string name="policy_fruit_account_total">Общий запас</string>
+    <string name="policy_fruit_account_history">Накопленный запас</string>
+    <string name="policy_fruit_account_available">Счёт списания: %1$s, доступно фруктов: %2$d (1 фрукт = %3$d мин)</string>
+    <string name="policy_fruit_hosted_blocked">Условия обмена от родителя пока не выполнены</string>
     <string name="policy_fruit_count">%1$d фр.</string>
-    <string name="policy_fruit_minutes">= %1$d мин</string>
-    <string name="policy_fruit_max">Максимум %1$d фр. / %2$d мин за раз</string>
+    <string name="policy_fruit_minutes">Доступно %1$d мин</string>
+    <string name="policy_fruit_max">За раз не больше %1$d фр. (%2$d мин)</string>
     <string name="policy_fruit_no_refund">При досрочном завершении фрукты не возвращаются.</string>
     <string name="policy_fruit_ok">Нажмите OK, чтобы обменять и начать</string>
     <string name="policy_fruit_cancel">Назад</string>
@@ -304,7 +329,7 @@
     <string name="policy_focus_study_counted">Учёба: %1$d мин. Время учитывается в учебной квоте.</string>
     <string name="policy_focus_study_reward_progress">Учёба: %1$d из %2$d мин · затем %3$d мин экранного времени.</string>
     <string name="policy_focus_study_reward_missed">Награда сейчас недоступна. Учёба продолжается и учитывается.</string>
-    <string name="policy_focus_study_reward_unreachable">Учебного времени не хватает для награды. Учёба продолжается и учитывается.</string>
+    <string name="policy_focus_study_reward_unreachable">Доступного времени не хватает для награды. Учёба продолжается и учитывается.</string>
     <string name="policy_focus_study_reward_countdown_label">До награды</string>
     <string name="policy_focus_study_session_countdown_label">Осталось учёбы</string>
     <string name="policy_focus_study_exit">Выйти из фокуса</string>
@@ -426,13 +451,13 @@
     <string name="policy_switch_need_network">Сначала подключитесь к интернету, чтобы завершить облачный сеанс.</string>
     <string name="policy_switch_failed">Не удалось переключить. Режим не изменён.</string>
     <string name="cc_parent_control">Родительский центр</string>
-    <string name="policy_cloud_need_grant_title">Получите время экрана в Family Check-in</string>
-    <string name="policy_cloud_need_grant_body">Откройте WeChat, найдите Family Check-in, выполняйте задания в семейной группе и обменивайте баллы на время экрана. Подавайте пример.</string>
-    <string name="policy_cloud_need_grant_hint">WeChat → Family Check-in → Устройство → Обмен</string>
-    <string name="policy_bind_kicker">РОДИТЕЛЬСКИЙ КОНТРОЛЬ</string>
-    <string name="policy_bind_title">Привязка Family Check-in</string>
-    <string name="policy_bind_desc">Откройте WeChat, найдите мини-программу Family Check-in и отсканируйте код, чтобы привязать телевизор.</string>
-    <string name="policy_bind_step1">1. Откройте WeChat и найдите Family Check-in</string>
+    <string name="policy_cloud_need_grant_title">Получите время экрана в Youxiaobei Orchard</string>
+    <string name="policy_cloud_need_grant_body">Откройте WeChat, найдите Youxiaobei Orchard, выполняйте задания в семейной группе и обменивайте баллы на время экрана. Подавайте пример.</string>
+    <string name="policy_cloud_need_grant_hint">WeChat → Youxiaobei Orchard → Устройство → Обмен</string>
+    <string name="policy_bind_kicker">Удалённое управление</string>
+    <string name="policy_bind_title">Привязка удалённого управления</string>
+    <string name="policy_bind_desc">Откройте WeChat, найдите мини-программу Youxiaobei Orchard и отсканируйте код, чтобы привязать телевизор.</string>
+    <string name="policy_bind_step1">1. Откройте WeChat и найдите Youxiaobei Orchard</string>
     <string name="policy_bind_step2">2. Отсканируйте этот QR-код</string>
     <string name="policy_bind_step3">3. Подтвердите привязку устройства</string>
     <string name="policy_bind_device_id">ID устройства</string>
@@ -458,4 +483,5 @@
     <string name="policy_parent_web_pair_close">Закрыть</string>
     <string name="policy_parent_web_pair_qr_failed">Не удалось создать QR-код. Введите код на телефоне.</string>
     <string name="policy_parent_web_pair_hint">После сопряжения родительский центр на телевизоре закроется, редактирование продолжится на телефоне.</string>
+    <string name="cloud_unbound_child_mode_off">Удалённое управление отвязано, детский режим выключен. Локальные настройки сохранены; чтобы продолжить ограничения, включите детский режим вручную.</string>
 </resources>

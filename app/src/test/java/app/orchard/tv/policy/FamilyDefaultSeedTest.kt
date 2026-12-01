@@ -7,6 +7,7 @@ import com.planyourtv.policy.MemberSource
 import com.planyourtv.policy.MemberStatus
 import com.planyourtv.policy.quiz.QuizPackageSource
 import com.planyourtv.policy.quiz.QuizPresetBank
+import com.planyourtv.runtime.FamilyHub
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

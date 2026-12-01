@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * V44 runtime accounting: only a successfully established child session consumes one route
@@ -57,7 +58,6 @@ class UnlockRouteRuntimeTest {
             weekendWindows = listOf(allDay),
             weekdayLimitMinutes = quotaMinutes,
             weekendLimitMinutes = quotaMinutes,
-            studyWindows = listOf(allDay),
             studyLimitMinutes = studyMinutes,
         ),
         sessionLimitMinutes = directMinutes,
@@ -81,7 +81,7 @@ class UnlockRouteRuntimeTest {
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
@@ -200,7 +200,7 @@ class UnlockRouteRuntimeTest {
         assertEquals(SessionStartResult.Started, PolicyModeCoordinator.startLocalDirectSession())
 
         LocalPolicyRuntime.debugSimulateProcessRestart()
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
 
         val plan = requireNotNull(state().unlockRoutePlan)
         assertEquals(1, plan.direct.used)

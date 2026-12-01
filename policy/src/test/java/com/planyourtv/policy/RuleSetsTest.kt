@@ -170,7 +170,7 @@ class RuleSetsTest {
     fun aSetWithoutAnyWindowIsNotUsable() {
         val closed = rules.copy(
             dayGroups = rules.dayGroups.map {
-                it.copy(studyWindows = emptyList(), entertainmentWindows = emptyList())
+                it.copy(entertainmentWindows = emptyList())
             },
         )
         val empty = LocalRuleSets.from(rules).copy(

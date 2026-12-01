@@ -5,6 +5,7 @@ import app.orchard.tv.policy.PolicyCloud
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.update.LegacyUpdateTls
 import com.planyourtv.log.TvLog
+import com.planyourtv.policy.PolicyFlowTrace
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.PolicyRuntime
 import kotlinx.coroutines.CoroutineScope
@@ -205,6 +206,9 @@ object CloudMediaSync {
             if (HostedMediaRoute.isCloud()) {
                 HostedMediaRoute.setCloud(false)
                 TvLog.i(TAG, "cloud exit; hosted files kept for the next cloud entry")
+                if (PolicyFlowTrace.enabled()) {
+                    PolicyFlowTrace.event("wallpaper.lifecycle", "cloud" to false, "member" to member)
+                }
             }
             // State reporting and the upload library are cloud-only; a local mode must never
             // keep polling the cloud or publishing the previous family's device state.
@@ -221,6 +225,9 @@ object CloudMediaSync {
         if (entering) {
             awaitingMember = true
             TvLog.i(TAG, "cloud entry; waiting for the active child")
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event("wallpaper.lifecycle", "cloud" to true, "member" to member)
+            }
         }
         if (member == null) {
             // Memory-only active member: right after process start it is unknown until the
@@ -242,6 +249,13 @@ object CloudMediaSync {
         if (changed || awaitingMember) {
             val reason = if (awaitingMember) "enter-cloud" else "member-changed"
             awaitingMember = false
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event(
+                    "wallpaper.member",
+                    "member" to member,
+                    "reason" to reason,
+                )
+            }
             request(reason)
         }
     }
@@ -259,6 +273,36 @@ object CloudMediaSync {
             "member=$memberId published cached wallpaper=${snapshot.selection.items.size} " +
                 "quiz=${snapshot.quizSource != null}",
         )
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.cached",
+                "member" to memberId,
+                "items" to snapshot.selection.items.size,
+                "quiz" to (snapshot.quizSource != null),
+            )
+        }
+    }
+
+    /**
+     * 新安装 / 清数据后本地没有官方片库缓存，而状态上报与下载命令都只能解析本地目录中的条目。
+     * 媒体中心启用时补拉一次清单（[OfficialMediaCatalog.requestRefresh] 自身有 10 分钟节流），
+     * 拉取是异步的，所以随后催几次上报，避免第一份快照为空、要等 4 分钟空闲周期才补齐。
+     */
+    private fun ensureOfficialCatalog(context: Context) {
+        val mediaStarted = OfficialMediaCatalog.cached(context) == null &&
+            OfficialMediaCatalog.requestRefresh(context, force = false)
+        val audioStarted = OfficialAudioCatalog.cached(context) == null &&
+            OfficialAudioCatalog.requestRefresh(context, force = false)
+        if (!mediaStarted && !audioStarted) return
+        TvLog.i(TAG, "official catalogue was empty; refreshing media=$mediaStarted audio=$audioStarted")
+        scope.launch {
+            delay(3_000L)
+            CloudMediaStateReporter.requestSoon()
+            delay(12_000L)
+            CloudMediaStateReporter.requestSoon()
+            delay(30_000L)
+            CloudMediaStateReporter.requestSoon()
+        }
     }
 
     private suspend fun syncOnce(reason: String) {
@@ -286,6 +330,24 @@ object CloudMediaSync {
             TvLog.i(TAG, "member=$member reason=$reason result=aborted")
             return
         }
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.payload",
+                "member" to member,
+                "reason" to reason,
+                "schema" to payload.optInt("wallpaperMediaSchema", 4),
+                "theme" to payload.optString("wallpaperTheme", ""),
+                "rotate" to payload.optString("wallpaperRotateMode", ""),
+                "rotateDays" to (payload.opt("wallpaperRotateDays") as? Number)?.toInt(),
+                "item" to payload.optString("wallpaperItem", ""),
+                "playlistSet" to payload.opt("wallpaperPlaylistSet"),
+                "playlist" to (payload.optJSONArray("wallpaperPlaylist")?.length() ?: -1),
+                "custom" to (payload.optJSONObject("customWallpaper")
+                    ?.optJSONArray("landscapeItems")?.length() ?: -1),
+                "sound" to payload.opt("wallpaperSound"),
+                "bgm" to payload.optString("wallpaperBackgroundMusic", "-"),
+            )
+        }
         // V56 capability gate: the backend only emits `wallpaperMediaSchema` for a TV that
         // reported the media-center capability. An old backend never enables the reporter or
         // the upload library, so this new build keeps the V54 behaviour against it.
@@ -293,6 +355,7 @@ object CloudMediaSync {
         if (mediaCenter) {
             CloudMediaStateReporter.enable(context)
             CustomMediaLibraryClient.enable(context)
+            ensureOfficialCatalog(context)
         } else {
             CloudMediaStateReporter.disable()
             CustomMediaLibraryClient.disable()
@@ -762,6 +825,22 @@ object CloudMediaSync {
             ?.takeIf { isUsableAudio(context, member, it) }
         val quizAudioMissing = plan.quizAudio != null && reusableQuizAudio == null
         val schema5 = usesSchema5(plan)
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.publish.in",
+                "member" to member,
+                "reason" to reason,
+                "source" to plan.source.name,
+                "mode" to plan.mode.name,
+                "rotateDays" to plan.rotateDays,
+                "items" to plan.wallpaperItems.size,
+                "missing" to missing.size,
+                "reusable" to reusable.size,
+                "audio" to (plan.audio?.id ?: "-"),
+                "quizAudio" to (plan.quizAudio?.id ?: "-"),
+                "schema5" to schema5,
+            )
+        }
 
         if (missing.isNotEmpty() || audioMissing || quizAudioMissing) {
             val needed = missing.sumOf { item ->
@@ -798,7 +877,17 @@ object CloudMediaSync {
                 if (quiz && item.kind == PolicyMediaKind.IMAGE && legacyQuizLimit) {
                     throw SyncFailure(HostedMediaError.ITEM_INVALID, "quiz intro is not a video")
                 }
+                TvLog.i(
+                    TAG,
+                    "member=$member download key=${item.key} kind=${item.kind} " +
+                        "size=${item.sizeBytes ?: -1}",
+                )
                 val downloadedFile = download(context, member, item, legacyQuizLimit)
+                TvLog.i(
+                    TAG,
+                    "member=$member downloaded key=${item.key} " +
+                        "bytes=${downloadedFile.file.length()} created=${downloadedFile.created}",
+                )
                 if (downloadedFile.created) createdFiles += downloadedFile.file
                 if (item.sizeBytes != null && downloadedFile.file.length() != item.sizeBytes) {
                     throw SyncFailure(HostedMediaError.ITEM_INVALID, "declared size mismatch")
@@ -903,7 +992,10 @@ object CloudMediaSync {
                 )
                 TvLog.i(
                     TAG,
-                    "member=$member reason=$reason result=unchanged items=${wallpaperItems.size}",
+                    "member=$member reason=$reason result=unchanged items=${wallpaperItems.size} " +
+                        "source=${plan.source} mode=${plan.mode} rotateDays=${plan.rotateDays} " +
+                        "active=${plan.activeKey ?: "-"} " +
+                        "selected=${wallpaperItems.joinToString(",") { it.key }}",
                 )
                 return
             }
@@ -934,6 +1026,8 @@ object CloudMediaSync {
                 TAG,
                 "member=$member reason=$reason result=published items=${wallpaperItems.size} " +
                     "downloaded=${missing.size} sound=${plan.sound} " +
+                    "source=${plan.source} mode=${plan.mode} rotateDays=${plan.rotateDays} " +
+                    "active=${plan.activeKey ?: "-"} " +
                     "audio=${plan.audio?.id ?: "-"} schema=${plan.mediaSchema} " +
                     "quiz=${plan.quizIntro?.key ?: "-"} " +
                     "quizAudio=${if (plan.quizAudioEnabled) plan.quizAudio?.id ?: "-" else "-"} " +

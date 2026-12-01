@@ -384,4 +384,9 @@
     <string name="ss_sleep">Standby</string>
     <string name="ss_sleep_hint">No screensaver: when the time comes, the TV goes to standby, as with its power button. Many TVs then wake only with the power button.</string>
     <string name="cc_update_to">Update to %1$s</string>
+    <string name="policy_force_lock_title">Locked by parent</string>
+    <string name="policy_force_lock_remaining_minutes">Remaining %1$d min</string>
+    <string name="policy_force_lock_remaining_hours">Remaining %1$d h %2$d min</string>
+    <string name="policy_force_lock_less_than_minute">Less than a minute left</string>
+    <string name="policy_force_lock_auto_unlock">Unlocks at %1$s</string>
 </resources>

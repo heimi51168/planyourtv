@@ -11,7 +11,7 @@
     <string name="policy_parent_switch_remote">Перемкнути на віддалений режим</string>
     <string name="policy_parent_bound">Прив\'язано</string>
     <string name="policy_parent_unbound">Не прив\'язано</string>
-    <string name="policy_parent_phone_manage">Керування з телефона › Час і застосунки в Family Check-in</string>
+    <string name="policy_parent_phone_manage">Керування з телефона › Час і застосунки в Youxiaobei Orchard</string>
     <string name="policy_parent_pin_pending">Локальний пароль адміністратора пристрою очікує синхронізації з хмарою</string>
     <string name="policy_parent_pin_sync">Синхронізувати</string>
     <string name="policy_parent_pin_sync_hint">Введіть поточний пароль адміністратора пристрою онлайн, щоб завершити синхронізацію.</string>
@@ -20,7 +20,7 @@
     <string name="policy_parent_enable_remote">Увімкнути хмарний захист</string>
     <string name="policy_parent_enable_local">Увімкнути локальний режим</string>
     <string name="policy_parent_settings">Батьківські налаштування</string>
-    <string name="policy_parent_remote_need_bind">Прив\'яжіть Family Check-in, щоб керувати часом і застосунками з телефона.</string>
+    <string name="policy_parent_remote_need_bind">Прив\'яжіть Youxiaobei Orchard, щоб керувати часом і застосунками з телефона.</string>
     <string name="policy_parent_remote_end_hint">Завершіть поточну сесію з телефона.</string>
     <string name="policy_parent_pin_sync_failed">Не вдалося синхронізувати. Перевірте мережу та повторіть.</string>
 
@@ -70,13 +70,13 @@
     <string name="policy_parent_focus_hint">↑↓ вибір · ←→ змінити · Back — на рівень вище</string>
     <string name="policy_parent_rail_hint">↑↓ вибір · OK підтвердити · → увійти</string>
     <string name="policy_parent_off_desc">Під час увімкнення типово активується локальний дитячий режим з офлайн-інтервалами та лімітами.</string>
-    <string name="policy_parent_off_bound">Family Check-in прив\'язано; після ввімкнення можна одразу перемкнути на хмарний захист.</string>
+    <string name="policy_parent_off_bound">Youxiaobei Orchard прив\'язано; після ввімкнення можна одразу перемкнути на хмарний захист.</string>
     <string name="policy_parent_off_hint">Натисніть OK, щоб увімкнути перемикач ліворуч.</string>
     <string name="policy_parent_bind_mini">Відкрити мініпрограму</string>
-    <string name="policy_parent_bind_mini_caption">Відскануйте у WeChat, щоб відкрити Family Check-in</string>
+    <string name="policy_parent_bind_mini_caption">Відскануйте у WeChat, щоб відкрити Youxiaobei Orchard</string>
     <string name="policy_parent_bind_tv">Прив\'язати цей телевізор</string>
     <string name="policy_parent_bind_tv_caption">Сканер мініпрограми</string>
-    <string name="policy_parent_bind_step1">① Відскануйте у WeChat, щоб відкрити Family Check-in</string>
+    <string name="policy_parent_bind_step1">① Відскануйте у WeChat, щоб відкрити Youxiaobei Orchard</string>
     <string name="policy_parent_bind_step2">Відскануйте цей код прив\'язки в мініпрограмі</string>
     <string name="policy_parent_bind_step3">③ Після прив\'язки керуйте з телефона</string>
     <string name="policy_parent_bind_stays_local">Під час прив\'язки телевізор залишається під захистом</string>
@@ -84,7 +84,7 @@
     <string name="policy_parent_tutorial_play">Відтворити відео про обмін</string>
     <string name="policy_parent_tutorial_steps">Показати кроки обміну</string>
     <string name="policy_parent_tutorial_placeholder">Відео скоро з\'явиться; виконайте кроки нижче</string>
-    <string name="policy_parent_redeem_step1">① Відкрийте Family Check-in у WeChat</string>
+    <string name="policy_parent_redeem_step1">① Відкрийте Youxiaobei Orchard у WeChat</string>
     <string name="policy_parent_redeem_step2">② Виконайте відмітки в сімейній групі, щоб отримати фруктовий час</string>
     <string name="policy_parent_redeem_step3">③ Відкрийте бажання «Телевізор» у розділі «Бажання»</string>
     <string name="policy_parent_redeem_step4">④ Поверніться до телевізора й підтвердьте запуск таймера</string>

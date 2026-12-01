@@ -1,14 +1,18 @@
 package app.orchard.tv.policy.web
 
 import android.app.Application
-import app.orchard.tv.policy.LocalPolicyRuntime
+import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.policy.TvRuntimeHost
 import app.orchard.tv.policy.PolicyModeCoordinator
-import app.orchard.tv.quiz.QuizAccess
+import com.planyourtv.web.QuizAccess
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PinResult
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.TvStore
+import com.planyourtv.web.ParentCenterActions
+import com.planyourtv.web.ParentWebAccess
+import com.planyourtv.web.ParentWebAdmin
 import fi.iki.elonen.NanoHTTPD
 import java.io.InputStream
 import java.net.Socket
@@ -57,9 +61,10 @@ class ParentWebRecoverTest {
         app = RuntimeEnvironment.getApplication()
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertEquals(recoveryCode, LocalPolicyRuntime.completeSetup(oldPin, rules(), recoveryCode))
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
+        ParentWebAccess.install(app, TvWebHost())
         QuizAccess.onPinReset()
         QuizAccess.invalidateWebSession("test_setup")
     }
@@ -93,12 +98,20 @@ class ParentWebRecoverTest {
     @Test
     fun malformedNewPinDoesNotConsumeARecoveryAttempt() {
         assertEquals("NEW_PIN_INVALID", ParentCenterActions.recoverPin(body(pin = "12345")).code)
-        assertEquals("PIN_TOO_SIMPLE", ParentCenterActions.recoverPin(body(pin = "123456")).code)
 
-        // A valid request still succeeds, proving the two rejected requests above did not
+        // A valid request still succeeds, proving the rejected request above did not
         // increment the persisted recovery counter.
         assertTrue(ParentCenterActions.recoverPin(body()).ok)
         assertEquals(PinResult.OK, LocalPolicyRuntime.verifyPin(newPin))
+    }
+
+    @Test
+    fun builtInPinValueIsAcceptedAsANewPin() {
+        val outcome = ParentCenterActions.recoverPin(body(pin = "123456"))
+
+        assertTrue(outcome.ok)
+        assertEquals("PIN_RESET", outcome.messageKey)
+        assertEquals(PinResult.OK, LocalPolicyRuntime.verifyPin("123456"))
     }
 
     @Test

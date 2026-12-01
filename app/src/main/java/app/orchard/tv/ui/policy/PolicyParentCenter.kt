@@ -2,6 +2,7 @@
 
 package app.orchard.tv.ui.policy
 
+import com.planyourtv.quiz.*
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusable
@@ -42,13 +43,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
-import app.orchard.tv.policy.LocalPolicyRuntime
-import app.orchard.tv.policy.PolicyInstalledApp
-import app.orchard.tv.policy.PolicyInstalledApps
+import app.orchard.tv.guard.HomeGuardService
+import com.planyourtv.runtime.LocalPolicyRuntime
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
-import app.orchard.tv.quiz.QuizSettings
+import com.planyourtv.quiz.QuizSessionStore
+import com.planyourtv.quiz.QuizSettings
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Glyph
@@ -57,6 +58,7 @@ import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.ALL_VALID_APP
 import com.planyourtv.policy.GuardStatus
+import com.planyourtv.policy.HandoffResult
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalRulesError
 import com.planyourtv.policy.LocalTimeWindow
@@ -69,6 +71,9 @@ import com.planyourtv.policy.RemoteHandoffState
 import com.planyourtv.policy.RemotePolicy
 import com.planyourtv.policy.RemotePolicyMode
 import com.planyourtv.policy.SessionState
+import com.planyourtv.policy.SwitchResult
+import com.planyourtv.runtime.PolicyInstalledApp
+import com.planyourtv.runtime.PolicyInstalledApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -87,7 +92,8 @@ private const val REMOVE_TIMEOUT_MS = 3_000L
 // 2026-11-22: 远程管理联调，放出入口。
 private const val REMOTE_MANAGEMENT_ENABLED = true
 // 2026-11-26: 发布 GitHub 前只隐藏「远程管理」入口，远程绑定/同步逻辑保持完整；测试通过后改回 true。
-private const val REMOTE_MANAGEMENT_ENTRY_VISIBLE = false
+// 2026-11-26: 本机真机联调，放出入口。
+private const val REMOTE_MANAGEMENT_ENTRY_VISIBLE = true
 
 // The sheet's inner width is 864 dp: the rail, its gap and the pane must add up to it.
 private val ParentRailWidth = 280.dp
@@ -102,6 +108,9 @@ private sealed interface ArmedAction {
     data object Disable : ArmedAction
     data object EndSession : ArmedAction
 }
+
+/** What continues after the one-time speech notice is confirmed. */
+private enum class SpeechConsentNext { INITIAL_PIN, ENABLE_LOCAL }
 
 private class VerifyRequest(
     val message: String,
@@ -163,6 +172,8 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     var handoffBusy by remember { mutableStateOf(false) }
     // First local enable: choose the parent PIN before the guard is switched on.
     var showInitialPin by remember { mutableStateOf(false) }
+    var showSpeechConsent by remember { mutableStateOf(false) }
+    var speechConsentNext by remember { mutableStateOf(SpeechConsentNext.INITIAL_PIN) }
     var cloudConsentAccepted by remember {
         mutableStateOf(PolicyConsentStore.cloudUploadAccepted())
     }
@@ -434,7 +445,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
             val result = PolicyModeCoordinator.requestModeSwitch(target, pin)
             switching = false
             when (result) {
-                PolicyModeCoordinator.SwitchResult.Success -> {
+                SwitchResult.Success -> {
                     handoffError = null
                     paneKind = when (target) {
                         PolicyMode.NONE -> ParentPaneKind.OFF
@@ -447,21 +458,21 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     }
                     focusNow(ParentFocusTarget.Switch)
                 }
-                is PolicyModeCoordinator.SwitchResult.WrongPin -> {
+                is SwitchResult.WrongPin -> {
                     pinVerified = false
                     authPin = ""
                     actionError = R.string.policy_wrong_pin
                     focusNow(ParentFocusTarget.Switch)
                 }
-                PolicyModeCoordinator.SwitchResult.PendingMustBeCanceled -> {
+                SwitchResult.PendingMustBeCanceled -> {
                     actionError = R.string.policy_switch_pending
                     focusNow(ParentFocusTarget.Switch)
                 }
-                is PolicyModeCoordinator.SwitchResult.CloudSettlementFailed -> {
+                is SwitchResult.CloudSettlementFailed -> {
                     actionError = R.string.policy_switch_need_network
                     focusNow(ParentFocusTarget.Switch)
                 }
-                PolicyModeCoordinator.SwitchResult.NotReady -> {
+                SwitchResult.NotReady -> {
                     actionError = R.string.policy_switch_failed
                     focusNow(ParentFocusTarget.Switch)
                 }
@@ -485,7 +496,20 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                 runCatching { PolicyModeCoordinator.needsLocalPinSetup() }.getOrDefault(true)
             }
             switching = false
-            if (needsPin) showInitialPin = true else switchTo(PolicyMode.LOCAL, "")
+            val consentNeeded = QuizSessionStore.speechConsentNeeded()
+            if (needsPin) {
+                if (consentNeeded) {
+                    speechConsentNext = SpeechConsentNext.INITIAL_PIN
+                    showSpeechConsent = true
+                } else {
+                    showInitialPin = true
+                }
+            } else if (consentNeeded) {
+                speechConsentNext = SpeechConsentNext.ENABLE_LOCAL
+                showSpeechConsent = true
+            } else {
+                switchTo(PolicyMode.LOCAL, "")
+            }
         }
     }
 
@@ -672,7 +696,12 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         pickerLoading = true
         pickerLoadFailed = false
         scope.launch {
-            val loaded = runCatching { PolicyInstalledApps.loadForPicker(context) }.getOrNull()
+            val loaded = runCatching {
+                PolicyInstalledApps.loadForPicker(
+                    context,
+                    HomeGuardService.stockHomes()?.keys.orEmpty(),
+                )
+            }.getOrNull()
             pickerLoading = false
             if (loaded == null) {
                 pickerLoadFailed = true
@@ -852,7 +881,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
             val result = PolicyModeCoordinator.completeHandoff(pin)
             handoffBusy = false
             when (result) {
-                PolicyModeCoordinator.HandoffResult.Success -> {
+                HandoffResult.Success -> {
                     // Remote management now owns the policy. Land on its read-only summary.
                     handoffError = null
                     showSaved(R.string.policy_v6_upload_done)
@@ -860,8 +889,8 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     railOrigin = ParentRailOrigin.REMOTE
                     focusNow(ParentFocusTarget.Remote)
                 }
-                PolicyModeCoordinator.HandoffResult.NotNeeded,
-                PolicyModeCoordinator.HandoffResult.Busy,
+                HandoffResult.NotNeeded,
+                HandoffResult.Busy,
                 -> Unit
                 else -> {
                     handoffError = handoffLabel(result)
@@ -894,7 +923,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     // opens a prompt sets the flag, and the next press can arrive before the recomposition that
     // composes it. A live read routes that press to the router, which buffers it for the prompt.
     fun anyDialogVisible(): Boolean =
-        showInitialPin || showCloudConsent || verifyRequest != null
+        showInitialPin || showSpeechConsent || showCloudConsent || verifyRequest != null
     val dialogOpen = anyDialogVisible()
 
     // Drop leftovers (and a stale handler) once every prompt is gone.
@@ -1361,6 +1390,12 @@ fun PolicyParentCenter(onClose: () -> Unit) {
             paneSummaryColor = Palette.SecondaryLabel
         }
     }
+    // The QR pane alone reminds parents the phone app can also be installed from system settings.
+    val paneHint = if (paneKind == ParentPaneKind.PARENT_WEB_QR) {
+        stringResource(R.string.policy_v29_qr_pane_download_hint)
+    } else {
+        null
+    }
 
     Box(
         modifier = Modifier
@@ -1447,6 +1482,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     statusColor = paneStatusColor,
                     summary = paneSummary,
                     summaryColor = paneSummaryColor,
+                    hint = paneHint,
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -1584,6 +1620,29 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                 },
             )
         }
+        if (showSpeechConsent) {
+            PolicySpeechConsentDialog(
+                keyRouter = dialogKeyRouter,
+                onDismiss = {
+                    showSpeechConsent = false
+                    focusNow(ParentFocusTarget.Switch)
+                },
+                onContinue = { useBing ->
+                    // The notice is confirmed even when the parent turns reading
+                    // off, so a later enable does not repeat it.
+                    val current = QuizSessionStore.loadSpeechSettings()
+                    QuizSessionStore.saveSpeechSettings(
+                        current.copy(initialized = true, enabled = useBing),
+                    )
+                    QuizSessionStore.acceptSpeechNotice()
+                    showSpeechConsent = false
+                    when (speechConsentNext) {
+                        SpeechConsentNext.INITIAL_PIN -> showInitialPin = true
+                        SpeechConsentNext.ENABLE_LOCAL -> switchTo(PolicyMode.LOCAL, "")
+                    }
+                },
+            )
+        }
         if (showInitialPin) {
             PolicyInitialPinDialog(
                 keyRouter = dialogKeyRouter,
@@ -1692,6 +1751,7 @@ private fun PaneHeader(
     statusColor: Color,
     summary: String,
     summaryColor: Color,
+    hint: String? = null,
 ) {
     Column(modifier = Modifier.heightIn(min = 54.dp)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -1712,6 +1772,15 @@ private fun PaneHeader(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        if (hint != null) {
+            Spacer(Modifier.height(4.dp))
+            BasicText(
+                hint,
+                style = Type.Body.copy(fontSize = 14.sp, color = Palette.Orange),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

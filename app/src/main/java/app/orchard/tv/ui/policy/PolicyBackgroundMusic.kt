@@ -24,7 +24,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import app.orchard.tv.policy.FamilyHub
+import com.planyourtv.runtime.FamilyHub
 import app.orchard.tv.policy.media.HostedMediaRoute
 import app.orchard.tv.policy.media.PolicyAudioEntry
 import app.orchard.tv.policy.media.PolicyVideoLibrary

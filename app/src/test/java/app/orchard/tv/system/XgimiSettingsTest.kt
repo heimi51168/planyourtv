@@ -153,9 +153,13 @@ class XgimiSettingsTest {
     }
 
     private fun open(activity: MainActivity, intent: Intent) {
-        MainActivity::class.java.getDeclaredMethod("open", Intent::class.java).apply {
+        MainActivity::class.java.getDeclaredMethod(
+            "open",
+            Intent::class.java,
+            Boolean::class.javaPrimitiveType,
+        ).apply {
             isAccessible = true
-        }.invoke(activity, intent)
+        }.invoke(activity, intent, true)
     }
 
     private inner class RecordingContext(

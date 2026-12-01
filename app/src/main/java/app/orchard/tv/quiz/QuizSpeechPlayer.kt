@@ -1,5 +1,6 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.quiz.*
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -15,6 +16,8 @@ import android.util.Log
 import app.orchard.tv.policy.PolicyVoicePlayer
 import app.orchard.tv.policy.QuizAudioGate
 import com.planyourtv.policy.quiz.QuizItem
+import com.planyourtv.policy.quiz.QuizSession
+import com.planyourtv.quiz.QuizTtsCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +25,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -33,9 +39,12 @@ import kotlin.coroutines.resume
 /**
  * Reads a quiz question or a wrong-answer result.
  *
- * Local rounds keep the existing DeepSeek path: raw PCM through [AudioTrack]
- * instead of a WAV file through MediaPlayer, because some TV firmware hands
- * streamed WAV files to a vendor player that reports an empty stream.
+ * Local rounds follow the parent's explicit source choice. Bing needs no key
+ * and caches its MP3 in [QuizTtsCache]; DeepSeek keeps the existing raw-PCM
+ * path through [AudioTrack] instead of a WAV file through MediaPlayer, because
+ * some TV firmware hands streamed WAV files to a vendor player that reports an
+ * empty stream. The chosen source is never substituted for another: an
+ * unavailable provider stays silent rather than uploading the text elsewhere.
  *
  * Cloud rounds download QB-generated MP3 clips into [QuizTtsCache] and play the
  * local files. Playback therefore does not touch the network, and a clip cached
@@ -52,9 +61,20 @@ object QuizSpeechPlayer {
     private const val CUE_WAIT_MS = 2_500L
     private const val WRITE_CHUNK_BYTES = 8 * 1024
     private const val TRACK_BUFFER_BYTES = 16 * 1024
+    // Preview text is fixed here so the phone page cannot use the TV as a
+    // general-purpose speech proxy.
+    private const val PREVIEW_TEXT = "你好，我是答题语音。让我们一起开始练习吧。"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicLong(0)
+    private val _speaking = MutableStateFlow(false)
+
+    /**
+     * True from the moment a reading is requested (including a cache wait or
+     * synthesis) until it finishes, fails, or is stopped. The quiz page uses
+     * this only to swap its read icon for the stop icon.
+     */
+    val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
     private var track: AudioTrack? = null
     private var mediaPlayer: MediaPlayer? = null
     private var cloudJob: Job? = null
@@ -68,67 +88,122 @@ object QuizSpeechPlayer {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
-    fun speakQuestion(context: Context, item: QuizItem) {
+    fun speakQuestion(
+        context: Context,
+        item: QuizItem,
+        manual: Boolean = false,
+    ) {
         if (Looper.myLooper() != main.looper) {
-            main.post { speakQuestion(context, item) }
+            main.post { speakQuestion(context, item, manual) }
             return
         }
         val settings = QuizSessionStore.loadSpeechSettings()
         if (isCloudItem(item)) {
-            val attemptUid = cloudAttempt(item)
-            val parts = if (attemptUid == null) {
-                emptyList()
-            } else {
-                QuizCloudSpeechParts.question(item, settings)
+            val runSession = cloudRunSession()
+            if (runSession == null) {
+                stop()
+                return
             }
-            if (attemptUid == null || parts.isEmpty()) {
+            val parts = QuizCloudSpeechParts.question(item, settings, manual)
+            if (parts.isEmpty()) {
                 stop()
             } else {
-                startCloud(context.applicationContext, attemptUid, item.questionId, parts)
+                startUnified(context.applicationContext, runSession, item, parts)
             }
             return
         }
-        val text = if (settings.active) QuizSpeechText.question(item, settings) else null
-        if (text == null || !deepSeekConfigured()) {
+        val allowed = if (manual) settings.manualActive else settings.active
+        val text = if (allowed) QuizSpeechText.question(item, settings) else null
+        if (text == null) {
             stop()
             return
         }
-        start(context.applicationContext, text)
+        startLocal(context.applicationContext, settings, text, partName = "question")
     }
 
-    /** Called only after a wrong or timed-out answer; never during the question. */
-    fun speakAnswer(context: Context, item: QuizItem) {
+    /**
+     * Called only after a wrong or timed-out answer; never during the question.
+     * [manual] is the child tapping the read icon, so it bypasses
+     * [QuizSpeechSettings.enabled]; the quiz page saves the re-enabled
+     * automatic-reading preference separately.
+     */
+    fun speakAnswer(
+        context: Context,
+        item: QuizItem,
+        manual: Boolean = false,
+    ) {
         if (Looper.myLooper() != main.looper) {
-            main.post { speakAnswer(context, item) }
+            main.post { speakAnswer(context, item, manual) }
             return
         }
         val settings = QuizSessionStore.loadSpeechSettings()
         if (isCloudItem(item)) {
-            val attemptUid = cloudAttempt(item)
-            val parts = if (attemptUid == null) {
-                emptyList()
-            } else {
-                QuizCloudSpeechParts.answer(item, settings)
+            val runSession = cloudRunSession()
+            if (runSession == null) {
+                stop()
+                return
             }
-            if (attemptUid == null || parts.isEmpty()) {
+            val parts = QuizCloudSpeechParts.answer(item, settings, manual)
+            if (parts.isEmpty()) {
                 stop()
             } else {
-                startCloud(context.applicationContext, attemptUid, item.questionId, parts)
+                startUnified(context.applicationContext, runSession, item, parts)
             }
             return
         }
-        val text = if (settings.active) QuizSpeechText.answer(item, settings) else null
-        if (text == null || !deepSeekConfigured()) {
+        val allowed = if (manual) settings.manualActive else settings.active
+        val text = if (allowed) QuizSpeechText.answer(item, settings) else null
+        if (text == null) {
             stop()
             return
         }
-        start(context.applicationContext, text)
+        startLocal(context.applicationContext, settings, text, partName = "answer")
     }
+
+    /**
+     * Reads one fixed sample with the parent's unsaved source/voice selection.
+     * The request returns before synthesis; failures are silent by design.
+     */
+    fun preview(
+        context: Context,
+        source: QuizSpeechSource,
+        voice: String,
+    ) {
+        if (Looper.myLooper() != main.looper) {
+            main.post { preview(context, source, voice) }
+            return
+        }
+        if (source == QuizSpeechSource.DEEPSEEK && !deepSeekTtsAvailable()) {
+            stop()
+            return
+        }
+        startLocal(
+            context.applicationContext,
+            QuizSpeechSettings(source = source, voice = voice),
+            PREVIEW_TEXT,
+            partName = "preview",
+        )
+    }
+
+    /** DeepSeek speech needs an official host plus a key that still decrypts. */
+    fun deepSeekTtsAvailable(): Boolean =
+        QuizSessionStore.providerConfigured() &&
+            QuizProviderMeta.isOfficialDeepSeek(QuizSessionStore.loadProviderMeta().baseUrl)
 
     /** Cancels synthesis or playback immediately. Safe to call repeatedly. */
     fun stop() {
         generation.incrementAndGet()
+        _speaking.value = false
         if (Looper.myLooper() == main.looper) stopAudio() else main.post { stopAudio() }
+    }
+
+    /**
+     * Clears the speaking state only when [request] is still the current one.
+     * A superseded request must not flip the icon back while a newer reading
+     * is already waiting or playing.
+     */
+    private fun endSpeaking(request: Long) {
+        if (request == generation.get()) _speaking.value = false
     }
 
     /**
@@ -141,52 +216,135 @@ object QuizSpeechPlayer {
         item.questionId.startsWith(QbClient.QUESTION_ID_PREFIX)
 
     /**
-     * The attempt UID for a cloud question, or null when the current session
-     * cannot prove which attempt it belongs to.
+     * The stored unified QB run, or null when the current session is not one.
+     * A cloud item with no matching session must stay silent.
      */
-    private fun cloudAttempt(item: QuizItem): String? {
-        if (!isCloudItem(item)) return null
+    private fun cloudRunSession(): QuizSession? {
         val session = QuizSessionStore.loadSession() ?: return null
         if (session.source != QbClient.CLOUD_SESSION_SOURCE) return null
-        return QuizCloudOutbox.attemptUidOf(session.id)
+        if (session.cloudRunUid == null) return null
+        return session
     }
 
-    private fun deepSeekConfigured(): Boolean =
-        QuizProviderMeta.isOfficialDeepSeek(QuizSessionStore.loadProviderMeta().baseUrl)
+    private fun startLocal(
+        context: Context,
+        settings: QuizSpeechSettings,
+        text: String,
+        partName: String,
+    ) {
+        when (settings.source) {
+            QuizSpeechSource.BING -> startBing(context, text, settings.voice, partName)
+            QuizSpeechSource.DEEPSEEK -> {
+                if (!deepSeekTtsAvailable()) {
+                    stop()
+                    return
+                }
+                startDeepSeek(context, text)
+            }
+        }
+    }
 
-    private fun start(context: Context, text: String) {
+    private fun startBing(context: Context, text: String, voice: String, partName: String) {
         stopAudio()
         val request = generation.incrementAndGet()
+        _speaking.value = true
+        appContext = context
+        QuizTtsCache.install(context)
+        val part = QuizTtsCache.Part(
+            name = partName,
+            cacheText = text,
+            namespace = BingTtsClient.namespace(voice),
+        )
+        val protectedKeys = setOf(QuizTtsCache.keyFor(part))
+        scope.launch {
+            try {
+                // The existing quiz cue ("correct", "wrong", ...) is short but uses
+                // the same speaker. Let it finish instead of stacking two voices.
+                if (!waitForCue(request)) return@launch
+                val file = withContext(Dispatchers.IO) {
+                    QuizTtsCache.ensureLocal(part, protectedKeys) {
+                        BingTtsClient.synthesize(text, voice)
+                    }
+                } ?: return@launch
+                if (request != generation.get()) return@launch
+                // A cue can also begin while the audio is being synthesized.
+                if (!waitForCue(request)) return@launch
+                val hasFocus = requestFocus(context)
+                try {
+                    playMp3(file, request)
+                } finally {
+                    if (hasFocus && request == generation.get()) abandonFocus(context)
+                }
+            } finally {
+                endSpeaking(request)
+            }
+        }
+    }
+
+    private fun startDeepSeek(context: Context, text: String) {
+        stopAudio()
+        val request = generation.incrementAndGet()
+        _speaking.value = true
         appContext = context
         scope.launch {
-            // The existing quiz cue ("correct", "wrong", ...) is short but uses
-            // the same speaker. Let it finish instead of stacking two voices.
-            if (!waitForCue(request)) return@launch
+            var playbackStarted = false
+            try {
+                // The existing quiz cue ("correct", "wrong", ...) is short but uses
+                // the same speaker. Let it finish instead of stacking two voices.
+                if (!waitForCue(request)) return@launch
 
-            val key = withContext(Dispatchers.IO) { QuizSessionStore.providerKey() } ?: return@launch
-            if (request != generation.get()) return@launch
-            val pcm = try {
-                withContext(Dispatchers.IO) { DeepSeekTtsClient.synthesize(key, text) }
-            } catch (e: Exception) {
-                // Never log the text, answer or key. The class/code is enough to diagnose.
-                Log.w(TAG, "synth failed: ${e.javaClass.simpleName}${e.message?.take(32)?.let { " $it" }.orEmpty()}")
-                return@launch
+                val key = withContext(Dispatchers.IO) { QuizSessionStore.providerKey() }
+                    ?: return@launch
+                if (request != generation.get()) return@launch
+                val pcm = try {
+                    withContext(Dispatchers.IO) { DeepSeekTtsClient.synthesize(key, text) }
+                } catch (e: Exception) {
+                    // Never log the text, answer or key. The class/code is enough to diagnose.
+                    Log.w(TAG, "synth failed: ${e.javaClass.simpleName}${e.message?.take(32)?.let { " $it" }.orEmpty()}")
+                    return@launch
+                }
+                if (request != generation.get()) return@launch
+                // A cue can also begin while the audio is being synthesized.
+                if (!waitForCue(request)) return@launch
+                // playPcm owns the speaking flag once the track has started; it
+                // clears it after the drain finishes, not when this launch returns.
+                playbackStarted = playPcm(context, pcm, request)
+            } finally {
+                if (!playbackStarted) endSpeaking(request)
             }
-            if (request != generation.get()) return@launch
-            // A cue can also begin while the audio is being synthesized.
-            if (!waitForCue(request)) return@launch
-            playPcm(context, pcm, request)
+        }
+    }
+
+    /**
+     * Reads a unified QB run item. [CloudRunClient.ttsClip] resolves the clip by
+     * run order number under the run token; nothing is ever posted to a third
+     * party.
+     */
+    private fun startUnified(
+        context: Context,
+        session: QuizSession,
+        item: QuizItem,
+        parts: List<QuizTtsCache.Part>,
+    ) {
+        val orderNo = CloudRunClient.orderNoOf(item.questionId)
+        if (orderNo == null) {
+            Log.w(TAG, "unified tts item is not a run question")
+            stop()
+            return
+        }
+        startCloud(context, parts) { part ->
+            CloudRunClient.ttsClip(session, orderNo, part.name)
         }
     }
 
     private fun startCloud(
         context: Context,
-        attemptUid: String,
-        questionId: String,
         parts: List<QuizTtsCache.Part>,
+        fetch: (QuizTtsCache.Part) -> QbClient.CloudTtsClip,
     ) {
         stopAudio()
         val request = generation.incrementAndGet()
+        _speaking.value = true
         appContext = context
         QuizTtsCache.install(context)
         val protectedKeys = parts.map { QuizTtsCache.keyFor(it) }.toSet()
@@ -196,12 +354,9 @@ object QuizSpeechPlayer {
                 try {
                     for (part in parts) {
                         if (request != generation.get()) break
-                        val file = QuizTtsCache.ensure(
-                            attemptUid,
-                            questionId,
-                            part,
-                            protectedKeys,
-                        )
+                        val file = QuizTtsCache.ensure(part, protectedKeys) {
+                            fetch(part).url
+                        }
                         if (request != generation.get()) break
                         if (file == null) break
                         channel.send(file)
@@ -232,6 +387,7 @@ object QuizSpeechPlayer {
                 producer.cancel()
                 channel.cancel()
                 if (hasFocus && request == generation.get()) abandonFocus(context)
+                endSpeaking(request)
             }
         }
         cloudJob = job
@@ -299,8 +455,13 @@ object QuizSpeechPlayer {
         }
     }
 
-    private fun playPcm(context: Context, pcm: ByteArray, request: Long) {
-        if (request != generation.get()) return
+    /**
+     * Starts streaming [pcm] on an [AudioTrack]. True means this call owns the
+     * speaking flag until the write coroutine drains and finishes the track;
+     * false means the caller must clear it, because nothing was started.
+     */
+    private fun playPcm(context: Context, pcm: ByteArray, request: Long): Boolean {
+        if (request != generation.get()) return false
         val minBuffer = AudioTrack.getMinBufferSize(
             DeepSeekTtsClient.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -308,7 +469,7 @@ object QuizSpeechPlayer {
         )
         if (minBuffer <= 0) {
             Log.w(TAG, "pcm unsupported: $minBuffer")
-            return
+            return false
         }
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -325,12 +486,12 @@ object QuizSpeechPlayer {
             )
         } catch (e: Exception) {
             Log.w(TAG, "track create failed: ${e.javaClass.simpleName}")
-            return
+            return false
         }
         if (audio.state != AudioTrack.STATE_INITIALIZED) {
             Log.w(TAG, "track not initialized: ${audio.state}")
             runCatching { audio.release() }
-            return
+            return false
         }
         track = audio
         requestFocus(context)
@@ -339,7 +500,7 @@ object QuizSpeechPlayer {
         } catch (e: Exception) {
             Log.w(TAG, "track play failed: ${e.javaClass.simpleName}")
             finish(audio)
-            return
+            return false
         }
         scope.launch(Dispatchers.IO) {
             val complete = writePcm(audio, pcm, request)
@@ -353,8 +514,10 @@ object QuizSpeechPlayer {
                     // a blocking write.
                     runCatching { audio.release() }
                 }
+                endSpeaking(request)
             }
         }
+        return true
     }
 
     private fun writePcm(audio: AudioTrack, pcm: ByteArray, request: Long): Boolean {

@@ -221,6 +221,7 @@ class PolicyStateCodecTest {
         assertEquals(lease, value.override)
         assertEquals(120_000L, value.screenOff.elapsedMs)
         assertNull(value.study)
+        assertNull(value.forceLock)
 
         val malformed = JSONObject(PolicyStateCodec.encodeGuard(guard))
         val payload = JSONObject(malformed.getString("payload"))
@@ -230,5 +231,66 @@ class PolicyStateCodecTest {
         }.value
         malformed.put("payload", payload.toString()).put("crc", crc)
         assertTrue(PolicyStateCodec.decodeGuard(malformed.toString()) is PolicySnapshotDecode.Corrupt)
+    }
+
+    @Test
+    fun forceLockRoundTripsAndOldGuardPayloadsDecodeAsNull() {
+        val forceLock = ForceLockLease(
+            leaseId = "fkl-1",
+            startedWallMs = 1_700_000_000_000L,
+            startedElapsedMs = 200_000L,
+            durationMs = 30 * 60_000L,
+            untilWallMs = 1_700_001_800_000L,
+            boot = boot,
+        )
+        val guard = GuardSnapshot(
+            phase = GuardStatus.STUDY_MODE,
+            study = StudyLease(
+                startedWallMs = 1_700_000_000_000L,
+                startedElapsedMs = 200_000L,
+                startedAsleepMs = 0L,
+                hardCapWallMs = 1_700_086_400_000L,
+                hardCapElapsedMs = 86_600_000L,
+                boot = boot,
+            ),
+            forceLock = forceLock,
+            screenOff = ScreenOffEvidence(120_000L, 1_700_000_020_000L, boot),
+        )
+        val decoded = PolicyStateCodec.decodeGuard(PolicyStateCodec.encodeGuard(guard))
+        assertTrue(decoded is PolicySnapshotDecode.Success)
+        assertEquals(forceLock, (decoded as PolicySnapshotDecode.Success).value.forceLock)
+
+        // A payload written before V62 simply has no forceLock key.
+        val old = JSONObject(PolicyStateCodec.encodeGuard(GuardSnapshot(screenOff = guard.screenOff)))
+        val oldPayload = JSONObject(old.getString("payload")).apply { remove("forceLock") }
+        old.put("payload", oldPayload.toString()).put("crc", crc(oldPayload))
+        val oldDecoded = PolicyStateCodec.decodeGuard(old.toString())
+        assertTrue(oldDecoded is PolicySnapshotDecode.Success)
+        assertNull((oldDecoded as PolicySnapshotDecode.Success).value.forceLock)
+    }
+
+    @Test
+    fun malformedForceLockFailsClosed() {
+        val forceLock = ForceLockLease(
+            leaseId = "fkl-1",
+            startedWallMs = 1_700_000_000_000L,
+            startedElapsedMs = 200_000L,
+            durationMs = 30 * 60_000L,
+            untilWallMs = 1_700_001_800_000L,
+            boot = boot,
+        )
+        val guard = GuardSnapshot(forceLock = forceLock)
+        fun corrupt(mutate: (JSONObject) -> Unit) {
+            val root = JSONObject(PolicyStateCodec.encodeGuard(guard))
+            val payload = JSONObject(root.getString("payload"))
+            mutate(payload.getJSONObject("forceLock"))
+            root.put("payload", payload.toString()).put("crc", crc(payload))
+            assertTrue(PolicyStateCodec.decodeGuard(root.toString()) is PolicySnapshotDecode.Corrupt)
+        }
+
+        corrupt { it.put("id", "") }
+        corrupt { it.put("duration", 0L) }
+        corrupt { it.put("untilWall", 1_700_000_000_000L) }
+        corrupt { it.put("startedElapsed", -1L) }
     }
 }

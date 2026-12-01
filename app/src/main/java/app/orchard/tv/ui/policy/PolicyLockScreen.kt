@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.policy
 
+import com.planyourtv.quiz.*
 import android.content.Context
 import android.text.format.DateFormat
 import android.view.KeyEvent as NativeKeyEvent
@@ -97,14 +98,13 @@ import app.orchard.tv.HomeViewModel
 import app.orchard.tv.Overlay
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
-import app.orchard.tv.policy.FamilyHub
+import com.planyourtv.runtime.FamilyHub
 import app.orchard.tv.policy.PolicyHomeReady
-import app.orchard.tv.policy.LockLaunchPermit
+import com.planyourtv.runtime.LockLaunchPermit
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.media.PolicyMediaKind
-import app.orchard.tv.quiz.QuizLaunchTarget
-import app.orchard.tv.quiz.QuizRuntime
+import com.planyourtv.quiz.QuizRuntime
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.components.liquidGlass
@@ -268,6 +268,9 @@ fun PolicyHomeGate(
     home: @Composable () -> Unit,
 ) {
     val homeVisible = showsHome(state)
+    // The force lock exists in LOCAL and in the hosted rule guard. Keep the mode check here so
+    // a stale flag can never mask NONE, the redemption engine or a parent surface.
+    val forceLocked = forceLockSurface(state)
     val desired = PolicyModeCoordinator.accessFingerprint(state)
     val applied by PolicyHomeReady.fingerprint.collectAsState()
     var preparing by remember { mutableStateOf(false) }
@@ -326,7 +329,10 @@ fun PolicyHomeGate(
     // policy-off Home and the parent center keep the owner's wallpaper. The default picture is
     // not a configured role but still fills these surfaces: a fresh install must look different
     // from parent mode before anything is chosen.
-    val childActive = state.loaded && state.guardState == GuardStatus.ENFORCING
+    // A force lock can start while the guard is still leaving STUDY_MODE, so the lease alone must
+    // also give the wallpapers their child picture.
+    val childActive = state.loaded &&
+        (state.guardState == GuardStatus.ENFORCING || forceLocked)
     // Study mode uses Home rather than the lock desktop, so it has no child wallpaper. It is still
     // a child desktop: Home must name the focused app there as it does in an active session.
     val childHome = childActive ||
@@ -359,6 +365,17 @@ fun PolicyHomeGate(
             quizOpen = false
         }
     }
+    // Entering the force lock closes the parent center and every child sheet that was open, so
+    // the pure lock page is the only surface above Home. Releasing it must not bring any of them
+    // back: the parent reopens what they need from the desktop.
+    LaunchedEffect(forceLocked) {
+        if (forceLocked) {
+            choiceOpen = false
+            quizOpen = false
+            studyIntroApp = null
+            PolicyProduct.closeParentSettings()
+        }
+    }
     val childWallpaper = if (childActive) {
         rememberPolicyChildWallpaperState(
             playing = !screensaverCoversChild && !choiceOpen && !parentCenterVisible,
@@ -370,11 +387,12 @@ fun PolicyHomeGate(
     // "Wallpaper sound" is the master switch for the child wallpaper. A selected background
     // track owns the audio stage and keeps videos muted; turning the switch off silences both.
     val childSoundEnabled = childWallpaper?.soundEnabled == true
-    val videoSoundEnabled = childSoundEnabled && childAudio == null
+    // The force lock is silent: it keeps the wallpaper, not its music or a film's audio.
+    val videoSoundEnabled = childSoundEnabled && childAudio == null && !forceLocked
     PolicyBackgroundMusic(
         entry = childAudio,
-        active = childSoundEnabled && childActive && !screensaverCoversChild && !choiceOpen &&
-            !quizOpen && !parentCenterVisible,
+        active = childSoundEnabled && childActive && !forceLocked && !screensaverCoversChild &&
+            !choiceOpen && !quizOpen && !parentCenterVisible,
     )
     val childLoading = childActive && childWallpaper?.loading == true
     val childFilmCover = remember { Animatable(0f) }
@@ -447,6 +465,9 @@ fun PolicyHomeGate(
     }
     when {
         !state.loaded -> Box(Modifier.fillMaxSize().background(Color.Black))
+        // The force lock replaces every child surface: lock desktop, study timer/intro, quiz and
+        // Home. It comes before the preparing/loading branches so no Aerial frame can show.
+        forceLocked -> PolicyForceLockScreen(state = state, childWallpaper = childWallpaper)
         // The fingerprint wait is short, but it is the first frame after a start or a temporary
         // unlock: hold the target wallpaper there instead of a black screen.
         preparing || childLoading ->
@@ -489,7 +510,7 @@ fun PolicyHomeGate(
                     }
                 },
                 onExit = {
-                    PolicyModeCoordinator.cancelStudyRound("CHILD_EXIT")
+                    PolicyModeCoordinator.cancelStudyRound("CHILD_EXIT", applyRest = true)
                 },
             )
         }
@@ -550,9 +571,16 @@ fun PolicyHomeGate(
     }
 }
 
+/** The two partitions that can own a parent force lease. */
+private fun forceLockSurface(state: PolicyUiState): Boolean =
+    state.loaded &&
+        (state.mode == PolicyMode.LOCAL || state.mode == PolicyMode.CLOUD) &&
+        state.forceLocked
+
 /** Mirrors the branches in [PolicyHomeGate] that show Home rather than a gate. */
 private fun showsHome(state: PolicyUiState): Boolean = when {
     !state.loaded -> false
+    forceLockSurface(state) -> false
     state.mode == PolicyMode.NONE -> true
     state.mode == PolicyMode.LOCAL && state.setupRequired -> false
     state.mode == PolicyMode.CLOUD &&
@@ -648,6 +676,11 @@ private fun PolicyLockScreen(
     // either value.
     var fruitSubmitting by remember { mutableStateOf(false) }
     var fruitMessageText by remember { mutableStateOf<String?>(null) }
+    // HOSTED direct use is asynchronous (record + start_session happen in one backend
+    // transaction). Keep the child on the current surface while it runs and show the backend's
+    // own refusal text instead of a generic resource where possible.
+    var directSubmitting by remember { mutableStateOf(false) }
+    var directMessageText by remember { mutableStateOf<String?>(null) }
     // The choice is drawn over this composition's live desktop, so the existing wallpaper player
     // keeps running. Hold only the rotation in the gate instead of letting the interval move the
     // picture behind the card; every close path (including this screen being replaced by a
@@ -773,11 +806,20 @@ private fun PolicyLockScreen(
             state.source == PolicySource.LOCAL &&
             state.activation == Activation.MANUAL
         )
+    // Family membership gate for the four hosted unlock routes (2026-11-28). Null means the
+    // backend did not project an entitlement yet, so the TV must not gate; the server's 4001
+    // remains the only permission boundary. LOCAL mode never sees this field.
+    val entitlementBlocked = hostedRuleGuard && state.hostedDeviceControlAllowed == false
     val routePlan = state.unlockRoutePlan?.takeIf { localUnlockRoutes }
     // The hosted fruit card reads the orchard's live account, not a LOCAL ledger. Pull it when
     // the lock screen appears in hosted mode and whenever the active child changes; a failure
     // keeps the previous cache instead of blanking the card.
-    LaunchedEffect(hostedRuleGuard, state.cloudActiveMemberId, state.policyEpoch) {
+    LaunchedEffect(
+        hostedRuleGuard,
+        state.cloudActiveMemberId,
+        state.policyEpoch,
+        state.hostedDeviceControlAllowed,
+    ) {
         if (hostedRuleGuard) PolicyModeCoordinator.refreshHostedFruitFacts()
     }
     val studyEarnFeature = localUnlockRoutes && state.studyEarnEnabled &&
@@ -809,6 +851,12 @@ private fun PolicyLockScreen(
         routePlan?.studyReward?.available,
         routePlan?.direct?.visible,
         routePlan?.direct?.available,
+        routePlan?.fruit?.visible,
+        routePlan?.fruit?.available,
+        routePlan?.quiz?.reason,
+        routePlan?.studyReward?.reason,
+        routePlan?.direct?.reason,
+        routePlan?.fruit?.reason,
         routePlan?.quotaRemainingSeconds,
         state.studyModeAvailable,
         state.userName.isNotBlank(),
@@ -850,6 +898,16 @@ private fun PolicyLockScreen(
             "studyRouteAvailable" to (routePlan?.studyReward?.available ?: false),
             "directRoute" to (routePlan?.direct?.visible ?: false),
             "directRouteAvailable" to (routePlan?.direct?.available ?: false),
+            "fruitRoute" to (routePlan?.fruit?.visible ?: false),
+            "fruitRouteAvailable" to (routePlan?.fruit?.available ?: false),
+            "quizReason" to (routePlan?.quiz?.reason ?: "-"),
+            "studyReason" to (routePlan?.studyReward?.reason ?: "-"),
+            "directReason" to (routePlan?.direct?.reason ?: "-"),
+            "fruitReason" to (routePlan?.fruit?.reason ?: "-"),
+            "quizDaily" to (routePlan?.quiz?.let { "${it.used}/${it.dailyLimit}" } ?: "-"),
+            "studyDaily" to (routePlan?.studyReward?.let { "${it.used}/${it.dailyLimit}" } ?: "-"),
+            "directDaily" to (routePlan?.direct?.let { "${it.used}/${it.dailyLimit}" } ?: "-"),
+            "fruitDaily" to (routePlan?.fruit?.let { "${it.used}/${it.dailyLimit}" } ?: "-"),
             "routeQuotaLeft" to (routePlan?.quotaRemainingSeconds ?: -1L),
             "user" to state.userName.isNotBlank(),
             "icon" to state.userIconUrl.isNotBlank(),
@@ -1114,7 +1172,7 @@ private fun PolicyLockScreen(
     }
 
     /**
-     * Every study app is timed now: the tile starts a study round under the study window/quota
+     * Every study app is timed now: the tile starts a study round under the available window/quota
      * before [LockLaunchPermit] lets this one package through the lock. A reward-enabled app
      * first shows the focus intro, because its round will also end in an entertainment session;
      * a reward that cannot be earned right now does not block studying, it just does not end in
@@ -1129,7 +1187,9 @@ private fun PolicyLockScreen(
             (state.mode == PolicyMode.CLOUD && state.source == PolicySource.HOSTED)
         if (timedStudy) {
             val rewards = app.packageName in state.studyEarnPackages
-            if (rewards && studyRouteAvailable) {
+            // Studying itself stays available, but a family without device control must not be
+            // promised a reward: the hosted settlement would reject it with 4001.
+            if (rewards && studyRouteAvailable && !entitlementBlocked) {
                 // Accidental taps must not start a timer or open the app: the focus intro asks
                 // for an explicit 开始专注 first. The route from an entertainment app keeps its
                 // direct start; only this tile entry gains the confirmation step.
@@ -1186,6 +1246,57 @@ private fun PolicyLockScreen(
         target: AppEntry?,
         onRejected: (Int) -> Unit = { actionMessage = it },
     ): SessionStartResult {
+        directMessageText = null
+        actionMessage = null
+        if (hostedRuleGuard) {
+            if (directSubmitting) return SessionStartResult.Pending
+            directSubmitting = true
+            PolicyFlowTrace.event(
+                "session.direct.request",
+                "package" to (target?.packageName ?: "inputs"),
+                "session" to state.sessionState,
+            )
+            PolicyModeCoordinator.startHostedDirectSession { result ->
+                directSubmitting = false
+                if (result.started) {
+                    QuizLaunchTarget.confirm(target?.packageName)
+                    directMessageText = null
+                    actionMessage = null
+                    unlockChoiceMode = false
+                    unlockChoiceTarget = null
+                    unlockChoiceMessage = null
+                    PolicyFlowTrace.event(
+                        "session.direct.launch",
+                        "package" to (target?.packageName ?: "inputs"),
+                        "minutes" to result.minutes,
+                    )
+                } else if (result.membershipLimit) {
+                    // Membership refusal (4001). Return to the four-route card and keep the
+                    // backend's reason on its notice line; the TV never sells memberships.
+                    if (target == null) QuizLaunchTarget.clear()
+                    directMessageText = result.message
+                    unlockChoiceTarget = target
+                    unlockChoiceMode = true
+                    PolicyFlowTrace.event(
+                        "session.direct.membership",
+                        "package" to (target?.packageName ?: "inputs"),
+                    )
+                } else {
+                    if (target == null) QuizLaunchTarget.clear()
+                    if (result.message != null) {
+                        directMessageText = result.message
+                    } else {
+                        actionMessage = R.string.policy_route_busy
+                    }
+                    PolicyFlowTrace.event(
+                        "session.direct.reject",
+                        "package" to (target?.packageName ?: "inputs"),
+                        "message" to (result.message != null),
+                    )
+                }
+            }
+            return SessionStartResult.Pending
+        }
         val result = PolicyModeCoordinator.startLocalDirectSession()
         when (result) {
             SessionStartResult.Started -> {
@@ -1212,6 +1323,7 @@ private fun PolicyLockScreen(
     fun openUnlockChoice(target: AppEntry?, traceEvent: String) {
         unlockChoiceTarget = target
         unlockChoiceMessage = null
+        directMessageText = null
         // The hosted fruit row is part of this card. If the lock-screen pull raced the guard
         // attach or failed, retry now so a later recomposition can offer the row instead of
         // leaving the wheel unreachable for the whole stay on the card.
@@ -1223,6 +1335,30 @@ private fun PolicyLockScreen(
             traceEvent,
             "package" to (target?.packageName ?: "inputs"),
             "session" to state.sessionState,
+            "quiz" to (routePlan?.quiz?.let { "${it.visible}/${it.available}/${it.reason}" } ?: "-"),
+            "study" to (routePlan?.studyReward?.let { "${it.visible}/${it.available}/${it.reason}" } ?: "-"),
+            "direct" to (routePlan?.direct?.let { "${it.visible}/${it.available}/${it.reason}" } ?: "-"),
+            "fruit" to (routePlan?.fruit?.let { "${it.visible}/${it.available}/${it.reason}" } ?: "-"),
+        )
+    }
+
+    /**
+     * Opens the four-route card with no startable row and the single membership notice.
+     * Every hosted entry (dock, footer, gateway auto-start) funnels here so no route can
+     * bypass the cache check. The TV deliberately has no purchase/QR path.
+     */
+    fun blockedByMembership(target: AppEntry?) {
+        directMessageText = null
+        unlockChoiceTarget = target
+        unlockChoiceMessage = null
+        if (hostedRuleGuard) PolicyModeCoordinator.refreshHostedFruitFacts()
+        onChoiceOpenChanged(true)
+        unlockChoiceMode = true
+        PolicyFlowTrace.event(
+            "unlock.entitlement.blocked",
+            "package" to (target?.packageName ?: "inputs"),
+            "tier" to state.hostedDeviceControlTierLabel.ifBlank { "-" },
+            "session" to state.sessionState,
         )
     }
 
@@ -1232,6 +1368,10 @@ private fun PolicyLockScreen(
      * charge for a duration they never saw.
      */
     fun openFruitExchange(target: AppEntry?, fromChoice: Boolean) {
+        if (entitlementBlocked) {
+            blockedByMembership(target)
+            return
+        }
         unlockChoiceTarget = target
         unlockChoiceMessage = null
         fruitSubmitting = false
@@ -1250,6 +1390,8 @@ private fun PolicyLockScreen(
             "package" to (target?.packageName ?: "inputs"),
             "fromChoice" to fromChoice,
             "session" to state.sessionState,
+            "account" to state.fruitBalanceType.ifEmpty { "-" },
+            "blockers" to state.fruitBlockers.size,
         )
     }
 
@@ -1301,6 +1443,22 @@ private fun PolicyLockScreen(
                     unlockChoiceTarget = null
                     unlockChoiceMessage = null
                     fruitMessageText = null
+                } else if (result.membershipLimit) {
+                    // 4001: the cached entitlement was stale or absent. Close the wheel and
+                    // show the reason on the four-route card instead of selling memberships.
+                    if (target == null) QuizLaunchTarget.clear()
+                    directMessageText = result.message
+                    fruitMode = false
+                    fruitFromChoice = false
+                    fruitSubmitting = false
+                    fruitMessageText = null
+                    unlockChoiceMessage = null
+                    unlockChoiceMode = true
+                    PolicyFlowTrace.event(
+                        "session.fruit.membership",
+                        "fruits" to fruits,
+                        "package" to (target?.packageName ?: "inputs"),
+                    )
                 } else {
                     if (target == null) QuizLaunchTarget.clear()
                     // The orchard's text says exactly why (rest, check-in, quota…). Only a
@@ -1349,6 +1507,10 @@ private fun PolicyLockScreen(
      * overlay has already asked the child which study app to use.
      */
     fun launchStudyEarn(studyApp: AppEntry, target: AppEntry?) {
+        if (entitlementBlocked) {
+            blockedByMembership(target)
+            return
+        }
         when (
             val result = PolicyModeCoordinator.startStudyRound(
                 studyApp.packageName,
@@ -1380,7 +1542,14 @@ private fun PolicyLockScreen(
      */
     fun openGatewayApp(app: AppEntry) {
         actionMessage = null
+        directMessageText = null
         if (app.packageName !in state.allowedPackages) return
+        // The sole-visible-route auto-start below is an unlock too: gate it before it can
+        // launch a quiz/direct/fruit session.
+        if (entitlementBlocked) {
+            blockedByMembership(app)
+            return
+        }
         // A new round owns the launch; drop a stale confirmation whose launch never happened.
         QuizLaunchTarget.clear()
         focusedAction = null
@@ -1446,12 +1615,17 @@ private fun PolicyLockScreen(
      */
     fun openGatewayInputs() {
         actionMessage = null
+        directMessageText = null
         // A new round owns the launch; drop a stale confirmation whose launch never happened.
         QuizLaunchTarget.clear()
         focusedAction = null
         focusedStudyPackage = null
         focusedGatewayPackage = null
         focusedUnlimitedPackage = null
+        if (entitlementBlocked) {
+            blockedByMembership(null)
+            return
+        }
         val plan = routePlan
         if (plan != null) {
             val visible = plan.decisions.filter { it.visible }
@@ -1503,8 +1677,8 @@ private fun PolicyLockScreen(
     // wakes the panel with BACK only when the lock screen's normal sheet is showing.
     SideEffect {
         PolicyPanelRefresh.setOverlayOpen(
-            recoveryMode || quizMode || unlockChoiceMode || fruitMode || promptMessage != null ||
-                durationMode || pinMode || guardPanelOpen,
+            recoveryMode || quizMode || unlockChoiceMode || fruitMode ||
+                promptMessage != null || durationMode || pinMode || guardPanelOpen,
         )
     }
     DisposableEffect(Unit) {
@@ -1579,7 +1753,7 @@ private fun PolicyLockScreen(
     val defaultChild = stringResource(R.string.policy_default_child)
     val userName = state.userName.ifBlank { defaultChild }
     val errorText = error?.let { stringResource(it) }
-    val actionText = actionMessage?.let { stringResource(it) }
+    val actionText = actionMessage?.let { stringResource(it) } ?: directMessageText
     val cloudNeedsGrant = state.mode == PolicyMode.CLOUD && state.cloudNeedsGrant
     val title = stringResource(
         when {
@@ -1980,8 +2154,9 @@ private fun PolicyLockScreen(
                 minutes = minutes,
                 showPending = state.sessionState == SessionState.PENDING,
                 // The panel covers the pill; hiding it keeps the glass free of the glyphs
-                // underneath and keeps focus from falling back to it. The member sheet keeps
-                // the pill and face composed but takes them out of focus search below.
+                // underneath and keeps focus from falling back to it. The face is not under the
+                // panel, so it stays drawn and only leaves focus search with the pill. The
+                // member sheet does the same for both.
                 statusInteractive = !guardPanelOpen,
                 statusFocus = guardFocus,
                 statusDownFocus = firstActionFocus,
@@ -2014,7 +2189,11 @@ private fun PolicyLockScreen(
                             focusedAction = null
                             quizTarget = null
                             QuizLaunchTarget.clear()
-                            quizMode = true
+                            if (entitlementBlocked) {
+                                blockedByMembership(null)
+                            } else {
+                                quizMode = true
+                            }
                         }
                         LockDockId.START -> {
                             if (pendingStart) {
@@ -2136,32 +2315,84 @@ private fun PolicyLockScreen(
                     studyMinutes = state.studyEarnStudyMinutes,
                     fruitBalanceHundredths = state.fruitAvailableFruitHundredths,
                     fruitRateMinutes = state.fruitExchangeRateMinutesPerFruit,
+                    fruitAccountType = state.fruitBalanceType,
+                    fruitAccountLabel = state.fruitBalanceTypeLabel,
+                    fruitBlockers = state.fruitBlockers,
                     messageRes = unlockChoiceMessage,
+                    messageText = directMessageText,
+                    entitlementBlocked = entitlementBlocked,
+                    membershipTierLabel = state.hostedDeviceControlTierLabel,
+                    membershipRemainingText = state.hostedDeviceControlRemainingText,
+                    membershipNotice = state.hostedDeviceControlMessage,
+                    restNotice = if (restingNow) {
+                        if (state.restRemainingSeconds in 1L..59L) {
+                            stringResource(
+                                R.string.policy_local_resting,
+                                state.restRemainingSeconds.toInt(),
+                            )
+                        } else {
+                            stringResource(
+                                R.string.policy_rest_continue_in,
+                                durationText(state.restRemainingSeconds),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    windowClosed = choicePlan.outsideWindow,
+                    windowNotice = if (choicePlan.outsideWindow) {
+                        val todayWindows = state.todayWindowsLabel.trim()
+                        when {
+                            todayWindows.isNotEmpty() -> stringResource(
+                                R.string.policy_window_closed_notice,
+                                todayWindows,
+                            )
+                            state.nextWindowLabel.isNotBlank() -> stringResource(
+                                R.string.policy_window_closed_next,
+                                state.nextWindowLabel,
+                            )
+                            else -> stringResource(R.string.policy_window_closed_generic)
+                        }
+                    } else {
+                        null
+                    },
                     onQuiz = {
-                        unlockChoiceMode = false
-                        unlockChoiceTarget = null
-                        unlockChoiceMessage = null
-                        // Settlement only carries a package, so the input target is armed here.
-                        if (choiceTarget == null) QuizLaunchTarget.armInputs()
-                        quizTarget = choiceTarget
-                        quizMode = true
+                        if (entitlementBlocked) {
+                            blockedByMembership(choiceTarget)
+                        } else {
+                            unlockChoiceMode = false
+                            unlockChoiceTarget = null
+                            unlockChoiceMessage = null
+                            // Settlement only carries a package, so the input target is armed here.
+                            if (choiceTarget == null) QuizLaunchTarget.armInputs()
+                            quizTarget = choiceTarget
+                            quizMode = true
+                        }
                     },
                     onStudy = { studyApp ->
                         launchStudyEarn(studyApp, choiceTarget)
                     },
                     onDirect = {
-                        if (choiceTarget == null) QuizLaunchTarget.armInputs()
-                        val result = startDirect(choiceTarget) {
-                            unlockChoiceMessage = it
-                        }
-                        if (result == SessionStartResult.Started) {
-                            unlockChoiceMode = false
-                            unlockChoiceTarget = null
-                            unlockChoiceMessage = null
+                        if (entitlementBlocked) {
+                            blockedByMembership(choiceTarget)
+                        } else {
+                            if (choiceTarget == null) QuizLaunchTarget.armInputs()
+                            val result = startDirect(choiceTarget) {
+                                unlockChoiceMessage = it
+                            }
+                            if (result == SessionStartResult.Started) {
+                                unlockChoiceMode = false
+                                unlockChoiceTarget = null
+                                unlockChoiceMessage = null
+                            }
                         }
                     },
                     onFruit = {
-                        openFruitExchange(choiceTarget, fromChoice = true)
+                        if (entitlementBlocked) {
+                            blockedByMembership(choiceTarget)
+                        } else {
+                            openFruitExchange(choiceTarget, fromChoice = true)
+                        }
                     },
                     onBack = {
                         unlockChoiceMode = false
@@ -2188,6 +2419,9 @@ private fun PolicyLockScreen(
                     remainingTries = choicePlan.fruit.remaining,
                     balanceFruitHundredths = state.fruitAvailableFruitHundredths,
                     rateMinutesPerFruit = fruitRate,
+                    accountType = state.fruitBalanceType,
+                    accountLabel = state.fruitBalanceTypeLabel,
+                    blockerText = state.fruitBlockers.firstOrNull(),
                     messageRes = unlockChoiceMessage,
                     submitting = fruitSubmitting,
                     messageText = fruitMessageText,
@@ -2519,7 +2753,11 @@ private fun PolicyLockScreen(
                                         onClick = {
                                             quizTarget = null
                                             QuizLaunchTarget.clear()
-                                            quizMode = true
+                                            if (entitlementBlocked) {
+                                                blockedByMembership(null)
+                                            } else {
+                                                quizMode = true
+                                            }
                                         },
                                         width = 320.dp,
                                         onFocused = { actionFocused(LockAction.QUIZ, it) },
@@ -2582,7 +2820,11 @@ private fun PolicyLockScreen(
                                             // entry itself is unconditional.
                                             quizTarget = null
                                             QuizLaunchTarget.clear()
-                                            quizMode = true
+                                            if (entitlementBlocked) {
+                                                blockedByMembership(null)
+                                            } else {
+                                                quizMode = true
+                                            }
                                         },
                                         width = 320.dp,
                                         onFocused = { actionFocused(LockAction.QUIZ, it) },
@@ -3100,7 +3342,7 @@ private val LockDesktopTextShadow = Shadow(
  * The garden member the backend resolved for this bound TV, or null on a local roster.
  * Both the desktop face and the sheet opened from it read this one derivation.
  */
-private fun PolicyUiState.cloudSubjectMember(): CloudMember? =
+internal fun PolicyUiState.cloudSubjectMember(): CloudMember? =
     cloudActiveMemberId?.let { activeId ->
         val row = cloudMembers.firstOrNull { it.memberId == activeId }
         CloudMember(
@@ -3184,7 +3426,10 @@ private fun LockDesktopIdentity(
     val cloudMember: CloudMember? = state.cloudSubjectMember()
     val subjectFocus = remember { FocusRequester() }
     var restoreSubjectFocus by remember { mutableStateOf(false) }
-    val showSubjectChip = showDetails && statusInteractive && (cloudMember != null || member != null)
+    // Visibility follows the member alone: the guard panel does not overlap the face, so opening
+    // it must not blank the identity. [subjectChip]'s own `enabled` takes it out of focus search
+    // while the panel or the member sheet is up.
+    val showSubjectChip = showDetails && (cloudMember != null || member != null)
     LaunchedEffect(subjectSheetOpen) {
         if (!subjectSheetOpen && restoreSubjectFocus) {
             restoreSubjectFocus = false
@@ -3278,7 +3523,7 @@ private fun LockDesktopIdentity(
                     },
                     diameter = diameter,
                     focusedScale = if (diameter >= 60.dp) 1.06f else 1.1f,
-                    enabled = !subjectSheetOpen,
+                    enabled = statusInteractive && !subjectSheetOpen,
                     onFocused = onSubjectFocused,
                     modifier = chipModifier,
                 )
@@ -3298,7 +3543,7 @@ private fun LockDesktopIdentity(
                         },
                         diameter = diameter,
                         focusedScale = if (diameter >= 60.dp) 1.06f else 1.1f,
-                        enabled = !subjectSheetOpen,
+                        enabled = statusInteractive && !subjectSheetOpen,
                         onFocused = onSubjectFocused,
                         modifier = chipModifier,
                     )

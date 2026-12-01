@@ -6,7 +6,13 @@ package com.planyourtv.policy.quiz
  */
 object QuizDeviceCapabilities {
     const val MAX_LEVELS = QUIZ_DOC_MAX_LEVELS
-    const val CLOUD_MAX_QUESTIONS = 10
+    /**
+     * Cloud rounds execute the parent's remote question count directly; this is
+     * the same 1–50 range the main backend and QB enforce. A lower TV-only cap
+     * used to reject valid remote documents and left the entry stuck on the
+     * previous member's configuration.
+     */
+    const val CLOUD_MAX_QUESTIONS = 50
     const val LOCAL_MAX_QUESTIONS = QUIZ_DOC_MAX_QUESTION_COUNT
     /** Same ceiling as the QCD validator; a longer timer is already invalid there. */
     const val MAX_TIME_LIMIT_SEC = QUIZ_DOC_MAX_TIME_LIMIT_SEC
@@ -29,7 +35,7 @@ object QuizDeviceCapabilities {
             issues.issue("requirements.required", "UNSUPPORTED_PINYIN")
         }
         if (cloudRound && document.rules.questionCount > CLOUD_MAX_QUESTIONS) {
-            issues.issue("rules.questionCount", "CLOUD_QUESTION_LIMIT_10")
+            issues.issue("rules.questionCount", "CLOUD_QUESTION_LIMIT_50")
         }
         if (document.rules.timeLimitSec > MAX_TIME_LIMIT_SEC) {
             issues.issue("rules.timeLimitSec", "TIME_LIMIT_OVER_MAX")

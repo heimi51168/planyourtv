@@ -109,11 +109,31 @@ data class GuardSnapshot(
     val override: OverrideLease? = null,
     val study: StudyLease? = null,
     /**
+     * Parent-requested full-screen lock from the local web page. It is independent of
+     * [GuardStatus]: entry can start while the guard is still leaving STUDY_MODE, and the
+     * lease must keep the lock surface up until it expires or the parent cancels it.
+     */
+    val forceLock: ForceLockLease? = null,
+    /**
      * Policy-owned evidence that the screen really went off. It is written before the normal
      * screen-off handling, so a ROM that kills the process immediately afterwards cannot erase
      * the evidence that a temporary unlock must not be restored.
      */
     val screenOff: ScreenOffEvidence = ScreenOffEvidence(),
+)
+
+/**
+ * A LOCAL-only parent lock lease. It is not a session, an override or a cloud object; it only
+ * masks the child guard with the dedicated force-lock surface. Wall time is the cross-boot
+ * deadline, while elapsed time keeps the remaining duration stable on the same boot.
+ */
+data class ForceLockLease(
+    val leaseId: String,
+    val startedWallMs: Long,
+    val startedElapsedMs: Long,
+    val durationMs: Long,
+    val untilWallMs: Long,
+    val boot: BootEvidence = BootEvidence(),
 )
 
 data class OverrideLease(
@@ -251,4 +271,46 @@ object PolicyRecoveryPolicy {
     }
 
     fun newLeaseId(): String = "ovr-" + UUID.randomUUID().toString().replace("-", "").take(20)
+}
+
+/**
+ * Pure timing for a [ForceLockLease]. On the same boot the elapsed clock is authoritative, so
+ * changing the system wall clock cannot extend or shorten the lock. After a reboot (or when the
+ * boot evidence is missing) the wall deadline is the only possible fallback. The result never
+ * exceeds the chosen duration, which also keeps a wall-clock rollback from granting extra time.
+ */
+object ForceLockTiming {
+    const val MIN_MINUTES = 5
+    const val MAX_MINUTES = 120
+    const val STEP_MINUTES = 5
+    const val DEFAULT_MINUTES = 30
+
+    /** The phone page's picker allows 1–1440 minutes; the local Web keeps 5–120. */
+    const val REMOTE_MIN_MINUTES = 1
+    const val REMOTE_MAX_MINUTES = 1440
+
+    fun isValidMinutes(minutes: Int): Boolean = minutes in MIN_MINUTES..MAX_MINUTES
+
+    fun isValidRemoteMinutes(minutes: Int): Boolean =
+        minutes in REMOTE_MIN_MINUTES..REMOTE_MAX_MINUTES
+
+    fun remainingMs(lease: ForceLockLease, now: RecoveryNow): Long {
+        val raw = if (lease.boot.sameBoot(now.boot) && now.elapsedMs >= lease.startedElapsedMs) {
+            lease.durationMs - (now.elapsedMs - lease.startedElapsedMs)
+        } else {
+            lease.untilWallMs - now.wallMs
+        }
+        return raw.coerceIn(0L, lease.durationMs)
+    }
+
+    fun isActive(lease: ForceLockLease, now: RecoveryNow): Boolean =
+        remainingMs(lease, now) > 0L
+
+    /** UI countdown seconds, rounded up so the final partial second still reads as active. */
+    fun remainingSeconds(lease: ForceLockLease, now: RecoveryNow): Long {
+        val ms = remainingMs(lease, now)
+        return if (ms <= 0L) 0L else (ms + 999L) / 1_000L
+    }
+
+    fun newLeaseId(): String = "fkl-" + UUID.randomUUID().toString().replace("-", "").take(20)
 }

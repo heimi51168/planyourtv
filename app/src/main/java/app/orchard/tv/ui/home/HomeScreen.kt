@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.snap
@@ -66,13 +67,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.CcPage
+import app.orchard.tv.ControlCenterFocus
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.HomeViewModel
 import app.orchard.tv.Overlay
+import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.settings.AerialSettings
@@ -89,6 +94,7 @@ import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.policy.LocalPolicyFocusNames
 import app.orchard.tv.ui.policy.LocalPolicyHomeWallpaper
 import app.orchard.tv.ui.policy.PolicyHomeFilm
+import app.orchard.tv.ui.policy.PolicyHomeSubjectBadge
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Type
@@ -140,6 +146,14 @@ private val LargeClockHeight = 152.dp
  * at the left: at the right it would run into the pill.
  */
 private val LargeClockTopMin = 28.dp
+
+// The child's identity on the active session's Home (2026-11-28). The sizes and gaps match the
+// lock desktop so the face does not move or resize when a session replaces the lock screen.
+private val HomeSubjectLargeAvatar = 80.dp
+private val HomeSubjectLargeTopInset = 28.dp
+private val HomeSubjectAvatarGap = 16.dp
+private val HomeSubjectSmallAvatar = 34.dp
+private val HomeSubjectSmallAvatarGap = 14.dp
 
 /** How much taller the glass plate grows to hold the top row's names, with the second row kept clear of it. */
 private val PlateNameRoom = 28.dp
@@ -651,7 +665,7 @@ fun HomeScreen(
         // its picture stands in under Control Center, and a SurfaceView in a layer that is not
         // drawn cuts no hole in the window, so the paused film showed as the window's black
         // (Xiaomi MiTV-MFTR0, the aerial wallpaper under Control Center).
-        val filmMoves = !policyActive && vm.filmFront && overlay == Overlay.None && !vm.screensaverVisible &&
+        val filmMoves = !policyActive && vm.filmFront && !vm.screenOff && overlay == Overlay.None && !vm.screensaverVisible &&
             !pastShelf && !inGrid && moving == null
         val sourceInput = Wallpapers.sourceInput
         // Nothing over Home blurs it: a paused film stays (why: at LiveWallpaper below).
@@ -795,6 +809,28 @@ fun HomeScreen(
                 // The large clock stands over the top row; the small one is the time and weather in
                 // one line, top left or beside the pill, so the wallpaper keeps the screen.
                 if (AerialSettings.largeClock) {
+                    // The active session's Home keeps the child's face beside the clock. Anchor it
+                    // to the measured time, not the column, so the wider date/weather lines do not
+                    // push it away; the 320 ms slide follows the hour growing a digit, as on the
+                    // lock desktop.
+                    val clockTime = timeText(now)
+                    val measurer = rememberTextMeasurer()
+                    val density = LocalDensity.current
+                    val timeWidth = remember(measurer, density, clockTime) {
+                        with(density) {
+                            measurer.measure(
+                                AnnotatedString(clockTime),
+                                style = Type.Clock,
+                                softWrap = false,
+                                maxLines = 1,
+                            ).size.width.toDp()
+                        }
+                    }
+                    val faceAnchor by animateDpAsState(
+                        targetValue = timeWidth + HomeSubjectAvatarGap,
+                        animationSpec = if (reduced) snap() else tween(320, easing = Motion.EaseOut),
+                        label = "home-subject-anchor",
+                    )
                     ShelfClock(
                         now = now,
                         alignEnd = clockRight,
@@ -813,19 +849,46 @@ fun HomeScreen(
                         saving = vm.screensaverVisible,
                         away = carrying,
                     )
-                } else if (!clockRight) {
-                    CornerClock(
-                        now = now,
+                    PolicyHomeSubjectBadge(
+                        diameter = HomeSubjectLargeAvatar,
                         modifier = Modifier
-                            .diagLayer("clock")
+                            .align(if (clockRight) Alignment.TopEnd else Alignment.TopStart)
+                            .padding(
+                                start = if (clockRight) 0.dp else metrics.margin + faceAnchor,
+                                top = metrics.clockY + HomeSubjectLargeTopInset,
+                                end = if (clockRight) metrics.margin + faceAnchor else 0.dp,
+                            )
+                            .graphicsLayer {
+                                alpha = (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)) *
+                                    (1f - clockToSaver.value).coerceIn(0f, 1f)
+                            },
+                    )
+                } else if (!clockRight) {
+                    Row(
+                        modifier = Modifier
                             .padding(start = metrics.margin, top = 28.dp)
+                            .height(34.dp)
                             .graphicsLayer {
                                 alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             },
-                        toSaver = { toSaver.value },
-                        saving = vm.screensaverVisible,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CornerClock(
+                            now = now,
+                            modifier = Modifier.diagLayer("clock"),
+                            toSaver = { toSaver.value },
+                            saving = vm.screensaverVisible,
+                        )
+                        PolicyHomeSubjectBadge(
+                            diameter = HomeSubjectSmallAvatar,
+                            modifier = Modifier
+                                .padding(start = HomeSubjectSmallAvatarGap)
+                                .graphicsLayer {
+                                    alpha = (1f - toSaver.value).coerceIn(0f, 1f)
+                                },
+                        )
+                    }
                 }
 
                 // The rows below the shelf stay out of sight until Home scrolls to them: in one row
@@ -928,6 +991,15 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!AerialSettings.largeClock && AerialSettings.clockRight) {
+                PolicyHomeSubjectBadge(
+                    diameter = HomeSubjectSmallAvatar,
+                    modifier = Modifier
+                        .padding(end = HomeSubjectSmallAvatarGap)
+                        .graphicsLayer {
+                            alpha = (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)) *
+                                (1f - toSaver.value).coerceIn(0f, 1f)
+                        },
+                )
                 CornerClock(
                     now = now,
                     modifier = Modifier
@@ -1018,6 +1090,7 @@ fun HomeScreen(
             warm = ccWarm,
             onShelf = !pastShelf,
             focusInputSettings = (overlay as? Overlay.ControlCenter)?.focusInputSettings == true,
+            focus = (overlay as? Overlay.ControlCenter)?.focus ?: ControlCenterFocus.Default,
         )
 
         FolderView(
@@ -1123,7 +1196,7 @@ fun HomeScreen(
                 vm.homeResetPending = true
                 KidsWatch.poke()
             },
-            onDismiss = { vm.overlay = Overlay.Wallpaper },
+            onDismiss = { vm.overlay = Overlay.Wallpaper() },
         )
 
         // Locked mid-panel (the day's time ran out with Control Center open): the lock is all there is.
@@ -1142,24 +1215,25 @@ fun HomeScreen(
             apps = vm.hiddenApps,
             onUnhide = { key ->
                 vm.unhide(key)
-                if (vm.hiddenApps.isEmpty()) vm.overlay = Overlay.Wallpaper
+                if (vm.hiddenApps.isEmpty()) vm.overlay = Overlay.Wallpaper(WallpaperFocus.HiddenApps)
             },
             // Hidden apps are reached from Personalization, and Back returns there.
-            onDismiss = { vm.overlay = Overlay.Wallpaper },
+            onDismiss = { vm.overlay = Overlay.Wallpaper(WallpaperFocus.HiddenApps) },
         )
 
         WallpaperSheet(
             visible = overlay is Overlay.Wallpaper,
+            focusTarget = (overlay as? Overlay.Wallpaper)?.focus ?: WallpaperFocus.Default,
             onSettled = { sheetIn = it },
             warm = sheetWarm,
-            onDismiss = { vm.overlay = Overlay.ControlCenter() },
+            onDismiss = { vm.overlay = Overlay.ControlCenter(CcPage.Main, focus = ControlCenterFocus.Personalize) },
             hiddenCount = vm.hiddenApps.size,
             onHiddenApps = { vm.whenUnlocked { vm.overlay = Overlay.HiddenApps } },
             // Locking needs nothing; unlocking, the PIN where one is set.
             onHomeLock = { on ->
                 if (on == AerialSettings.homeLocked) Unit
                 else if (on) AerialSettings.chooseHomeLocked(true)
-                else vm.whenUnlocked { AerialSettings.chooseHomeLocked(false); vm.overlay = Overlay.Wallpaper }
+                else vm.whenUnlocked { AerialSettings.chooseHomeLocked(false); vm.overlay = Overlay.Wallpaper() }
             },
             onKids = vm::setUpKidsMode,
             onAbout = { vm.overlay = Overlay.About },
@@ -1168,16 +1242,16 @@ fun HomeScreen(
                 onStartScreensaver()
             },
             onPin = { on ->
-                if (on) vm.overlay = Overlay.Pin(PinMode.Create) { vm.overlay = Overlay.Wallpaper }
+                if (on) vm.overlay = Overlay.Pin(PinMode.Create) { vm.overlay = Overlay.Wallpaper() }
                 // Kids mode cannot be left without a PIN: it goes with it.
-                else vm.whenUnlocked { AerialSettings.choosePin(null); Restricted.chooseEnabled(false); vm.overlay = Overlay.Wallpaper }
+                else vm.whenUnlocked { AerialSettings.choosePin(null); Restricted.chooseEnabled(false); vm.overlay = Overlay.Wallpaper() }
             },
         )
 
         // From Personalize; Back returns to the sheet it was opened from.
         AboutSheet(
             visible = overlay is Overlay.About,
-            onDismiss = { vm.overlay = Overlay.Wallpaper },
+            onDismiss = { vm.overlay = Overlay.Wallpaper() },
         )
 
         val pin = overlay as? Overlay.Pin

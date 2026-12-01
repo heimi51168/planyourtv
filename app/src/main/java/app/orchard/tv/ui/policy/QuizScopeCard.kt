@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.policy
 
+import com.planyourtv.quiz.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.R
-import app.orchard.tv.quiz.QuizRuntime
+import com.planyourtv.quiz.QuizRuntime
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type

@@ -63,13 +63,15 @@ class LocalRestPolicyTest {
     }
 
     @Test
-    fun planRestSnapshotWinsOverALaterConfigurationEdit() {
+    fun theLiveConfigurationIsTheOnlyRestAuthority() {
+        // The settlement reads whatever the parent has configured now: a session that started
+        // while the rest was shorter must not pin the old duration, and a running break is
+        // re-anchored by the runtime when the value changes.
         assertEquals(
-            300L,
+            1200L,
             LocalRestPolicy.restSeconds(
                 configuredRestMinutes = 20,
                 endReason = PolicyEndReason.SESSION_LIMIT,
-                planRestSeconds = 300L,
             ),
         )
     }

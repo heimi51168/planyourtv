@@ -16,6 +16,10 @@ object QuizSessionValidation {
     private val difficulties = setOf("easy", "medium", "hard")
     private val DAY_TYPES = setOf("WEEKDAY", "WEEKEND")
     private val preparedLevelId = Regex("cloud:-?[0-9]{1,18}")
+    private val localLevelId = Regex("^[A-Za-z0-9_-]{1,40}$")
+    private val localSubjectUserId = Regex("^[A-Za-z0-9_-]{1,80}$")
+    private val cloudRunUid = Regex("^[A-Za-z0-9_-]{8,80}$")
+    private const val CLOUD_RUN_TOKEN_MAX_CHARS = 256
 
     /** Checks every stored field, including runtime consistency. */
     fun validateStored(session: QuizSession): List<String> {
@@ -48,6 +52,37 @@ object QuizSessionValidation {
         }
         session.preparedLevelId?.let {
             if (!preparedLevelId.matches(it)) errors += "session.preparedLevelId: invalid"
+        }
+        session.localLevelId?.let {
+            if (!localLevelId.matches(it)) errors += "session.localLevelId: invalid"
+        }
+        session.localSubjectUserId?.let {
+            if (!localSubjectUserId.matches(it)) {
+                errors += "session.localSubjectUserId: invalid"
+            }
+        }
+        session.cloudRunUid?.let { uid ->
+            if (!cloudRunUid.matches(uid)) errors += "session.cloudRunUid: invalid"
+            if (session.cloudRunToken.isNullOrEmpty()) {
+                errors += "session.cloudRunToken: required"
+            }
+            if (session.cloudRunTokenExpiresAt <= 0) {
+                errors += "session.cloudRunTokenExpiresAt: required"
+            }
+            if (session.cloudRunRequest == null) {
+                errors += "session.cloudRunRequest: required"
+            }
+        }
+        if (session.cloudRunToken != null &&
+            session.cloudRunToken.length > CLOUD_RUN_TOKEN_MAX_CHARS
+        ) {
+            errors += "session.cloudRunToken: invalid"
+        }
+        if (session.cloudAutoExtraPrompt != null && session.cloudRunUid == null) {
+            errors += "session.cloudAutoExtraPrompt: not allowed without a cloud run"
+        }
+        if (session.items.any { !it.answerKnown } && session.cloudRunUid == null) {
+            errors += "session.cloudRunUid: required for unanswered items"
         }
         validateConfig(session.config, errors)
         validateItems(session.items, errors)
@@ -130,35 +165,49 @@ object QuizSessionValidation {
             if (item.options.map { it.trim().lowercase() }.toSet().size != item.options.size) {
                 errors += "$prefix.options: duplicate"
             }
-            if (item.answerIndex !in item.options.indices) errors += "$prefix.answerIndex: out of range"
-            when (item.answerKind) {
-                QuizAnswerKind.SINGLE -> {
-                    if (item.answerIndices.isNotEmpty()) {
-                        errors += "$prefix.answerIndices: not allowed for single"
-                    }
+            // Unified QB run items carry no answer until the server judges the
+            // submission; there is nothing to range-check before then.
+            if (item.answerKnown) {
+                if (item.answerIndex !in item.options.indices) {
+                    errors += "$prefix.answerIndex: out of range"
                 }
-                QuizAnswerKind.MULTIPLE -> {
-                    if (item.options.size < 3) {
-                        errors += "$prefix.options: multiple-choice requires at least 3"
+                when (item.answerKind) {
+                    QuizAnswerKind.SINGLE -> {
+                        if (item.answerIndices.isNotEmpty()) {
+                            errors += "$prefix.answerIndices: not allowed for single"
+                        }
                     }
-                    if (item.answerIndices.size !in 2..item.options.lastIndex) {
-                        errors += "$prefix.answerIndices: count out of range"
-                    }
-                    if (item.answerIndices != item.answerIndices.distinct().sorted()) {
-                        errors += "$prefix.answerIndices: not sorted and unique"
-                    }
-                    if (item.answerIndices.any { it !in item.options.indices }) {
-                        errors += "$prefix.answerIndices: out of range"
-                    }
-                    if (item.answerIndices.size == item.options.size) {
-                        errors += "$prefix.answerIndices: must leave a distractor"
-                    }
-                    if (item.answerIndices.firstOrNull() != item.answerIndex) {
-                        errors += "$prefix.answerIndex: mismatch"
+                    QuizAnswerKind.MULTIPLE -> {
+                        // QB-judged answers may mark every option correct; the
+                        // local bank keeps the stricter "leave a distractor".
+                        val maxCorrect = if (item.serverJudged) {
+                            item.options.size
+                        } else {
+                            item.options.lastIndex
+                        }
+                        if (!item.serverJudged && item.options.size < 3) {
+                            errors += "$prefix.options: multiple-choice requires at least 3"
+                        }
+                        if (item.answerIndices.size !in 2..maxCorrect) {
+                            errors += "$prefix.answerIndices: count out of range"
+                        }
+                        if (item.answerIndices != item.answerIndices.distinct().sorted()) {
+                            errors += "$prefix.answerIndices: not sorted and unique"
+                        }
+                        if (item.answerIndices.any { it !in item.options.indices }) {
+                            errors += "$prefix.answerIndices: out of range"
+                        }
+                        if (!item.serverJudged && item.answerIndices.size == item.options.size) {
+                            errors += "$prefix.answerIndices: must leave a distractor"
+                        }
+                        if (item.answerIndices.firstOrNull() != item.answerIndex) {
+                            errors += "$prefix.answerIndex: mismatch"
+                        }
                     }
                 }
             }
             if (item.explanation.length > QUIZ_MAX_EXPLANATION_CHARS) errors += "$prefix.explanation: too long"
+            if (item.listenText.length > QUIZ_MAX_LISTEN_TEXT_CHARS) errors += "$prefix.listenText: too long"
             if (item.subject.length > 32 || item.grade.length > 32) errors += "$prefix.metadata: too long"
             if (item.difficulty.isNotEmpty() && item.difficulty !in difficulties) {
                 errors += "$prefix.difficulty: invalid"
@@ -209,6 +258,9 @@ object QuizSessionValidation {
                 val localUncapped = session.cloudMemberId == null &&
                     session.originSchemaVersion >= 5
                 val maxEarned = when {
+                    // Unified runs are settled by the QB/main backend; the TV
+                    // only mirrors the server's per-answer amounts for display.
+                    session.cloudRunUid != null -> QUIZ_MAX_EARNED_MINUTES
                     localUncapped -> QUIZ_MAX_EARNED_MINUTES
                     session.originSchemaVersion >= 4 ->
                         minOf(session.config.maxEarnedMinutes, QUIZ_MAX_EARNED_MINUTES)
@@ -275,6 +327,15 @@ object QuizSessionValidation {
                     }
                     if (!submitted.add(sub.questionId)) errors += "run.submissions[$i].questionId: duplicate"
                     if (sub.answeredAt <= 0) errors += "run.submissions[$i].answeredAt: invalid"
+                    if (sub.rewardSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS) {
+                        errors += "run.submissions[$i].rewardSeconds: out of range"
+                    }
+                    if (sub.penaltySeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS) {
+                        errors += "run.submissions[$i].penaltySeconds: out of range"
+                    }
+                    if (sub.rewardSeconds > 0 && sub.penaltySeconds > 0) {
+                        errors += "run.submissions[$i].rewardSeconds: conflicts with penalty"
+                    }
                     val hold = sub.feedbackHoldMs
                     if (hold != null) {
                         if (hold !in 0..QUIZ_MAX_FEEDBACK_HOLD_MS) {

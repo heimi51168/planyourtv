@@ -11,6 +11,7 @@ import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.policy.SessionState
 import com.planyourtv.policy.TvStore
+import java.time.LocalDateTime
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,10 +24,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
+import com.planyourtv.runtime.LockLaunchPermit
 
 /**
- * The study desktop is a grid, not an untimed bypass. A tile leaves the grid only after the study
- * window/quota admission succeeds; while the grid is open only study and unlimited apps are in
+ * The study desktop is a grid, not an untimed bypass. A tile leaves the grid only after the
+ * available-window and study-quota admission succeeds; while the grid is open only study and unlimited apps are in
  * scope, and no other path may start a study app without a round.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -40,16 +43,26 @@ class StudyModeLaunchTest {
 
     private fun state() = LocalPolicyRuntime.state.value
 
+    /** A one-hour window that cannot contain the current minute. */
+    private fun closedWindow(): LocalTimeWindow {
+        val minute = LocalDateTime.now().let { it.hour * 60 + it.minute }
+        val start = when {
+            minute < 60 -> 60
+            minute < 13 * 60 -> minute + 60
+            else -> 0
+        }
+        return LocalTimeWindow(start, start + 60)
+    }
+
     private fun rules(
         studyLimit: Int? = 2,
-        studyWindows: List<LocalTimeWindow> = listOf(allDay),
+        availableWindows: List<LocalTimeWindow> = listOf(allDay),
     ) = LocalRules(
         dayGroups = LocalRules.fromLegacyWeekdayWeekend(
-            weekdayWindows = listOf(allDay),
-            weekendWindows = listOf(allDay),
+            weekdayWindows = availableWindows,
+            weekendWindows = availableWindows,
             weekdayLimitMinutes = null,
             weekendLimitMinutes = null,
-            studyWindows = studyWindows,
             studyLimitMinutes = studyLimit,
         ),
         sessionLimitMinutes = 20,
@@ -67,7 +80,7 @@ class StudyModeLaunchTest {
         LocalPolicyRuntime.debugResetForTest()
         LockLaunchPermit.clearForeground()
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)
@@ -133,8 +146,8 @@ class StudyModeLaunchTest {
     }
 
     @Test
-    fun aClosedStudyWindowAlsoKeepsTheGridOpen() {
-        startRuntime(rules(studyWindows = emptyList()))
+    fun aClosedAvailableWindowAlsoKeepsTheGridOpen() {
+        startRuntime(rules(availableWindows = listOf(closedWindow())))
         assertTrue(PolicyModeCoordinator.enterStudyMode())
 
         assertEquals(

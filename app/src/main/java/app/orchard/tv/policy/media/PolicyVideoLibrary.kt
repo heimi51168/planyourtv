@@ -8,6 +8,8 @@ import com.planyourtv.log.TvLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import com.planyourtv.policy.PolicyFlowTrace
+import com.planyourtv.runtime.FamilyHub
 
 /** A playable file or a still picture, plus the cover the child surfaces show before a video frame. */
 data class PolicyVideoSource(
@@ -295,13 +297,24 @@ object PolicyVideoLibrary {
      * the call site draws the bundled default. [intervalMs] is only meaningful with two or more
      * items.
      */
-    fun lockSelection(context: Context): PolicyWallpaperSelection =
-        if (HostedMediaRoute.isCloud()) {
+    fun lockSelection(context: Context): PolicyWallpaperSelection {
+        val cloud = HostedMediaRoute.isCloud()
+        val selection = if (cloud) {
             HostedMediaRoute.snapshot()?.selection
                 ?: PolicyWallpaperSelection(emptyList(), HOSTED_WALLPAPER_INTERVAL_MS)
         } else {
             lockSelectionFor(context, memberScopeId(context))
         }
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "wallpaper.ui.read",
+                "cloud" to cloud,
+                "items" to selection.items.size,
+                "ids" to selection.items.joinToString(",") { it.id },
+            )
+        }
+        return selection
+    }
 
     internal fun lockSelectionFor(
         context: Context,

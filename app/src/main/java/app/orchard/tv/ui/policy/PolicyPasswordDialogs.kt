@@ -1,20 +1,36 @@
 package app.orchard.tv.ui.policy
 
+import android.content.Context
+import android.os.Build
+import android.text.Html
 import android.view.KeyEvent as NativeKeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,12 +52,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.system.Sounds
@@ -52,6 +71,7 @@ import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.LocalRecovery
 import com.planyourtv.policy.PinResult
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,6 +100,29 @@ private val DIALOG_KEYS = CONFIRM_KEYS + setOf(
     NativeKeyEvent.KEYCODE_DPAD_DOWN,
     NativeKeyEvent.KEYCODE_DPAD_LEFT,
     NativeKeyEvent.KEYCODE_DPAD_RIGHT,
+)
+
+/** Keys that scroll the legal document, including the channel/page keys many TV remotes send. */
+private val LEGAL_SCROLL_KEYS = setOf(
+    NativeKeyEvent.KEYCODE_DPAD_UP,
+    NativeKeyEvent.KEYCODE_DPAD_DOWN,
+    NativeKeyEvent.KEYCODE_CHANNEL_UP,
+    NativeKeyEvent.KEYCODE_CHANNEL_DOWN,
+    NativeKeyEvent.KEYCODE_PAGE_UP,
+    NativeKeyEvent.KEYCODE_PAGE_DOWN,
+)
+
+private val LEGAL_SCROLL_DOWN_KEYS = setOf(
+    NativeKeyEvent.KEYCODE_DPAD_DOWN,
+    NativeKeyEvent.KEYCODE_CHANNEL_DOWN,
+    NativeKeyEvent.KEYCODE_PAGE_DOWN,
+)
+
+private val LEGAL_PAGE_KEYS = setOf(
+    NativeKeyEvent.KEYCODE_CHANNEL_UP,
+    NativeKeyEvent.KEYCODE_CHANNEL_DOWN,
+    NativeKeyEvent.KEYCODE_PAGE_UP,
+    NativeKeyEvent.KEYCODE_PAGE_DOWN,
 )
 
 /**
@@ -150,7 +193,7 @@ private fun PolicyDialogRoot(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.72f))
             .dismissOnTap { if (dismissible()) onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
@@ -492,6 +535,164 @@ internal fun PolicyChangePinDialog(
 }
 
 /**
+ * One-time speech disclosure before the first child-mode enable.
+ *
+ * Local quizzes default to keyless Bing speech, which sends question, option, answer and
+ * explanation text to Microsoft. The parent can keep that default or turn reading off here;
+ * either choice still turns child mode on. The notice is separate from the parent PIN so the
+ * data flow is not buried in the PIN copy, and its version is recorded so later enables do not
+ * ask again.
+ */
+@Composable
+internal fun PolicySpeechConsentDialog(
+    keyRouter: PolicyDialogKeyRouter,
+    onContinue: (useBing: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var useBing by remember { mutableStateOf(true) }
+    var selected by remember { mutableStateOf(2) } // 0 toggle, 1 cancel, 2 continue
+
+    fun activate() {
+        Sounds.select()
+        when (selected) {
+            0 -> useBing = !useBing
+            1 -> onDismiss()
+            else -> onContinue(useBing)
+        }
+    }
+
+    fun moveTo(next: Int) {
+        if (next == selected) return
+        selected = next
+        Sounds.focusMoved()
+    }
+
+    fun handleKey(e: NativeKeyEvent): Boolean {
+        if (handleBackKey(e, true, onDismiss)) return true
+        if (e.action != NativeKeyEvent.ACTION_DOWN) return e.isDialogKey()
+        return when (e.keyCode) {
+            NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (selected == 2) moveTo(1)
+                true
+            }
+            NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (selected == 1) moveTo(2)
+                true
+            }
+            NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                if (selected != 0) moveTo(0)
+                true
+            }
+            NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (selected == 0) moveTo(2)
+                true
+            }
+            in CONFIRM_KEYS -> {
+                if (e.repeatCount == 0) activate()
+                true
+            }
+            else -> false
+        }
+    }
+
+    PolicyDialogRoot(
+        maxWidth = 760.dp,
+        keyRouter = keyRouter,
+        onDismiss = onDismiss,
+        dismissible = { true },
+        onKey = ::handleKey,
+    ) {
+        BasicText(
+            stringResource(R.string.policy_v6_speech_consent_title),
+            style = Type.Title,
+        )
+        Spacer(Modifier.height(10.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_speech_consent_positioning),
+            style = Type.Body.copy(fontSize = 13.sp, lineHeight = 18.sp, color = Palette.Orange),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        ConsentPoint(stringResource(R.string.policy_v6_speech_consent_data))
+        Spacer(Modifier.height(6.dp))
+        ConsentPoint(stringResource(R.string.policy_v6_speech_consent_stability))
+        Spacer(Modifier.height(6.dp))
+        ConsentPoint(stringResource(R.string.policy_v6_speech_consent_personal))
+        Spacer(Modifier.height(8.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_speech_consent_hint),
+            style = Type.Caption.copy(fontSize = 11.sp, lineHeight = 15.sp, color = Palette.SecondaryLabel),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected == 0) Palette.FillStrong else Color.Transparent)
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        useBing = !useBing
+                        Sounds.select()
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (useBing) Palette.Green else Color.Transparent)
+                    .border(
+                        width = 1.5.dp,
+                        color = if (selected == 0) Palette.Focus else Palette.TertiaryLabel,
+                        shape = RoundedCornerShape(5.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (useBing) {
+                    BasicText(
+                        "✓",
+                        style = Type.Headline.copy(fontSize = 13.sp, color = Palette.Background),
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            BasicText(
+                stringResource(R.string.policy_v6_speech_consent_toggle),
+                style = Type.Caption.copy(fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Label),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DialogTile(
+                label = stringResource(R.string.policy_v6_speech_consent_cancel),
+                focused = selected == 1,
+                width = 160.dp,
+                onClick = {
+                    Sounds.select()
+                    onDismiss()
+                },
+            )
+            DialogTile(
+                label = stringResource(R.string.policy_v6_speech_consent_continue),
+                focused = selected == 2,
+                width = 300.dp,
+                primary = true,
+                onClick = {
+                    Sounds.select()
+                    onContinue(useBing)
+                },
+            )
+        }
+    }
+}
+
+/**
  * First-run local enable. The switch checks for a parent PIN first; this dialog asks for one
  * twice and shows the one-time recovery code before child mode is switched on. The interaction
  * mirrors [app.orchard.tv.ui.policy.PolicySetupScreen] so the PIN UI is the same on both paths.
@@ -513,16 +714,11 @@ internal fun PolicyInitialPinDialog(
     fun advance(candidate: String) {
         when (step) {
             0 -> {
-                if (PolicyModeCoordinator.isDefaultPinValue(candidate)) {
-                    entered = ""
-                    error = R.string.policy_setup_pin_default
-                } else {
-                    firstPin = candidate
-                    entered = ""
-                    error = null
-                    selected = 0
-                    step = 1
-                }
+                firstPin = candidate
+                entered = ""
+                error = null
+                selected = 0
+                step = 1
             }
             1 -> {
                 if (candidate != firstPin) {
@@ -801,9 +997,11 @@ internal fun PolicySyncPinDialog(
 }
 
 /**
- * One-time privacy/authorization notice shown before the TV uploads local rules and the parent
- * password for remote management. It is deliberately shown before the QR code so scanning does
- * not trigger a second confirmation on the phone or the TV.
+ * One-time remote-management notice. It separates the free/open-source TV app from the
+ * commercial hosted service provided in 优小贝果园, and requires one agreement checkbox before
+ * the TV starts the bind flow. Focus defaults to "stay local"; the primary action validates
+ * the checkbox instead of treating a single OK press as consent. The agreement link opens the
+ * same offline legal document the phone page uses, so consent is never asked for unseen terms.
  */
 @Composable
 internal fun PolicyCloudConsentDialog(
@@ -811,11 +1009,62 @@ internal fun PolicyCloudConsentDialog(
     onAccept: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selected by remember { mutableStateOf(1) } // 1 = agree
+    // 0 = checkbox, 1 = legal link, 2 = stay local, 3 = continue
+    var selected by remember { mutableStateOf(2) }
+    var accepted by remember { mutableStateOf(false) }
+    var showCheckError by remember { mutableStateOf(false) }
+    var legalOpen by remember { mutableStateOf(false) }
+
+    if (legalOpen) {
+        PolicyLegalDialog(
+            keyRouter = keyRouter,
+            onDismiss = {
+                legalOpen = false
+                selected = 1
+            },
+        )
+        return
+    }
+
+    fun toggleCheck() {
+        accepted = !accepted
+        if (accepted) {
+            showCheckError = false
+            // Ticking the box is the last thing asked for; move the selection to the primary
+            // action so one more OK press continues instead of leaving focus on the checkbox.
+            selected = 3
+        }
+        Sounds.select()
+    }
 
     fun activate() {
-        Sounds.select()
-        if (selected == 0) onDismiss() else onAccept()
+        when (selected) {
+            0 -> toggleCheck()
+            1 -> {
+                Sounds.select()
+                legalOpen = true
+            }
+            2 -> {
+                Sounds.select()
+                onDismiss()
+            }
+            else -> {
+                if (!accepted) {
+                    showCheckError = true
+                    selected = 0
+                    Sounds.limit()
+                } else {
+                    Sounds.select()
+                    onAccept()
+                }
+            }
+        }
+    }
+
+    fun moveTo(next: Int) {
+        if (next == selected) return
+        selected = next
+        Sounds.focusMoved()
     }
 
     fun handleKey(e: NativeKeyEvent): Boolean {
@@ -823,22 +1072,27 @@ internal fun PolicyCloudConsentDialog(
         if (e.action != NativeKeyEvent.ACTION_DOWN) return e.isDialogKey()
         return when (e.keyCode) {
             NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (selected != 0) {
-                    selected = 0
-                    Sounds.focusMoved()
-                }
+                if (selected == 3) moveTo(2)
                 true
             }
             NativeKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (selected != 1) {
-                    selected = 1
-                    Sounds.focusMoved()
+                if (selected == 2) moveTo(3)
+                true
+            }
+            NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                when (selected) {
+                    3, 2 -> moveTo(1)
+                    1 -> moveTo(0)
                 }
                 true
             }
-            NativeKeyEvent.KEYCODE_DPAD_UP,
-            NativeKeyEvent.KEYCODE_DPAD_DOWN,
-            -> true
+            NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                when (selected) {
+                    0 -> moveTo(1)
+                    1 -> moveTo(2)
+                }
+                true
+            }
             in CONFIRM_KEYS -> {
                 if (e.repeatCount == 0) activate()
                 true
@@ -848,37 +1102,431 @@ internal fun PolicyCloudConsentDialog(
     }
 
     PolicyDialogRoot(
-        maxWidth = 680.dp,
+        maxWidth = 760.dp,
         keyRouter = keyRouter,
         onDismiss = onDismiss,
         dismissible = { true },
         onKey = ::handleKey,
     ) {
-        BasicText(stringResource(R.string.policy_v6_consent_title), style = Type.Title)
+        BasicText(
+            stringResource(R.string.policy_v6_consent_title),
+            style = Type.Title.copy(fontSize = 22.sp),
+        )
+        Spacer(Modifier.height(4.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_consent_subtitle),
+            style = Type.Caption.copy(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = Palette.SecondaryLabel,
+                textAlign = TextAlign.Center,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        // A plain two-column comparison, not two cards: the common misread was that these were
+        // tabs or buttons. A hairline divider and inline badges make the block read as reference
+        // text, while the only focusable controls stay at the bottom of the dialog.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ConsentModeColumn(
+                title = stringResource(R.string.policy_v6_consent_local_title),
+                badge = stringResource(R.string.policy_v6_consent_local_badge),
+                body = stringResource(R.string.policy_v6_consent_local_body),
+                accent = Palette.Green,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(end = 16.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(Palette.Hairline),
+            )
+            ConsentModeColumn(
+                title = stringResource(R.string.policy_v6_consent_remote_title),
+                badge = stringResource(R.string.policy_v6_consent_remote_badge),
+                body = stringResource(R.string.policy_v6_consent_remote_body),
+                accent = Palette.Orange,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(start = 16.dp),
+            )
+        }
         Spacer(Modifier.height(10.dp))
         BasicText(
             stringResource(R.string.policy_v6_consent_body),
-            style = Type.Body.copy(fontSize = 14.sp),
+            style = Type.Body.copy(fontSize = 13.sp, lineHeight = 17.sp),
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
+        ConsentPoint(stringResource(R.string.policy_v6_consent_point_bind))
+        Spacer(Modifier.height(3.dp))
+        ConsentPoint(stringResource(R.string.policy_v6_consent_point_unbind))
+        Spacer(Modifier.height(7.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_consent_privacy),
+            style = Type.Caption.copy(
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = Palette.SecondaryLabel,
+            ),
+        )
+        Spacer(Modifier.height(4.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_consent_provider),
+            style = Type.Caption.copy(
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = Palette.SecondaryLabel,
+                textAlign = TextAlign.Center,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected == 0) Palette.FillStrong else Color.Transparent)
+                .pointerInput(Unit) { detectTapGestures { toggleCheck() } }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (accepted) Palette.Green else Color.Transparent)
+                    .border(
+                        width = 1.5.dp,
+                        color = if (selected == 0) Palette.Focus else Palette.TertiaryLabel,
+                        shape = RoundedCornerShape(5.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (accepted) {
+                    BasicText(
+                        "✓",
+                        style = Type.Headline.copy(fontSize = 13.sp, color = Palette.Background),
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            BasicText(
+                stringResource(R.string.policy_v6_consent_checkbox),
+                style = Type.Caption.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = Palette.Label,
+                ),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (selected == 1) Palette.FillStrong else Color.Transparent)
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        Sounds.select()
+                        legalOpen = true
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                "›",
+                style = Type.Body.copy(fontSize = 14.sp, color = Palette.Orange),
+            )
+            Spacer(Modifier.width(8.dp))
+            BasicText(
+                stringResource(R.string.policy_v6_consent_legal_open),
+                style = Type.Caption.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = if (selected == 1) Palette.Label else Palette.Orange,
+                    textDecoration = TextDecoration.Underline,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        // Keep this slot even without an error, so a validation message never shifts the buttons.
+        BasicText(
+            if (showCheckError) stringResource(R.string.policy_v6_consent_need_check) else " ",
+            style = Type.Caption.copy(fontSize = 10.sp, color = Palette.Red),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 40.dp, top = 1.dp),
+        )
+        Spacer(Modifier.height(7.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DialogTile(
                 label = stringResource(R.string.policy_v6_consent_cancel),
-                focused = selected == 0,
-                width = 160.dp,
-                onClick = onDismiss,
+                focused = selected == 2,
+                width = 240.dp,
+                onClick = {
+                    Sounds.select()
+                    onDismiss()
+                },
             )
             DialogTile(
                 label = stringResource(R.string.policy_v6_consent_agree),
-                focused = selected == 1,
-                width = 280.dp,
+                focused = selected == 3,
+                width = 360.dp,
                 primary = true,
-                onClick = onAccept,
+                onClick = {
+                    if (!accepted) {
+                        showCheckError = true
+                        selected = 0
+                        Sounds.limit()
+                    } else {
+                        Sounds.select()
+                        onAccept()
+                    }
+                },
             )
         }
+    }
+}
+
+/** One side of the local/remote comparison. Deliberately has no plate or border. */
+@Composable
+private fun ConsentModeColumn(
+    title: String,
+    badge: String,
+    body: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText(title, style = Type.Headline.copy(fontSize = 14.sp))
+            Spacer(Modifier.width(8.dp))
+            BasicText(
+                badge,
+                style = Type.Caption.copy(fontSize = 10.sp, color = accent),
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        BasicText(
+            body,
+            style = Type.Caption.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = Palette.SecondaryLabel,
+            ),
+        )
+    }
+}
+
+private class LegalDocumentHolder {
+    var view: View? = null
+}
+
+/**
+ * Offline legal reader. The TV renders the same asset the local phone page ships, so consent can
+ * be read without a network request and without sending the parent to another device. The remote
+ * only scrolls this view; no link, script or upload is reachable from here.
+ */
+@Composable
+private fun PolicyLegalDialog(
+    keyRouter: PolicyDialogKeyRouter,
+    onDismiss: () -> Unit,
+) {
+    val holder = remember { LegalDocumentHolder() }
+    val scrollStep = with(LocalDensity.current) { 96.dp.roundToPx() }
+
+    fun pageStep(): Int =
+        holder.view?.height?.let { (it * 3 / 4).coerceAtLeast(scrollStep) } ?: scrollStep
+
+    fun handleKey(e: NativeKeyEvent): Boolean {
+        if (e.keyCode == NativeKeyEvent.KEYCODE_BACK) {
+            if (e.action == NativeKeyEvent.ACTION_DOWN && e.repeatCount == 0) onDismiss()
+            return true
+        }
+        if (e.keyCode in LEGAL_SCROLL_KEYS) {
+            if (e.action == NativeKeyEvent.ACTION_DOWN) {
+                val amount = if (e.keyCode in LEGAL_PAGE_KEYS) pageStep() else scrollStep
+                val direction = if (e.keyCode in LEGAL_SCROLL_DOWN_KEYS) 1 else -1
+                holder.view?.scrollBy(0, direction * amount)
+            }
+            return true
+        }
+        if (e.action != NativeKeyEvent.ACTION_DOWN) return e.isDialogKey()
+        if (e.keyCode in CONFIRM_KEYS) {
+            holder.view?.scrollBy(0, pageStep())
+            return true
+        }
+        return e.isDialogKey()
+    }
+
+    PolicyDialogRoot(
+        maxWidth = 900.dp,
+        keyRouter = keyRouter,
+        onDismiss = onDismiss,
+        dismissible = { true },
+        onKey = ::handleKey,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                stringResource(R.string.policy_v6_legal_title),
+                style = Type.Title.copy(fontSize = 19.sp),
+                modifier = Modifier.weight(1f),
+            )
+            BasicText(
+                stringResource(R.string.policy_v6_legal_version),
+                style = Type.Caption.copy(fontSize = 10.sp, color = Palette.TertiaryLabel),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_legal_note),
+            style = Type.Caption.copy(
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = Palette.SecondaryLabel,
+            ),
+        )
+        Spacer(Modifier.height(8.dp))
+        AndroidView(
+            factory = { context ->
+                buildLegalDocumentView(context).also { holder.view = it }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(356.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White),
+            onRelease = { view ->
+                holder.view = null
+                if (view is WebView) {
+                    view.stopLoading()
+                    view.loadUrl("about:blank")
+                    view.destroy()
+                }
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        BasicText(
+            stringResource(R.string.policy_v6_legal_scroll_hint),
+            style = Type.Caption.copy(fontSize = 10.sp, color = Palette.TertiaryLabel),
+        )
+    }
+}
+
+/**
+ * The legal asset is a self-contained HTML document. Normally a WebView renders it; if the TV
+ * firmware has no usable WebView, a plain TextView keeps the text readable. Either way scrolling
+ * is driven by the dialog's key handler, so the reader never needs its own focus target.
+ */
+private fun buildLegalDocumentView(context: Context): View =
+    try {
+        createLegalWebView(context)
+    } catch (_: Throwable) {
+        createLegalTextView(context)
+    }
+
+private fun createLegalWebView(context: Context): WebView =
+    WebView(context).apply {
+        setBackgroundColor(android.graphics.Color.WHITE)
+        settings.javaScriptEnabled = false
+        settings.domStorageEnabled = false
+        settings.allowContentAccess = false
+        // The asset lives under file:///android_asset; navigation and network stay blocked.
+        settings.allowFileAccess = true
+        settings.blockNetworkLoads = true
+        settings.loadsImagesAutomatically = false
+        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        settings.setSupportZoom(false)
+        settings.builtInZoomControls = false
+        settings.displayZoomControls = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        isFocusable = false
+        isFocusableInTouchMode = false
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        webViewClient = object : WebViewClient() {
+            @Deprecated("Deprecated in Java")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = true
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean = true
+
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? {
+                if (request.url.scheme == "file") return null
+                return WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    ByteArrayInputStream(ByteArray(0)),
+                )
+            }
+        }
+        loadUrl("file:///android_asset/web/legal.html")
+    }
+
+@Suppress("DEPRECATION")
+private fun createLegalTextView(context: Context): View {
+    val body = runCatching {
+        context.assets.open("web/legal.html").bufferedReader().use { it.readText() }
+    }.getOrNull()
+    val pad = (20 * context.resources.displayMetrics.density).toInt()
+    val textView = TextView(context).apply {
+        setPadding(pad, pad, pad, pad)
+        setTextColor(android.graphics.Color.rgb(29, 29, 31))
+        textSize = 16f
+        setLineSpacing(0f, 1.35f)
+        isFocusable = false
+        if (body != null) {
+            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                Html.fromHtml(body, Html.FROM_HTML_MODE_LEGACY)
+            } else {
+                Html.fromHtml(body)
+            }
+        } else {
+            setText(R.string.policy_v6_legal_load_failed)
+        }
+    }
+    return ScrollView(context).apply {
+        setBackgroundColor(android.graphics.Color.rgb(242, 242, 247))
+        isFocusable = false
+        addView(textView)
+    }
+}
+
+/** One boundary rule, kept as a single scannable line rather than a paragraph. */
+@Composable
+private fun ConsentPoint(text: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        BasicText("•", style = Type.Body.copy(fontSize = 12.sp, color = Palette.Orange))
+        Spacer(Modifier.width(7.dp))
+        BasicText(
+            text,
+            style = Type.Body.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = Palette.Label,
+            ),
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

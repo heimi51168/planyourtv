@@ -13,16 +13,23 @@ import androidx.compose.ui.input.key.type
  * letting Compose's spatial search wander into non-interactive text or off
  * the visible surface.
  *
- * Arrow key-up events are consumed too, so no default focus search can run
- * after the move. Scrollable reading areas keep their own Up/Down scrolling;
+ * [up] overrides only the Up direction, for a shortcut that should not also
+ * redirect Left. Scrollable reading areas keep their own Up/Down scrolling;
  * only the controls in the chain use this rule.
  */
 internal fun linearDpadFocus(
     previous: FocusRequester? = null,
     next: FocusRequester? = null,
+    up: FocusRequester? = previous,
 ): (KeyEvent) -> Boolean = { event ->
     when (event.nativeKeyEvent.keyCode) {
-        NativeKeyEvent.KEYCODE_DPAD_UP,
+        NativeKeyEvent.KEYCODE_DPAD_UP -> {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                up?.let { runCatching { it.requestFocus() } }
+            }
+            true
+        }
+
         NativeKeyEvent.KEYCODE_DPAD_LEFT -> {
             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
                 previous?.let { runCatching { it.requestFocus() } }

@@ -245,6 +245,72 @@ class HostedMediaPlannerTest {
     }
 
     @Test
+    fun sharedLibraryWithoutAnExplicitSelectionKeepsTheDefaultWallpaper() {
+        // The payload also lists landscape videos uploaded on the member's other devices so
+        // they can be picked here. With no selection on this device the backend reports
+        // landscapeActiveId=null; a shared video must not replace the default wallpaper.
+        val sharedOnly = customWallpaper(mode = "FIXED", items = listOf(video(11), video(12)))
+            .put("landscapeActiveId", JSONObject.NULL)
+
+        val plan = success(HostedMediaPlanner.plan(payload(wallpaper = sharedOnly, theme = "NONE")))
+
+        assertEquals(HostedMediaOrigin.NONE, plan.source)
+        assertTrue(plan.wallpaperItems.isEmpty())
+        assertNull(plan.activeKey)
+        assertEquals(0, plan.sourceItemCount)
+    }
+
+    @Test
+    fun sharedCarouselLibraryWithoutAnExplicitSelectionKeepsTheTheme() {
+        val sharedOnly = customWallpaper(mode = "CAROUSEL", items = listOf(video(11), video(12)))
+            .put("landscapeActiveId", JSONObject.NULL)
+
+        val plan = success(
+            HostedMediaPlanner.plan(
+                payload(
+                    wallpaper = sharedOnly,
+                    theme = "MEDIA",
+                    media = listOf(media("a.jpg", kind = "IMAGE")),
+                ),
+            ),
+        )
+
+        assertEquals(HostedMediaOrigin.THEME, plan.source)
+        assertEquals(listOf("theme:a.jpg:1"), plan.wallpaperItems.map { it.key })
+    }
+
+    @Test
+    fun explicitPlaylistCanStillUseASharedVideo() {
+        // Shared entries stay in the library: an explicit playlist decision wins even when
+        // this device never had an active custom item.
+        val sharedOnly = customWallpaper(mode = "CAROUSEL", items = listOf(video(11), video(12)))
+            .put("landscapeActiveId", JSONObject.NULL)
+
+        val plan = success(
+            HostedMediaPlanner.plan(
+                payload(
+                    wallpaper = sharedOnly,
+                    playlist = listOf("custom:12"),
+                    playlistSet = true,
+                ),
+            ),
+        )
+
+        assertEquals(HostedMediaOrigin.PLAYLIST, plan.source)
+        assertEquals(listOf("custom:12:1"), plan.wallpaperItems.map { it.key })
+    }
+
+    @Test
+    fun libraryStillListsSharedItemsWhenNoItemIsSelected() {
+        val sharedOnly = customWallpaper(mode = "CAROUSEL", items = listOf(video(11), video(12)))
+            .put("landscapeActiveId", JSONObject.NULL)
+
+        val parsed = library(payload(wallpaper = sharedOnly))
+
+        assertEquals(listOf("custom:11:1", "custom:12:1"), parsed.customItems.map { it.key })
+    }
+
+    @Test
     fun noVideosProducesAnEmptyButValidPlan() {
         val plan = success(
             HostedMediaPlanner.plan(

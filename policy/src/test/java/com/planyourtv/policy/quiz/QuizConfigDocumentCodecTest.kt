@@ -96,6 +96,38 @@ class QuizConfigDocumentCodecTest {
     }
 
     @Test
+    fun extraPracticeDefaultsOnAndRoundTrips() {
+        val document = decodeFixture("valid-local.json")
+        assertTrue(document.rules.extraPractice.enabled)
+        // On is the default and is omitted, so existing etags stay stable.
+        assertTrue(
+            !JSONObject(QuizConfigDocumentCodec.encode(document))
+                .getJSONObject("rules").has("extraPractice"),
+        )
+
+        val disabled = document.copy(
+            rules = document.rules.copy(
+                extraPractice = document.rules.extraPractice.copy(enabled = false),
+            ),
+        )
+        val root = JSONObject(QuizConfigDocumentCodec.encode(disabled))
+        assertTrue(
+            !root.getJSONObject("rules").getJSONObject("extraPractice").getBoolean("enabled"),
+        )
+
+        val roundTripped = decode(root.toString())
+        assertTrue(!roundTripped.rules.extraPractice.enabled)
+    }
+
+    @Test
+    fun missingExtraPracticeSectionMeansOn() {
+        val root = JSONObject(fixture("valid-local.json"))
+        root.getJSONObject("rules").remove("extraPractice")
+        val document = decode(root.toString())
+        assertTrue(document.rules.extraPractice.enabled)
+    }
+
+    @Test
     fun halfRewardProfileIsRejected() {
         val result = QuizConfigDocumentCodec.decode(fixture("profiles-half.json"))
         assertTrue(result is QuizDocDecodeResult.Failure)

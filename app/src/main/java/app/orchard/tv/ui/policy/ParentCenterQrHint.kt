@@ -68,7 +68,7 @@ internal fun parentQrTarget(
 /**
  * A compact parent-center QR beside its label, for the two top-right panels a child can open.
  * The code follows the phone surface that actually manages this TV. A LOCAL, unbound TV shows
- * the local web page (same Wi-Fi); a cloud-bound TV shows the Family Check-in mini program,
+ * the local web page (same Wi-Fi); a cloud-bound TV shows the Youxiaobei Orchard mini program,
  * because the local page is read-only there. Cloud mode without a binding and child mode off
  * have no usable phone surface, so nothing is advertised.
  *

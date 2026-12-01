@@ -1,6 +1,8 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.quiz.*
 import com.planyourtv.policy.quiz.QuizItem
+import com.planyourtv.quiz.QuizTtsCache
 
 /**
  * Maps the parent's speech choices to QB's per-part TTS contract.
@@ -12,8 +14,18 @@ import com.planyourtv.policy.quiz.QuizItem
  */
 internal object QuizCloudSpeechParts {
 
-    fun question(item: QuizItem, settings: QuizSpeechSettings): List<QuizTtsCache.Part> {
-        if (!settings.cloudActive) return emptyList()
+    fun question(
+        item: QuizItem,
+        settings: QuizSpeechSettings,
+        manual: Boolean = false,
+    ): List<QuizTtsCache.Part> {
+        if (!(if (manual) settings.cloudManualActive else settings.cloudActive)) return emptyList()
+        if (item.hasListen) {
+            // The recording is the question. The Chinese instruction and the
+            // options must not be read aloud; QB resolves the hidden clip from
+            // its own attempt set.
+            return listOf(QuizTtsCache.Part("listen", item.questionId))
+        }
         val parts = ArrayList<QuizTtsCache.Part>()
         if (settings.readPrompt) parts += QuizTtsCache.Part("stem", item.prompt)
         if (settings.readOptions) {
@@ -27,8 +39,16 @@ internal object QuizCloudSpeechParts {
         return parts
     }
 
-    fun answer(item: QuizItem, settings: QuizSpeechSettings): List<QuizTtsCache.Part> {
-        if (!settings.cloudActive || !settings.readAnswer) return emptyList()
+    fun answer(
+        item: QuizItem,
+        settings: QuizSpeechSettings,
+        manual: Boolean = false,
+    ): List<QuizTtsCache.Part> {
+        if (!(if (manual) settings.cloudManualActive else settings.cloudActive) ||
+            !settings.readAnswer
+        ) {
+            return emptyList()
+        }
         val answer = item.options.getOrNull(item.answerIndex) ?: return emptyList()
         val parts = ArrayList<QuizTtsCache.Part>(2)
         // The server's answer part answers with the published correct option

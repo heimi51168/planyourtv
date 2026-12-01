@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.time.LocalDate
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * V37 reads the scattered pre-V37 keys exactly once and then treats the v2 snapshot as the only

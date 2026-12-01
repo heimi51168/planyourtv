@@ -66,7 +66,7 @@ data class StudyRoundUi(
 ) {
     /**
      * This round's study allowance can reach [rewardAtSeconds]. A reward-enabled app started
-     * near the end of its study window still studies, but cannot promise a reward.
+     * near the end of the available window still studies, but cannot promise a reward.
      */
     val rewardReachable: Boolean
         get() = rewardEnabled && totalSeconds >= rewardAtSeconds
@@ -122,6 +122,34 @@ data class PolicyUiState(
      */
     val fruitAvailableFruitHundredths: Long = 0L,
     val fruitExchangeRateMinutesPerFruit: Int = 0,
+    /**
+     * HOSTED-only fruit account metadata. [fruitBalanceType] is the orchard's protocol key
+     * (`新增可用` / `总储备` / `累计余额`); [fruitBlockers] are the parent-side reasons an
+     * exchange is currently refused. Both stay empty in LOCAL mode.
+     */
+    val fruitBalanceType: String = "",
+    val fruitBalanceTypeLabel: String = "",
+    val fruitBlockers: List<String> = emptyList(),
+    /**
+     * HOSTED-only device-control entitlement (2026-11-28). False means the bound family is on a
+     * tier without device control, so the unlock panel greys all four routes and shows one
+     * notice. Null means the backend did not project it yet (or LOCAL mode is active): the TV
+     * must not gate, and the server's 4001 remains the only permission boundary.
+     */
+    val hostedDeviceControlAllowed: Boolean? = null,
+    /**
+     * Server-projected tier name for the unlock-panel status (`免费版` / `含设备会员` /
+     * `无设备会员`). The TV never maps tier keys itself; an empty string means the backend has
+     * no entitlement for this device, so no badge is shown.
+     */
+    val hostedDeviceControlTierLabel: String = "",
+    /**
+     * Server-formatted remaining membership time (`剩余 29 天` / `永久有效`). The TV displays it
+     * verbatim and never computes or localizes the duration; empty hides the second status line.
+     */
+    val hostedDeviceControlRemainingText: String = "",
+    /** Server-projected explanation for a blocked membership gate. Empty means no text. */
+    val hostedDeviceControlMessage: String = "",
     /**
      * The single V44 projection of the child routes, counts, cap and leftover quota. TV widgets
      * must render this instead of recomputing route availability.
@@ -203,4 +231,15 @@ data class PolicyUiState(
     val restRemainingSeconds: Long = 0,
     /** Remaining parent temporary unlock; zero outside that state. */
     val parentUnlockRemainingSeconds: Long = 0,
+    /**
+     * Parent force lock owned by the active guard partition (LOCAL Web or hosted rule phone).
+     * The executor only projects this while the lease is active; the UI still checks the mode
+     * before drawing the dedicated lock surface.
+     */
+    val forceLocked: Boolean = false,
+    val forceLockUntilEpochMs: Long = 0L,
+    /** Remaining wall-clock lock time, rounded up to whole seconds. */
+    val forceLockRemainingSeconds: Long = 0L,
+    /** The parent's chosen duration; zero when no lock is active. */
+    val forceLockDurationMinutes: Int = 0,
 )

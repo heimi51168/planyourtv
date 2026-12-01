@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.policy
 
+import com.planyourtv.quiz.*
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -94,13 +95,14 @@ import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.quiz.CloudQuizPreparer
 import app.orchard.tv.quiz.QuizChallenge
 import app.orchard.tv.quiz.QuizConfigDocumentSync
-import app.orchard.tv.policy.FamilyHub
+import com.planyourtv.runtime.FamilyHub
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.QuizAudioGate
 import app.orchard.tv.policy.media.PolicyVideoLibrary
 import app.orchard.tv.quiz.QuizRecovery
-import app.orchard.tv.quiz.QuizResultTone
-import app.orchard.tv.quiz.QuizRuntime
+import com.planyourtv.quiz.QuizResultTone
+import com.planyourtv.quiz.QuizRuntime
+import com.planyourtv.quiz.QuizSessionStore
 import app.orchard.tv.quiz.QuizSpeechPlayer
 import app.orchard.tv.quiz.cloudPlanMessage
 import app.orchard.tv.system.Sounds
@@ -168,6 +170,9 @@ fun PolicyQuizScreen(
     val state by QuizRuntime.state.collectAsState()
     var loaded by remember { mutableStateOf(false) }
     var confirmExit by remember { mutableStateOf(false) }
+    var exitBusy by remember { mutableStateOf(false) }
+    var exitFailed by remember { mutableStateOf(false) }
+    val exitFailedText = stringResource(R.string.policy_quiz_exit_failed)
     // The correct-answer reward flash lives above the round face, so the last
     // answer's flash still plays while the report replaces the round.
     var reward by remember { mutableStateOf<QuizReward?>(null) }
@@ -214,12 +219,29 @@ fun PolicyQuizScreen(
         }
     }
 
+    // The child confirmed leaving a running round: cancel the server round so
+    // the next entry starts from the level picker again. A failed cancellation
+    // keeps the round and shows the error instead of wiping it locally.
+    fun confirmExitRound() {
+        if (exitBusy) return
+        exitBusy = true
+        exitFailed = false
+        scope.launch {
+            val result = QuizChallenge.exitRunningRound()
+            exitBusy = false
+            when (result) {
+                QuizChallenge.RunningExitResult.Cleared -> closeCleanly()
+                QuizChallenge.RunningExitResult.Kept -> exitFailed = true
+            }
+        }
+    }
+
     BackHandler {
         // Back may open the exit dialog before the child commits; stop the
         // reading so it does not talk over the confirmation.
         QuizSpeechPlayer.stop()
         when {
-            confirmExit -> confirmExit = false
+            confirmExit -> if (!exitBusy) confirmExit = false
             state.sessionState == "running" -> confirmExit = true
             // The report screen owns Back while it is visible: it completes
             // the review, dismisses after a failed settlement, or exits after
@@ -255,7 +277,10 @@ fun PolicyQuizScreen(
             )
             state.sessionState == "running" -> QuizRoundScreen(
                 session = state.session ?: return@Box,
-                onExit = { confirmExit = true },
+                onExit = {
+                    exitFailed = false
+                    confirmExit = true
+                },
                 onReward = { reward = it },
             )
             state.sessionState == "settling" ||
@@ -301,11 +326,17 @@ fun PolicyQuizScreen(
 
         if (confirmExit) {
             QuizExitConfirm(
-                onCancel = { confirmExit = false },
-                onConfirm = {
-                    confirmExit = false
-                    abandonAndClose()
+                // Exiting cancels the unified server round as well, so the copy
+                // promises a wipe for both local and cloud challenges.
+                busy = exitBusy,
+                error = if (exitFailed) exitFailedText else null,
+                onCancel = {
+                    if (!exitBusy) {
+                        confirmExit = false
+                        exitFailed = false
+                    }
                 },
+                onConfirm = { confirmExitRound() },
             )
         }
     }
@@ -1107,8 +1138,9 @@ private fun QuizCloudSetupScreen(
 ) {
     val config = state.defaultChallengeConfig
     val levels = state.answerLevels
+    val planError = state.cloudPlanError
     val notice = when {
-        state.cloudPlanError != null -> cloudPlanMessage(state.cloudPlanError)
+        planError != null -> cloudPlanMessage(planError)
         state.cloudCheckinBlocked -> state.cloudCheckinMessage
             ?: stringResource(R.string.policy_quiz_cloud_checkin_default)
         !state.enabled -> stringResource(R.string.policy_quiz_cloud_disabled)
@@ -1734,9 +1766,19 @@ private fun QuizRoundScreen(
             session.items.firstOrNull { it.questionId == sub.questionId }
         }
         if (submission != null && answeredItem != null) {
-            val rewardSeconds = session.rewardSecondsFor(answeredItem.difficulty, difficultyScoring)
-            val penaltySeconds =
+            // A unified QB run is judged on the server: the amounts on the
+            // feedback page are the ones the judge actually applied.
+            val unified = session.cloudRunUid != null
+            val rewardSeconds = if (unified) {
+                submission.rewardSeconds
+            } else {
+                session.rewardSecondsFor(answeredItem.difficulty, difficultyScoring)
+            }
+            val penaltySeconds = if (unified) {
+                submission.penaltySeconds.takeIf { it > 0 }
+            } else {
                 session.penaltySecondsFor(answeredItem.difficulty, difficultyScoring)
+            }
             var resumeFailed by remember(submission.answeredAt) { mutableStateOf(false) }
             if (submission.correct) {
                 // A correct answer never opens the answer page: flash the earned
@@ -1771,6 +1813,11 @@ private fun QuizRoundScreen(
                 questionNumber = run.index.coerceIn(1, session.items.size),
                 total = session.items.size,
                 isLast = run.index >= session.items.size,
+                // With extra practice the final answer closes a group, not the
+                // round; the group-end dialog comes before any result.
+                finishGroupLabel = run.index >= session.items.size &&
+                    session.config.extraPracticeEnabled &&
+                    (session.localLevelId != null || session.preparedLevelId != null),
                 rewardSeconds = rewardSeconds,
                 penaltySeconds = penaltySeconds,
                 holdMs = feedbackHoldMs,
@@ -1784,7 +1831,31 @@ private fun QuizRoundScreen(
     }
     val item = session.items.getOrNull(run.index)
     if (item == null) {
-        QuizFeedbackRecovery(onExit)
+        // The package and bank lookups read disk and SQLite; keep them off the
+        // composition thread so a group-end choice never janks the TV.
+        var offerLoaded by remember(session.id, session.updatedAt, session.items.size) {
+            mutableStateOf(false)
+        }
+        var offer by remember(session.id, session.updatedAt, session.items.size) {
+            mutableStateOf<QuizChallenge.ExtraPracticeOffer?>(null)
+        }
+        LaunchedEffect(session.id, session.updatedAt, session.items.size) {
+            offer = withContext(Dispatchers.Default) {
+                QuizChallenge.extraPracticeOffer(session)
+            }
+            offerLoaded = true
+        }
+        val currentOffer = offer
+        when {
+            !offerLoaded -> QuizLoading()
+            currentOffer != null -> QuizExtraPracticeDialog(offer = currentOffer, onExit = onExit)
+            else -> {
+                // A persisted group-end pause whose offer no longer holds (parent
+                // changed the cap/quota, bank emptied) must settle into the normal
+                // report rather than a recovery face.
+                QuizGroupEndFallback(onExit)
+            }
+        }
         return
     }
     QuizQuestionPage(
@@ -1792,10 +1863,245 @@ private fun QuizRoundScreen(
         questionNumber = run.index + 1,
         total = session.items.size,
         deadlineAt = run.deadlineAt,
-        rewardSeconds = session.rewardSecondsFor(item.difficulty, difficultyScoring),
-        penaltySeconds = session.penaltySecondsFor(item.difficulty, difficultyScoring),
+        rewardSeconds = if (session.cloudRunUid != null) {
+            0
+        } else {
+            session.rewardSecondsFor(item.difficulty, difficultyScoring)
+        },
+        penaltySeconds = if (session.cloudRunUid != null) {
+            null
+        } else {
+            session.penaltySecondsFor(item.difficulty, difficultyScoring)
+        },
+        serverScored = session.cloudRunUid != null,
         onExit = onExit,
     )
+}
+
+/**
+ * A persisted group-end pause whose offer no longer holds should still reach
+ * the normal report. If settlement cannot run, the exit face remains available.
+ */
+@Composable
+private fun QuizGroupEndFallback(onExit: () -> Unit) {
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val outcome = withContext(Dispatchers.Default) { QuizChallenge.finishBatch() }
+        if (outcome is QuizChallenge.FeedbackOutcome.Failed) failed = true
+    }
+    if (failed) QuizFeedbackRecovery(onExit) else QuizLoading()
+}
+
+/**
+ * Group-end choice between another fixed question group and the settled report.
+ * Below the threshold only “继续加练” is offered; the child can still leave via
+ * the existing exit confirmation. The dialog never starts the timer itself.
+ */
+@Composable
+private fun QuizExtraPracticeDialog(
+    offer: QuizChallenge.ExtraPracticeOffer,
+    onExit: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var errorCode by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val continueFocus = remember { FocusRequester() }
+    val resultFocus = remember { FocusRequester() }
+    val exitFocus = remember { FocusRequester() }
+    // A unified QB run may waive the threshold with the time earned so far,
+    // so its result face is reachable below the gate.
+    val resultVisible = offer.resultVisible
+    val reachedVisible = offer.viewResultVisible
+    val unified = offer.waiveAvailable
+    val canContinue = offer.canContinue
+    LaunchedEffect(resultVisible) {
+        withFrameNanos { }
+        runCatching {
+            (if (resultVisible) resultFocus else continueFocus).requestFocus()
+        }
+    }
+
+    fun append() {
+        if (busy) return
+        busy = true
+        errorCode = null
+        errorMessage = null
+        scope.launch {
+            val outcome = withContext(Dispatchers.Default) { QuizChallenge.appendBatch() }
+            if (outcome is QuizChallenge.AppendOutcome.Failed) {
+                busy = false
+                errorCode = outcome.code
+                errorMessage = outcome.message
+            }
+        }
+    }
+
+    fun finish() {
+        if (busy) return
+        busy = true
+        errorCode = null
+        errorMessage = null
+        scope.launch {
+            val outcome = withContext(Dispatchers.Default) { QuizChallenge.finishBatch() }
+            if (outcome is QuizChallenge.FeedbackOutcome.Failed) {
+                busy = false
+                errorCode = outcome.code
+                errorMessage = outcome.message
+            }
+        }
+    }
+
+    val threshold = durationText(offer.thresholdSeconds)
+    val cap = durationText(offer.capSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    val earned = durationText(offer.earnedSeconds)
+    val grant = durationText(offer.grantSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    val deficit = durationText(offer.deficitSeconds)
+    val thresholdVisible = offer.thresholdSeconds > 0
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .liquidGlass(26.dp)
+                .padding(horizontal = 36.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicText(
+                stringResource(
+                    if (reachedVisible) {
+                        R.string.policy_quiz_extra_title_reached
+                    } else {
+                        R.string.policy_quiz_extra_title_below
+                    },
+                ),
+                style = Type.Title.copy(textAlign = TextAlign.Center),
+            )
+            Spacer(Modifier.height(12.dp))
+            if (thresholdVisible) {
+                BasicText(
+                    stringResource(R.string.policy_quiz_extra_gate_line, threshold),
+                    style = Type.Body.copy(
+                        color = Palette.SecondaryLabel,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            BasicText(
+                if (resultVisible && offer.grantSeconds >= offer.earnedSeconds.toLong()) {
+                    stringResource(R.string.policy_quiz_extra_net_line, earned)
+                } else if (resultVisible) {
+                    stringResource(R.string.policy_quiz_extra_available_line, earned, grant)
+                } else {
+                    stringResource(R.string.policy_quiz_extra_progress_line, earned, deficit)
+                },
+                style = Type.Body.copy(
+                    color = if (resultVisible) QuizGold else Palette.Label,
+                    textAlign = TextAlign.Center,
+                ),
+            )
+            Spacer(Modifier.height(6.dp))
+            BasicText(
+                stringResource(R.string.policy_quiz_extra_cap_line, cap),
+                style = Type.Caption.copy(
+                    color = Palette.SecondaryLabel,
+                    textAlign = TextAlign.Center,
+                ),
+            )
+            Spacer(Modifier.height(12.dp))
+            BasicText(
+                when {
+                    !canContinue -> stringResource(R.string.policy_quiz_extra_limit_hint)
+                    unified || reachedVisible ->
+                        stringResource(R.string.policy_quiz_extra_reached_hint)
+                    else -> stringResource(
+                        R.string.policy_quiz_extra_continue_hint,
+                        com.planyourtv.policy.quiz.QUIZ_EXTRA_PRACTICE_BATCH,
+                    )
+                },
+                style = Type.Caption.copy(
+                    color = Palette.SecondaryLabel,
+                    textAlign = TextAlign.Center,
+                ),
+            )
+            if (resultVisible && offer.penaltyPossible) {
+                Spacer(Modifier.height(6.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_extra_penalty_warning),
+                    style = Type.Caption.copy(
+                        color = QuizLoss,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
+            errorCode?.let { code ->
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    errorMessage ?: rejectText(code),
+                    style = Type.Caption.copy(
+                        color = Palette.Orange,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            if (resultVisible) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (canContinue) {
+                        LockButton(
+                            label = stringResource(R.string.policy_quiz_extra_continue),
+                            onClick = ::append,
+                            width = 200.dp,
+                            focusRequester = continueFocus,
+                            onKey = linearDpadFocus(next = resultFocus),
+                        )
+                    }
+                    LockButton(
+                        label = stringResource(R.string.policy_quiz_extra_view_result),
+                        onClick = ::finish,
+                        width = 200.dp,
+                        focusRequester = resultFocus,
+                        primary = true,
+                        onKey = linearDpadFocus(
+                            previous = if (canContinue) continueFocus else null,
+                        ),
+                    )
+                }
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (canContinue) {
+                        LockButton(
+                            label = stringResource(R.string.policy_quiz_extra_continue),
+                            onClick = ::append,
+                            width = 220.dp,
+                            focusRequester = continueFocus,
+                            primary = true,
+                            onKey = linearDpadFocus(next = exitFocus),
+                        )
+                    }
+                    LockButton(
+                        label = stringResource(R.string.policy_quiz_extra_exit),
+                        onClick = onExit,
+                        width = 180.dp,
+                        focusRequester = exitFocus,
+                        primary = !canContinue,
+                        onKey = linearDpadFocus(
+                            previous = if (canContinue) continueFocus else null,
+                        ),
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -1867,6 +2173,8 @@ private fun QuizQuestionPage(
     deadlineAt: Long,
     rewardSeconds: Int,
     penaltySeconds: Int?,
+    /** Unified QB run: amounts are withheld until the server judges the answer. */
+    serverScored: Boolean = false,
     onExit: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1875,7 +2183,9 @@ private fun QuizQuestionPage(
     var remaining by remember(item.questionId, deadlineAt) {
         mutableLongStateOf(QuizChallenge.remainingSeconds())
     }
-    var error by remember(item.questionId) { mutableStateOf(false) }
+    // A server refusal carries a human message; local codes fall back to the
+    // generic submit error line.
+    var errorText by remember(item.questionId) { mutableStateOf<String?>(null) }
     var needsSelection by remember(item.questionId) { mutableStateOf(false) }
     // Multiple-choice options are a draft until the child confirms the whole
     // set. Single-choice never populates this state and still commits on tap.
@@ -1888,6 +2198,24 @@ private fun QuizQuestionPage(
     }
     val exitFocus = remember(item.questionId) { FocusRequester() }
     val confirmFocus = remember(item.questionId) { FocusRequester() }
+    val readFocus = remember(item.questionId) { FocusRequester() }
+    val speaking by QuizSpeechPlayer.speaking.collectAsState()
+
+    fun toggleSpeech() {
+        if (speaking) {
+            QuizSpeechPlayer.stop()
+            // The icon is a remembered switch, like the phone quiz: stop saves
+            // "no automatic reading" so later pages stay silent. The choice
+            // lives in the unified TvStore (MMKV) and survives page changes and
+            // restarts.
+            QuizSessionStore.setSpeechAutoRead(false)
+        } else {
+            // Tapping read is the last toggle, so later pages resume automatic
+            // reading as well as replaying this page on demand.
+            QuizSessionStore.setSpeechAutoRead(true)
+            QuizSpeechPlayer.speakQuestion(context, item, manual = true)
+        }
+    }
 
     fun submit(selected: List<Int>, timedOut: Boolean) {
         if (submitting) return
@@ -1895,7 +2223,7 @@ private fun QuizQuestionPage(
         // timeout, so the result cue and the next question start clean.
         QuizSpeechPlayer.stop()
         submitting = true
-        error = false
+        errorText = null
         needsSelection = false
         // Use the press time, not the time after storage I/O, so a tap made
         // just before the deadline still counts.
@@ -1912,7 +2240,9 @@ private fun QuizQuestionPage(
                 }
                 is QuizChallenge.AnswerOutcome.Failed -> {
                     submitting = false
-                    error = true
+                    // Empty means "no human message": the row shows its
+                    // generic submit error instead of staying silent.
+                    errorText = outcome.message.orEmpty()
                 }
             }
         }
@@ -1971,6 +2301,7 @@ private fun QuizQuestionPage(
                 )
                 BasicText(
                     when {
+                        serverScored -> stringResource(R.string.policy_quiz_server_hint)
                         penaltySeconds == null -> stringResource(
                             R.string.policy_quiz_points_hint_duration,
                             durationText(rewardSeconds),
@@ -1995,7 +2326,33 @@ private fun QuizQuestionPage(
             }
         }
         Spacer(Modifier.height(8.dp))
-        QuizFormatBanner(multiple = item.isMultipleChoice)
+        QuizFormatBanner(multiple = item.isMultipleChoice) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The speaking state and the navigation cue both sit beside the
+                // read control, so the child never has to look at the far
+                // bottom-left corner to understand what the icon is doing.
+                QuizSpeechHint(
+                    text = if (speaking) {
+                        stringResource(R.string.policy_quiz_speaking_hint)
+                    } else {
+                        stringResource(R.string.policy_quiz_question_scroll_hint)
+                    },
+                    modifier = Modifier.widthIn(max = 340.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                // Up from the first answer reaches the read control and Down
+                // comes straight back to it, skipping the prompt in both
+                // directions. The prompt stays reachable with Left.
+                QuizSpeechButton(
+                    speaking = speaking,
+                    enabled = !submitting,
+                    focusRequester = readFocus,
+                    previousFocus = null,
+                    nextFocus = optionFocuses.firstOrNull() ?: promptFocus,
+                    onClick = ::toggleSpeech,
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
         QuizQuestionBodyRouter(
             item = item,
@@ -2003,8 +2360,8 @@ private fun QuizQuestionPage(
             selectedIndices = selectedIndices,
             promptFocus = promptFocus,
             optionFocuses = optionFocuses,
-            confirmFocus = confirmFocus,
-            exitFocus = exitFocus,
+            afterOptionsFocus = if (item.isMultipleChoice) confirmFocus else exitFocus,
+            speechFocus = readFocus,
             onOptionClick = { index ->
                 if (item.isMultipleChoice) {
                     selectedIndices = if (index in selectedIndices) {
@@ -2024,27 +2381,28 @@ private fun QuizQuestionPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
-                when {
-                    error -> stringResource(R.string.policy_quiz_error)
-                    needsSelection -> stringResource(R.string.policy_quiz_select_at_least_one)
-                    else -> stringResource(R.string.policy_quiz_question_scroll_hint)
-                },
-                style = Type.Caption.copy(
-                    color = if (error || needsSelection) {
-                        Palette.Orange
-                    } else {
-                        Palette.SecondaryLabel
+            val failureText = errorText
+            if (failureText != null || needsSelection) {
+                // The navigation and speaking cues live beside the read
+                // control; only action errors stay next to the buttons.
+                BasicText(
+                    when {
+                        failureText == null -> stringResource(R.string.policy_quiz_select_at_least_one)
+                        failureText.isEmpty() -> stringResource(R.string.policy_quiz_error)
+                        else -> failureText
                     },
-                ),
-                modifier = Modifier.weight(1f),
-            )
+                    style = Type.Caption.copy(color = Palette.Orange),
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             if (item.isMultipleChoice) {
                 LockButton(
                     label = stringResource(R.string.policy_quiz_confirm_answer),
                     onClick = {
                         if (selectedIndices.isEmpty()) {
-                            error = false
+                            errorText = null
                             needsSelection = true
                         } else {
                             submit(selectedIndices.sorted(), false)
@@ -2071,7 +2429,8 @@ private fun QuizQuestionPage(
                 focusRequester = exitFocus,
                 enabled = !submitting,
                 // The exit button is the end of the chain: Up/Left goes back to
-                // the answers (or confirmation), Down/Right stays here.
+                // confirmation (multiple-choice) or the last answer (single),
+                // then the answers; Down/Right stays here.
                 onKey = linearDpadFocus(
                     previous = if (item.isMultipleChoice) {
                         confirmFocus
@@ -2085,19 +2444,113 @@ private fun QuizQuestionPage(
 }
 
 /**
- * The first row under the question header. The colored badge and the sentence
- * both repeat the format, so a child can tell an immediate single-choice commit
- * from a multi-select set that waits for the confirm button.
+ * One icon-only control for reading aloud. A speaker means "read this page";
+ * while the page is being read it becomes a stop square, so the child sees the
+ * current state without a separate switch. The icon is also the remembered
+ * automatic-reading choice: stop silences later pages, read restores automatic
+ * reading, so the last tap wins.
  */
 @Composable
-private fun QuizFormatBanner(multiple: Boolean) {
+private fun QuizSpeechButton(
+    speaking: Boolean,
+    enabled: Boolean,
+    focusRequester: FocusRequester,
+    previousFocus: FocusRequester?,
+    nextFocus: FocusRequester?,
+    onClick: () -> Unit,
+) {
+    Pressable(
+        onClick = onClick,
+        enabled = enabled,
+        focusRequester = focusRequester,
+        focusedScale = 1.05f,
+        onKey = linearDpadFocus(previous = previousFocus, next = nextFocus),
+        label = stringResource(
+            if (speaking) R.string.policy_quiz_stop_reading else R.string.policy_quiz_read_aloud,
+        ),
+        modifier = Modifier.size(48.dp),
+    ) { state ->
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(
+                    when {
+                        !enabled -> Palette.Fill.copy(alpha = 0.55f)
+                        state.focused -> Palette.Focus
+                        else -> Palette.Fill
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            val iconColor = when {
+                !enabled -> Palette.SecondaryLabel
+                state.focused -> Palette.OnFocus
+                else -> Palette.Label
+            }
+            Canvas(Modifier.size(22.dp)) {
+                val w = size.width
+                val h = size.height
+                if (speaking) {
+                    drawRoundRect(
+                        color = iconColor,
+                        topLeft = Offset(w * 0.18f, h * 0.18f),
+                        size = Size(w * 0.64f, h * 0.64f),
+                        cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    )
+                } else {
+                    val body = Path().apply {
+                        moveTo(w * 0.11f, h * 0.39f)
+                        lineTo(w * 0.34f, h * 0.39f)
+                        lineTo(w * 0.54f, h * 0.23f)
+                        lineTo(w * 0.54f, h * 0.77f)
+                        lineTo(w * 0.34f, h * 0.61f)
+                        lineTo(w * 0.11f, h * 0.61f)
+                        close()
+                    }
+                    drawPath(body, color = iconColor)
+                    drawArc(
+                        color = iconColor,
+                        startAngle = -55f,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.55f, h * 0.32f),
+                        size = Size(w * 0.22f, h * 0.36f),
+                        style = Stroke(width = w * 0.075f, cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = iconColor,
+                        startAngle = -55f,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.63f, h * 0.24f),
+                        size = Size(w * 0.31f, h * 0.52f),
+                        style = Stroke(width = w * 0.075f, cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The first row under the question header. The colored badge and the sentence
+ * both repeat the format, so a child can tell an immediate single-choice commit
+ * from a multi-select set that waits for the confirm button. The read control
+ * and its hint share the right end of the row.
+ */
+@Composable
+private fun QuizFormatBanner(multiple: Boolean, readControl: @Composable () -> Unit) {
     val accent = if (multiple) Palette.Orange else Palette.Green
+    // The banner keeps a fixed height so the answer body below does not shift
+    // between formats. The 48dp control fits inside it without vertical padding.
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(56.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(accent.copy(alpha = 0.16f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(start = 10.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -2134,7 +2587,24 @@ private fun QuizFormatBanner(multiple: Boolean) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        Spacer(Modifier.width(10.dp))
+        readControl()
     }
+}
+
+/** The read state or navigation cue shown immediately left of the read icon. */
+@Composable
+private fun QuizSpeechHint(text: String, modifier: Modifier = Modifier) {
+    BasicText(
+        text,
+        style = Type.Caption.copy(
+            color = Palette.SecondaryLabel,
+            textAlign = TextAlign.End,
+        ),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 /**
@@ -2337,8 +2807,15 @@ private fun QuizReviewScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     var serverError by remember { mutableStateOf<String?>(null) }
     val ready = !busy && !starting && !failed
-    val unlocked = localGrantedSeconds?.let { it > 0 }
-        ?: (run.earnedMinutes > 0 || run.earnedSeconds > 0)
+    // A unified QB run pays whole dispatched minutes out of the day's pool;
+    // sub-minute earnings stay banked and unlock nothing yet.
+    val unifiedRun = session.cloudRunUid != null
+    val unlocked = if (unifiedRun) {
+        run.earnedMinutes > 0
+    } else {
+        localGrantedSeconds?.let { it > 0 }
+            ?: (run.earnedMinutes > 0 || run.earnedSeconds > 0)
+    }
     // The reward film hands an unlocked round to its session on its own. The button below
     // already starts early; this only saves the extra press once the film has finished.
     var filmEnded by remember(session.id) { mutableStateOf(false) }
@@ -2392,7 +2869,12 @@ private fun QuizReviewScreen(
     LaunchedEffect(session.id) {
         if (session.status != QuizSessionStatus.SETTLING) return@LaunchedEffect
         delay(180)
-        if (run.earnedMinutes > 0 || run.earnedSeconds > 0) {
+        val granted = if (unifiedRun) {
+            run.earnedMinutes > 0
+        } else {
+            run.earnedMinutes > 0 || run.earnedSeconds > 0
+        }
+        if (granted) {
             QuizSfx.play(QuizSfx.Event.SETTLE)
             PolicyVoiceBus.emit(PolicyVoiceCue.QUIZ_SETTLE)
         } else {
@@ -2491,10 +2973,12 @@ private fun QuizReviewScreen(
                 // that stayed below the line (the threshold hint explains 0
                 // granted minutes).
                 label = stringResource(R.string.policy_quiz_report_score_label),
-                value = if (scoreV6 != null) {
-                    quizSecondsText(scoreV6.cappedSeconds)
-                } else {
-                    stringResource(R.string.policy_quiz_report_minutes_value, scoreMinutes)
+                value = when {
+                    scoreV6 != null -> quizSecondsText(scoreV6.cappedSeconds)
+                    // The unified judge reports exact seconds; minute wording
+                    // would hide a sub-minute credit.
+                    unifiedRun -> quizSecondsText(rawEarnedSeconds)
+                    else -> stringResource(R.string.policy_quiz_report_minutes_value, scoreMinutes)
                 },
                 color = scoreColor,
                 modifier = Modifier.weight(1f),
@@ -2723,6 +3207,8 @@ private fun QuizFeedbackPage(
     questionNumber: Int,
     total: Int,
     isLast: Boolean,
+    /** The final answer closes one group; the next screen is the extra-practice choice. */
+    finishGroupLabel: Boolean,
     rewardSeconds: Int,
     penaltySeconds: Int?,
     holdMs: Long,
@@ -2735,6 +3221,8 @@ private fun QuizFeedbackPage(
     var bodyFocused by remember(item.questionId) { mutableStateOf(false) }
     val bodyFocus = remember(item.questionId, submission.answeredAt) { FocusRequester() }
     val continueFocus = remember(item.questionId, submission.answeredAt) { FocusRequester() }
+    val readFocus = remember(item.questionId, submission.answeredAt) { FocusRequester() }
+    val speaking by QuizSpeechPlayer.speaking.collectAsState()
     val scrollStep = with(LocalDensity.current) { 84.dp.toPx() }
 
     val correct = submission.correct
@@ -2775,6 +3263,21 @@ private fun QuizFeedbackPage(
         },
     )
 
+    fun toggleSpeech() {
+        if (speaking) {
+            QuizSpeechPlayer.stop()
+            // Same remembered switch as the question page: a stop always keeps
+            // later pages silent, whether this reading was automatic or a
+            // manual replay.
+            QuizSessionStore.setSpeechAutoRead(false)
+        } else {
+            // The last toggle wins: a manual replay also restores automatic
+            // reading for later pages.
+            QuizSessionStore.setSpeechAutoRead(true)
+            QuizSpeechPlayer.speakAnswer(context, item, manual = true)
+        }
+    }
+
     fun close() {
         // Recompute from the clock instead of trusting the last polled state, so
         // a Back press or a late UI frame cannot skip the minimum stay.
@@ -2795,6 +3298,16 @@ private fun QuizFeedbackPage(
         }
     }
 
+    // With extra practice the last answer closes one group, not the round, so
+    // its feedback page hands over to the group-end choice on its own once the
+    // reading hold ends. Without this the child would have to press a button
+    // whose only effect is opening the dialog.
+    LaunchedEffect(item.questionId, submission.answeredAt, isLast, finishGroupLabel) {
+        if (!isLast || !finishGroupLabel) return@LaunchedEffect
+        while (remainingHoldSeconds(holdDeadlineAt) > 0) delay(100)
+        close()
+    }
+
     LaunchedEffect(item.questionId, submission.answeredAt) {
         withFrameNanos { }
         runCatching { bodyFocus.requestFocus() }
@@ -2811,54 +3324,97 @@ private fun QuizFeedbackPage(
             .fillMaxSize()
             .padding(horizontal = 32.dp, vertical = 16.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        // Fixed header slot: the read control hangs directly under the
+        // reward/penalty line at the same absolute spot as on the question
+        // page, so switching pages never moves it.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(96.dp),
         ) {
-            // The correct-answer mark reuses the published phone app's launcher icon (an apple
-            // with a check) so the reward the child sees on TV matches the phone app. The
-            // wrong/timeout mark keeps the drawn face.
-            if (correct) QuizRewardIcon(64.dp) else QuizOopsFace(64.dp)
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                BasicText(
-                    stringResource(R.string.policy_quiz_progress, questionNumber, total),
-                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                )
-                Spacer(Modifier.height(2.dp))
-                BasicText(
-                    title,
-                    style = Type.Title.copy(
-                        color = if (correct) QuizGold else QuizLoss,
-                    ),
-                )
-                Spacer(Modifier.height(2.dp))
-                BasicText(
-                    body,
-                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                )
-            }
-            if (correct) {
-                BasicText(
-                    stringResource(
-                        R.string.policy_quiz_feedback_points_duration,
-                        durationText(rewardSeconds),
-                    ),
-                    style = Type.Title.copy(color = QuizGold),
-                )
-            } else if (penaltySeconds != null) {
-                BasicText(
-                    if (penaltySeconds > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // The correct-answer mark reuses the published phone app's launcher icon (an apple
+                // with a check) so the reward the child sees on TV matches the phone app. The
+                // wrong/timeout mark keeps the drawn face.
+                if (correct) QuizRewardIcon(64.dp) else QuizOopsFace(64.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    BasicText(
+                        stringResource(R.string.policy_quiz_progress, questionNumber, total),
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(
+                        title,
+                        style = Type.Title.copy(
+                            color = if (correct) QuizGold else QuizLoss,
+                        ),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(
+                        body,
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    )
+                }
+                if (correct) {
+                    BasicText(
                         stringResource(
-                            R.string.policy_quiz_feedback_penalty_duration,
-                            durationText(penaltySeconds),
-                        )
+                            R.string.policy_quiz_feedback_points_duration,
+                            durationText(rewardSeconds),
+                        ),
+                        style = Type.Title.copy(color = QuizGold),
+                    )
+                } else if (penaltySeconds != null) {
+                    BasicText(
+                        if (penaltySeconds > 0) {
+                            stringResource(
+                                R.string.policy_quiz_feedback_penalty_duration,
+                                durationText(penaltySeconds),
+                            )
+                        } else {
+                            stringResource(R.string.policy_quiz_feedback_no_penalty)
+                        },
+                        style = Type.Title.copy(
+                            color = if (penaltySeconds > 0) QuizLoss else Palette.SecondaryLabel,
+                        ),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 48.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Keep the hint beside the icon on both quiz pages, so it no
+                // longer sits alone in the bottom-left corner.
+                QuizSpeechHint(
+                    text = if (speaking) {
+                        stringResource(R.string.policy_quiz_speaking_hint)
                     } else {
-                        stringResource(R.string.policy_quiz_feedback_no_penalty)
+                        stringResource(R.string.policy_quiz_feedback_scroll_hint)
                     },
-                    style = Type.Title.copy(
-                        color = if (penaltySeconds > 0) QuizLoss else Palette.SecondaryLabel,
-                    ),
+                    modifier = Modifier.widthIn(max = 340.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                // Up from the explanation reaches the read control; Down
+                // returns directly to Continue. While the minimum stay is
+                // counting down that button is disabled, so fall back to the
+                // explanation instead of dropping focus.
+                QuizSpeechButton(
+                    speaking = speaking,
+                    enabled = !busy,
+                    focusRequester = readFocus,
+                    previousFocus = null,
+                    nextFocus = if (!busy && holdRemaining == 0) {
+                        continueFocus
+                    } else {
+                        bodyFocus
+                    },
+                    onClick = ::toggleSpeech,
                 )
             }
         }
@@ -2885,9 +3441,10 @@ private fun QuizFeedbackPage(
                         key == NativeKeyEvent.KEYCODE_DPAD_RIGHT
                     if (!arrow) return@onKeyEvent false
                     if (event.type == KeyEventType.KeyDown) {
-                        // Any arrow can reach the continue button: Left/Right jump
-                        // there at once, while Up/Down keep scrolling first so a
-                        // long explanation can still be read. Only OK confirms.
+                        // Up/Down keep scrolling while there is more to read.
+                        // Up at the top is the only way into the read control,
+                        // so the normal scroll path never hits it by accident;
+                        // Left/Right and the end of the page reach continue.
                         val firstPress = event.nativeKeyEvent.repeatCount == 0
                         when {
                             key == NativeKeyEvent.KEYCODE_DPAD_LEFT ||
@@ -2901,6 +3458,9 @@ private fun QuizFeedbackPage(
                                         spring(dampingRatio = 1f, stiffness = 500f),
                                     )
                                 }
+                            }
+                            key == NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                                if (firstPress) runCatching { readFocus.requestFocus() }
                             }
                             key == NativeKeyEvent.KEYCODE_DPAD_DOWN &&
                                 scroll.value < scroll.maxValue -> {
@@ -2968,6 +3528,16 @@ private fun QuizFeedbackPage(
                     )
                 }
             }
+            if (item.listenText.isNotBlank()) {
+                // Listening rounds reveal the transcript only after the server
+                // judged the answer, mirroring the phone feedback page.
+                FeedbackSection(stringResource(R.string.policy_quiz_review_listen_text)) {
+                    BasicText(
+                        item.listenText,
+                        style = Type.Body.copy(color = Palette.SecondaryLabel),
+                    )
+                }
+            }
             if (item.explanation.isNotBlank()) {
                 FeedbackSection(stringResource(R.string.policy_quiz_review_solution)) {
                     BasicText(
@@ -2982,26 +3552,26 @@ private fun QuizFeedbackPage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText(
-                if (error) {
-                    stringResource(R.string.policy_quiz_error)
-                } else {
-                    stringResource(R.string.policy_quiz_feedback_scroll_hint)
-                },
-                style = Type.Caption.copy(
-                    color = if (error) Palette.Orange else Palette.SecondaryLabel,
-                ),
-                modifier = Modifier.weight(1f),
-            )
+            if (error) {
+                // The reading cue and hint belong to the read control above;
+                // the bottom row only reports a failed continue.
+                BasicText(
+                    stringResource(R.string.policy_quiz_error),
+                    style = Type.Caption.copy(color = Palette.Orange),
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             LockButton(
                 label = if (holdRemaining > 0) {
                     stringResource(R.string.policy_quiz_feedback_wait, holdRemaining)
                 } else {
                     stringResource(
-                        if (isLast) {
-                            R.string.policy_quiz_view_result
-                        } else {
-                            R.string.policy_quiz_feedback_continue
+                        when {
+                            isLast && finishGroupLabel -> R.string.policy_quiz_finish_group
+                            isLast -> R.string.policy_quiz_view_result
+                            else -> R.string.policy_quiz_feedback_continue
                         },
                     )
                 },
@@ -3010,9 +3580,9 @@ private fun QuizFeedbackPage(
                 focusRequester = continueFocus,
                 primary = true,
                 enabled = !busy && holdRemaining == 0,
-                // Up/Left returns to the explanation; Down/Right stays on the
-                // only button instead of searching the page for another one.
-                onKey = linearDpadFocus(previous = bodyFocus),
+                // Left returns to the explanation; Up goes straight to the
+                // read control, so a deliberate re-read needs one press.
+                onKey = linearDpadFocus(previous = bodyFocus, up = readFocus),
             )
         }
     }
@@ -3185,7 +3755,13 @@ private fun starPath(center: Offset, outer: Float, inner: Float): Path {
 }
 
 @Composable
-private fun QuizExitConfirm(onCancel: () -> Unit, onConfirm: () -> Unit) {
+private fun QuizExitConfirm(
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    keepProgress: Boolean = false,
+    busy: Boolean = false,
+    error: String? = null,
+) {
     val cancelFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -3211,12 +3787,28 @@ private fun QuizExitConfirm(onCancel: () -> Unit, onConfirm: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             BasicText(
-                stringResource(R.string.policy_quiz_exit_body),
+                stringResource(
+                    if (keepProgress) {
+                        R.string.policy_quiz_exit_body_keep
+                    } else {
+                        R.string.policy_quiz_exit_body
+                    },
+                ),
                 style = Type.Body.copy(
                     color = Palette.SecondaryLabel,
                     textAlign = TextAlign.Center,
                 ),
             )
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                BasicText(
+                    error,
+                    style = Type.Caption.copy(
+                        color = Palette.Red,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LockButton(
@@ -3225,13 +3817,21 @@ private fun QuizExitConfirm(onCancel: () -> Unit, onConfirm: () -> Unit) {
                     width = 180.dp,
                     focusRequester = cancelFocus,
                     primary = true,
+                    enabled = !busy,
                     onKey = linearDpadFocus(next = confirmFocus),
                 )
                 LockButton(
-                    label = stringResource(R.string.policy_quiz_exit_confirm),
+                    label = stringResource(
+                        when {
+                            busy -> R.string.policy_quiz_exit_ending
+                            keepProgress -> R.string.policy_quiz_exit
+                            else -> R.string.policy_quiz_exit_confirm
+                        },
+                    ),
                     onClick = onConfirm,
                     width = 200.dp,
                     focusRequester = confirmFocus,
+                    enabled = !busy,
                     onKey = linearDpadFocus(previous = cancelFocus),
                 )
             }

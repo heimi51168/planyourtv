@@ -17,11 +17,9 @@ class LocalDayGroupsTest {
         days: List<Int>,
         studyLimit: Int? = null,
         entertainmentLimit: Int? = null,
-        studyWindows: List<LocalTimeWindow> = listOf(allDay),
         entertainmentWindows: List<LocalTimeWindow> = listOf(allDay),
     ) = LocalDayGroup(
         days = days,
-        studyWindows = studyWindows,
         studyDailyLimitMinutes = studyLimit,
         entertainmentWindows = entertainmentWindows,
         entertainmentDailyLimitMinutes = entertainmentLimit,
@@ -124,8 +122,8 @@ class LocalDayGroupsTest {
     }
 
     @Test
-    fun emptyWindowsCloseACategoryAndAllDayStaysOpen() {
-        val closedEntertainment = rules(
+    fun emptyWindowClosesStudyAndEntertainment() {
+        val closed = rules(
             listOf(
                 group(
                     listOf(1, 2, 3, 4, 5, 6, 7),
@@ -134,19 +132,13 @@ class LocalDayGroupsTest {
                 ),
             ),
         )
-        assertTrue(closedEntertainment.entertainmentWindowsFor(1).isEmpty())
-        // Study is still open, so the schedule stays usable; entertainment is only closed.
-        assertTrue(closedEntertainment.isUsable)
-
-        val closedBoth = closedEntertainment.copy(
-            dayGroups = closedEntertainment.dayGroups.map { it.copy(studyWindows = emptyList()) },
-        )
-        assertFalse(closedBoth.hasAnyWindow)
-        assertFalse(closedBoth.isUsable)
+        assertTrue(closed.entertainmentWindowsFor(1).isEmpty())
+        assertFalse(closed.hasAnyWindow)
+        assertFalse(closed.isUsable)
     }
 
     @Test
-    fun eachCategoryAcceptsOnlyOneWindow() {
+    fun eachGroupAcceptsOnlyOneWindow() {
         val two = rules(
             listOf(
                 group(
@@ -162,7 +154,7 @@ class LocalDayGroupsTest {
         assertEquals(LocalRulesError.TOO_MANY_WINDOWS, two.validationError())
 
         val overlap = rules(
-            listOf(group(listOf(1, 2, 3, 4, 5, 6, 7), studyWindows = listOf(
+            listOf(group(listOf(1, 2, 3, 4, 5, 6, 7), entertainmentWindows = listOf(
                 LocalTimeWindow(0, 600),
                 LocalTimeWindow(300, 900),
             ))),

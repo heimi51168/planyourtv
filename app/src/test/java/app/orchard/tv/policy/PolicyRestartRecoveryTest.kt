@@ -6,9 +6,11 @@ import app.orchard.tv.system.BootOpen
 import com.planyourtv.policy.AccessMode
 import com.planyourtv.policy.GuardStatus
 import com.planyourtv.policy.LocalRules
+import com.planyourtv.policy.LocalRuleSets
 import com.planyourtv.policy.LocalSessionEnd
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicyActivation
+import com.planyourtv.policy.PolicyConfig
 import com.planyourtv.policy.PolicySessionOrigin
 import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.PolicyStateRepository
@@ -32,6 +34,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import java.time.LocalDate
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * V37: the process is assumed to die at any time. These tests rebuild the engine from storage the
@@ -68,7 +71,7 @@ class PolicyRestartRecoveryTest {
     }
 
     private fun startRuntime() {
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         LocalPolicyRuntime.activate()
@@ -78,7 +81,7 @@ class PolicyRestartRecoveryTest {
     private fun restartProcess() {
         LocalPolicyRuntime.debugSimulateProcessRestart()
         powerManager().setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
     }
 
     @Test
@@ -144,9 +147,37 @@ class PolicyRestartRecoveryTest {
         )
         assertEquals(SessionState.PENDING, state().sessionState)
 
+        // The process dies before the child confirms. A cold start re-enters the hosted
+        // partition the way PolicyModeCoordinator does (enterHostedMode), which advances the
+        // policy epoch: the snapshot armed under the previous epoch cannot be trusted after
+        // the restart and is dropped instead of being re-presented as an armed gate.
         restartProcess()
-        LocalPolicyRuntime.setSource(PolicySource.HOSTED)
+        // PolicyModeCoordinator attaches the guard (activate) before the remote rule pass
+        // enters the hosted partition; a deactivated executor refuses every start.
+        LocalPolicyRuntime.activate()
+        assertTrue(
+            LocalPolicyRuntime.enterHostedMode(
+                LocalRuleSets.from(rules()),
+                version = 1L,
+                subjectId = 0L,
+            ),
+        )
+        assertEquals(SessionState.IDLE, state().sessionState)
 
+        // The REST grant poll sees the same unconsumed record and arms the gate again; it must
+        // still wait for the child's confirmation instead of starting the session by itself.
+        assertEquals(
+            SessionStartResult.Pending,
+            LocalPolicyRuntime.armRemoteManualSessionFromGrant(
+                PolicyConfig(
+                    recordId = 42,
+                    totalSeconds = 600L,
+                    costSeconds = 0L,
+                    status = 1,
+                    validWindowSeconds = 300L,
+                ),
+            ),
+        )
         assertEquals(SessionState.PENDING, state().sessionState)
         assertEquals(600L, state().totalSeconds)
     }
@@ -186,7 +217,7 @@ class PolicyRestartRecoveryTest {
     private fun restartProcessWithoutLiftingTheScreen() {
         LocalPolicyRuntime.debugSimulateProcessRestart()
         powerManager().setIsInteractive(false)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.planyourtv.policy.AccessMode
 import com.planyourtv.policy.Activation
 import com.planyourtv.policy.CloudMember
 import com.planyourtv.policy.CloudPinApplyResult
+import com.planyourtv.policy.HostedEntitlement
 import com.planyourtv.policy.LocalRuleSets
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.PolicyConfig
@@ -25,6 +26,8 @@ import com.planyourtv.policy.RemotePolicyCodec
 import com.planyourtv.policy.RemotePolicyMode
 import com.planyourtv.policy.RuleUsageCodec
 import com.planyourtv.policy.RuleUsageEvent
+import com.planyourtv.policy.StudyFocusCodec
+import com.planyourtv.policy.StudyFocusEvent
 import com.planyourtv.policy.quiz.RemoteQuizConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +61,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /** One row of the TV app inventory sent to the phone/parent backend. */
 data class PolicyAppUpload(
@@ -103,12 +107,18 @@ data class QuizSettlement(
  * for this exchange, so the wheel upper bound is `maxFruitHundredths / 100` whole fruits.
  * [canUnlock] folds config switches, check-in, threshold, quota, window and rest, so a false
  * value hides the route instead of offering an exchange the backend would reject.
+ *
+ * [balanceType] / [balanceTypeLabel] name the single configured expenditure account. [blockers]
+ * are the parent-side reasons `canUnlock` is false; the TV shows them verbatim instead of
+ * reducing every refusal to "not enough fruit".
  */
 data class HostedFruitContext(
     val learnerId: Long,
     val memberEnabled: Boolean,
     val deviceEnabled: Boolean,
     val exchangeRate: Int,
+    val balanceType: String,
+    val balanceTypeLabel: String,
     val availableFruitHundredths: Long,
     val maxFruitHundredths: Long,
     val maxMinutes: Int,
@@ -119,9 +129,17 @@ data class HostedFruitContext(
     val maxWholeFruits: Int
         get() = (maxFruitHundredths / 100L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
+    /**
+     * The product-level switch: the parent has not disabled fruit exchange and this device is
+     * allowed to use that unlock method. Unlike [routeEnabled] this stays true when the child
+     * has no fruit yet, so the TV can keep the row visible and explain the blocker on tap.
+     */
+    val featureEnabled: Boolean
+        get() = memberEnabled && deviceEnabled &&
+            exchangeRate in FruitFactsRange.MIN_RATE..FruitFactsRange.MAX_RATE
+
     val routeEnabled: Boolean
-        get() = memberEnabled && deviceEnabled && canUnlock &&
-            exchangeRate in FruitFactsRange.MIN_RATE..FruitFactsRange.MAX_RATE &&
+        get() = featureEnabled && canUnlock &&
             // The TV only spends whole fruits. A positive but sub-fruit ceiling (rate > 1 and
             // less than one fruit available) is a valid parent-side exchange on the phone, but
             // it would render a wheel with no selectable value here.
@@ -139,6 +157,82 @@ internal object FruitFactsRange {
 data class HostedFruitOutcome(
     val minutes: Int,
     val message: String?,
+)
+
+/** What the TV shows after a device-initiated direct unlock. */
+data class HostedDirectOutcome(
+    val minutes: Int,
+    val message: String?,
+    val usageRecordId: Long,
+)
+
+/** Server result after the TV finished a study round and the reward was booked. */
+data class HostedStudyRewardOutcome(
+    val earnedSeconds: Int,
+    val earnedMinutes: Int,
+    val alreadyGranted: Boolean,
+    val usageRecordId: Long,
+    val message: String?,
+)
+
+/**
+ * One membership term the family can buy from the TV (2026-11-27).
+ *
+ * [amountCents] and [originalPriceCents] are cents; [bonusDays] > 0 means this term is a
+ * renewal bonus the backend already priced in, and [renewalEndDate] is the resulting end date
+ * after paying. The TV only displays these server-owned values.
+ */
+data class TerminalRenewalPlan(
+    val code: String,
+    val label: String,
+    val amountCents: Int,
+    val originalPriceCents: Int,
+    val sellingPoints: String?,
+    val membershipType: String?,
+    val bonusDays: Int,
+    val renewalEndDate: String?,
+)
+
+/**
+ * The short-lived terminal renewal session, exchanged with this TV's device credential.
+ * [sessionToken] must never be persisted or logged: it only authenticates the three
+ * `/payments/terminal/` endpoints for [expiresIn] seconds.
+ */
+data class TerminalRenewalSession(
+    val sessionToken: String,
+    val expiresIn: Long,
+    val familyName: String?,
+    val plans: List<TerminalRenewalPlan>,
+    val currentEndDate: String?,
+    val currentActive: Boolean,
+    val currentLifetime: Boolean,
+    val currentTier: String?,
+    val firstVipPurchase: Boolean,
+)
+
+/** A WeChat Native order. [codeUrl] is the QR payload and is never logged or persisted. */
+data class TerminalRenewalOrder(
+    val orderNo: String,
+    val amountCents: Int,
+    val codeUrl: String,
+    val expiresAt: String?,
+    val currentEndDate: String?,
+    val currentActive: Boolean,
+    val currentLifetime: Boolean,
+    val familyName: String?,
+)
+
+/** Order status as seen by the QR screen; only the WeChat callback can set [paid]. */
+data class TerminalRenewalStatus(
+    val orderNo: String,
+    val status: String,
+    val paid: Boolean,
+    val amountCents: Int,
+    val expiresAt: String?,
+    val currentEndDate: String?,
+    val currentActive: Boolean,
+    val currentLifetime: Boolean,
+    val familyName: String?,
 )
 
 /**
@@ -174,6 +268,13 @@ object PolicyCloud : PolicySyncHost {
     private const val STATUS_ACTIVE = "ACTIVE"
     const val DEVICE_TYPE = "TV_APP"
     private const val TIMEOUT_MS = 5_000
+    /**
+     * `configured-apps` aggregates the child's apps, quotas, daily counters and the whole
+     * wallpaper catalogue; on the dev LAN it has been measured at 2.4-5.4 s. The 5 s default
+     * aborted the response right after binding and left the TV on the previous cache until the
+     * 10-minute periodic sync. Give this one endpoint room for the backend's tail latency.
+     */
+    private const val CONFIGURED_APPS_TIMEOUT_MS = 20_000
     /** The settlement dispatch waits up to 12 s for the TV ACK before it answers. */
     private const val SETTLE_TIMEOUT_MS = 25_000
     private const val ENROLL_RETRY_MS = 10_000L
@@ -296,6 +397,13 @@ object PolicyCloud : PolicySyncHost {
                 return@withLock Result.failure(IOException("deviceNo is empty"))
             }
             val token = PolicyRuntime.deviceToken()
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event(
+                    "link.state",
+                    "device" to deviceNo,
+                    "hasToken" to token.isNotBlank(),
+                )
+            }
             if (token.isBlank()) return@withLock enroll(deviceNo, null)
             val state = queryEnrollmentStatus(deviceNo, token)
             val error = state.exceptionOrNull()
@@ -310,6 +418,13 @@ object PolicyCloud : PolicySyncHost {
     private suspend fun enroll(deviceNo: String, previousToken: String?): Result<LinkState> {
         if (SystemClock.elapsedRealtime() < enrollNextAttemptAt) {
             return Result.failure(IOException("device credential enrollment is cooling down"))
+        }
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event(
+                "link.enroll",
+                "device" to deviceNo,
+                "renew" to !previousToken.isNullOrBlank(),
+            )
         }
         return try {
             val body = JSONObject().put("deviceNo", deviceNo)
@@ -337,6 +452,9 @@ object PolicyCloud : PolicySyncHost {
             }
             val now = SystemClock.elapsedRealtime()
             Log.i(TAG, "link v2 credential enrolled: status=$status")
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event("link.enroll.ok", "device" to deviceNo, "status" to status)
+            }
             Result.success(
                 LinkState(
                     active = status == STATUS_ACTIVE,
@@ -349,6 +467,13 @@ object PolicyCloud : PolicySyncHost {
         } catch (error: Throwable) {
             enrollNextAttemptAt = SystemClock.elapsedRealtime() + ENROLL_RETRY_MS
             Log.w(TAG, "link v2 enrollment failed", error)
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event(
+                    "link.enroll.fail",
+                    "device" to deviceNo,
+                    "error" to error.javaClass.simpleName,
+                )
+            }
             Result.failure(error)
         }
     }
@@ -377,16 +502,32 @@ object PolicyCloud : PolicySyncHost {
                 throw IOException("enroll status returned an invalid status")
             }
             val now = SystemClock.elapsedRealtime()
+            val bound = data.optBoolean("bound", false)
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event(
+                    "link.status",
+                    "device" to deviceNo,
+                    "status" to status,
+                    "bound" to bound,
+                )
+            }
             Result.success(
                 LinkState(
                     active = status == STATUS_ACTIVE,
-                    bound = data.optBoolean("bound", false),
+                    bound = bound,
                     pairCode = if (status == STATUS_PENDING) parsePairCode(data, now) else null,
                 ),
             )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event(
+                    "link.status.fail",
+                    "device" to deviceNo,
+                    "error" to error.javaClass.simpleName,
+                )
+            }
             Result.failure(error)
         }
     }
@@ -510,6 +651,29 @@ object PolicyCloud : PolicySyncHost {
         runCatching {
             val body = JSONObject().put("guardStatus", 1)
             request("POST", "/devices/report/guard-status", authToken(), body)
+            Unit
+        }
+    }
+
+    /**
+     * Reports the hosted force-lock state to the device row the phone lists. Only the TV knows
+     * the real lease, so every start, remote unlock, natural expiry and restart mirrors it here.
+     * The backend keeps the previous value when the fields are absent; this build always sends
+     * both, including an explicit unlock, so a stale row cannot survive.
+     */
+    suspend fun reportForceLockState(
+        deviceNo: String,
+        locked: Boolean,
+        untilEpochMs: Long,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(deviceNo.isNotBlank()) { "deviceNo is empty" }
+            val body = JSONObject()
+                .put("guardStatus", 1)
+                .put("source", "tv_force_lock")
+                .put("forceLockStatus", if (locked) 1 else 0)
+            if (locked && untilEpochMs > 0L) body.put("forceLockUntil", untilEpochMs)
+            request("POST", "/devices/report/status-sync", authToken(), body)
             Unit
         }
     }
@@ -745,15 +909,46 @@ object PolicyCloud : PolicySyncHost {
      */
     suspend fun fetchConfiguredApps(learnerId: Long): Result<JSONObject> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            if (PolicyFlowTrace.enabled()) {
+                PolicyFlowTrace.event("wallpaper.fetch", "learner" to learnerId)
+            }
+            val startedAt = SystemClock.elapsedRealtime()
+            val outcome = runCatching {
                 val json = request(
                     "GET",
                     "/devices/current/configured-apps?learnerId=$learnerId",
                     authToken(),
+                    readTimeoutMs = CONFIGURED_APPS_TIMEOUT_MS,
                 )
                 json.optJSONObject("result")
                     ?: throw IOException("configured-apps result missing")
             }
+            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            if (PolicyFlowTrace.enabled()) {
+                outcome
+                    .onSuccess { result ->
+                        PolicyFlowTrace.event(
+                            "wallpaper.fetch.ok",
+                            "learner" to learnerId,
+                            "member" to result.optLong("learnerId", 0L),
+                            "schema" to result.optInt("wallpaperMediaSchema", 4),
+                            "theme" to result.optString("wallpaperTheme", ""),
+                            "rotate" to result.optString("wallpaperRotateMode", ""),
+                            "playlistSet" to result.opt("wallpaperPlaylistSet"),
+                            "playlist" to (result.optJSONArray("wallpaperPlaylist")?.length() ?: -1),
+                            "ms" to elapsedMs,
+                        )
+                    }
+                    .onFailure { error ->
+                        PolicyFlowTrace.event(
+                            "wallpaper.fetch.fail",
+                            "learner" to learnerId,
+                            "error" to error.javaClass.simpleName,
+                            "ms" to elapsedMs,
+                        )
+                    }
+            }
+            outcome
         }
 
     /**
@@ -817,6 +1012,193 @@ object PolicyCloud : PolicySyncHost {
         }
     }
 
+    /**
+     * TV-initiated direct use (2026-11-28): the backend validates the member's direct-start
+     * switch, daily count, watch duration, quota/window/rest and writes the `free_unlock`
+     * record, then dispatches `start_session` while this call waits for the TV ACK.
+     */
+    suspend fun executeFreeUnlock(
+        deviceNo: String,
+        learnerId: Long,
+    ): Result<HostedDirectOutcome> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (deviceNo.isBlank()) throw IOException("deviceNo is empty")
+            if (learnerId <= 0L) throw IOException("learnerId is empty")
+            val body = JSONObject().put("learnerId", learnerId)
+            val result = request(
+                "POST",
+                "/devices/$deviceNo/free-unlock",
+                authToken(),
+                body,
+                readTimeoutMs = SETTLE_TIMEOUT_MS,
+            ).optJSONObject("result")
+                ?: throw IOException("free unlock returned no result")
+            HostedDirectOutcome(
+                minutes = result.optInt("grantedMinutes", result.optInt("minutes", 0)),
+                message = result.optString("message", "").trim().ifEmpty { null },
+                usageRecordId = result.optLong("usageRecordId", 0L),
+            )
+        }
+    }
+
+    /**
+     * TV study completion (2026-11-28). The TV ran the study timer locally and reports the
+     * stable round id plus studied seconds; the backend validates the current study config,
+     * writes `study_reward`, consumes the daily count and dispatches the granted session.
+     */
+    suspend fun settleStudyReward(
+        deviceNo: String,
+        learnerId: Long,
+        sessionId: String,
+        studiedSeconds: Int,
+        studyPackage: String,
+    ): Result<HostedStudyRewardOutcome> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (deviceNo.isBlank()) throw IOException("deviceNo is empty")
+            if (learnerId <= 0L) throw IOException("learnerId is empty")
+            if (sessionId.isBlank()) throw IOException("sessionId is empty")
+            if (studiedSeconds <= 0) throw IOException("studiedSeconds is invalid")
+            if (studyPackage.isBlank()) throw IOException("studyPackage is empty")
+            val body = JSONObject()
+                .put("sessionId", sessionId)
+                .put("learnerId", learnerId)
+                .put("studiedSeconds", studiedSeconds)
+                .put("studyPackage", studyPackage)
+            val result = request(
+                "POST",
+                "/devices/$deviceNo/study-reward",
+                authToken(),
+                body,
+                readTimeoutMs = SETTLE_TIMEOUT_MS,
+                // Same OWASP CRS 943120 reason as quiz settlement: a JSON `sessionId`
+                // without Referer is rejected by the preview WAF.
+                referer = apiBase,
+            ).optJSONObject("result")
+                ?: throw IOException("study reward returned no result")
+            val earnedSeconds = result.optInt(
+                "earnedSeconds",
+                result.optInt("durationSeconds", result.optInt("earnedMinutes", 0) * 60),
+            )
+            HostedStudyRewardOutcome(
+                earnedSeconds = earnedSeconds,
+                earnedMinutes = result.optInt("earnedMinutes", earnedSeconds / 60),
+                alreadyGranted = result.optBoolean("alreadyGranted", false),
+                usageRecordId = result.optLong("usageRecordId", 0L),
+                message = result.optString("message", "").trim().ifEmpty { null },
+            )
+        }
+    }
+
+    /**
+     * Terminal renewal (2026-11-27): exchange this TV's device credential for a 30-minute
+     * `rns_` session bound to the device's family. The response also carries the purchasable
+     * membership terms, so the TV never needs the USER-only `/payments/plans`.
+     */
+    suspend fun createTerminalRenewalSession(): Result<TerminalRenewalSession> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val result = request("POST", "/payments/terminal/sessions", authToken())
+                    .optJSONObject("result")
+                    ?: throw IOException("terminal session returned no result")
+                val token = result.optString("sessionToken", "").trim()
+                if (token.isEmpty()) throw IOException("terminal session missing token")
+                val plans = ArrayList<TerminalRenewalPlan>()
+                val rawPlans = result.optJSONArray("plans")
+                if (rawPlans != null) {
+                    for (i in 0 until rawPlans.length()) {
+                        val plan = rawPlans.optJSONObject(i) ?: continue
+                        val code = plan.optString("code", "").trim()
+                        if (code.isEmpty()) continue
+                        plans += TerminalRenewalPlan(
+                            code = code,
+                            label = plan.optString("label", "").trim().ifEmpty { code },
+                            amountCents = plan.optInt("amountCents", 0),
+                            originalPriceCents = plan.optInt("originalPriceCents", 0),
+                            sellingPoints = plan.optString("sellingPoints", "").trim()
+                                .ifEmpty { null },
+                            membershipType = plan.optString("membershipType", "").trim()
+                                .ifEmpty { null },
+                            bonusDays = plan.optInt("bonusDays", 0),
+                            renewalEndDate = plan.optString("renewalEndDate", "").trim()
+                                .ifEmpty { null },
+                        )
+                    }
+                }
+                TerminalRenewalSession(
+                    sessionToken = token,
+                    expiresIn = result.optLong("expiresIn", 0L),
+                    familyName = result.optString("familyName", "").trim().ifEmpty { null },
+                    plans = plans,
+                    currentEndDate = result.optString("currentEndDate", "").trim()
+                        .ifEmpty { null },
+                    currentActive = result.optBoolean("currentActive", false),
+                    currentLifetime = result.optBoolean("currentLifetime", false),
+                    currentTier = result.optString("currentTier", "").trim().ifEmpty { null },
+                    firstVipPurchase = result.optBoolean("firstVipPurchase", false),
+                )
+            }
+        }
+
+    /**
+     * Create one WeChat Native order for the chosen term. [sessionToken] is the `rns_` value
+     * from [createTerminalRenewalSession]; the response carries the QR payload.
+     */
+    suspend fun createTerminalRenewalOrder(
+        sessionToken: String,
+        planCode: String,
+    ): Result<TerminalRenewalOrder> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (sessionToken.isBlank()) throw IOException("renewal session missing")
+            if (planCode.isBlank()) throw IOException("planCode is empty")
+            val body = JSONObject().put("planCode", planCode)
+            val result = request("POST", "/payments/terminal/orders", sessionToken, body)
+                .optJSONObject("result")
+                ?: throw IOException("terminal order returned no result")
+            val orderNo = result.optString("orderNo", "").trim()
+            if (orderNo.isEmpty()) throw IOException("terminal order missing orderNo")
+            val codeUrl = result.optString("codeUrl", "").trim()
+            if (codeUrl.isEmpty()) throw IOException("terminal order missing codeUrl")
+            TerminalRenewalOrder(
+                orderNo = orderNo,
+                amountCents = result.optInt("amountCents", 0),
+                codeUrl = codeUrl,
+                expiresAt = result.optString("expiresAt", "").trim().ifEmpty { null },
+                currentEndDate = result.optString("currentEndDate", "").trim().ifEmpty { null },
+                currentActive = result.optBoolean("currentActive", false),
+                currentLifetime = result.optBoolean("currentLifetime", false),
+                familyName = result.optString("familyName", "").trim().ifEmpty { null },
+            )
+        }
+    }
+
+    /** Read-only order status. The WeChat callback owns payment; this endpoint only reports it. */
+    suspend fun getTerminalRenewalOrder(
+        sessionToken: String,
+        orderNo: String,
+    ): Result<TerminalRenewalStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (sessionToken.isBlank()) throw IOException("renewal session missing")
+            if (orderNo.isBlank()) throw IOException("orderNo is empty")
+            val result = request(
+                "GET",
+                "/payments/terminal/orders/${URLEncoder.encode(orderNo, Charsets.UTF_8.name())}",
+                sessionToken,
+            ).optJSONObject("result")
+                ?: throw IOException("terminal order status returned no result")
+            TerminalRenewalStatus(
+                orderNo = result.optString("orderNo", orderNo),
+                status = result.optString("status", "").trim(),
+                paid = result.optBoolean("paid", false),
+                amountCents = result.optInt("amountCents", 0),
+                expiresAt = result.optString("expiresAt", "").trim().ifEmpty { null },
+                currentEndDate = result.optString("currentEndDate", "").trim().ifEmpty { null },
+                currentActive = result.optBoolean("currentActive", false),
+                currentLifetime = result.optBoolean("currentLifetime", false),
+                familyName = result.optString("familyName", "").trim().ifEmpty { null },
+            )
+        }
+    }
+
     private fun parseFruitContext(result: JSONObject, learnerId: Long): HostedFruitContext {
         val returnedLearner = result.optLong("learnerId", 0L)
         if (returnedLearner != learnerId) {
@@ -848,6 +1230,10 @@ object PolicyCloud : PolicySyncHost {
             memberEnabled = result.optBoolean("memberEnabled", false),
             deviceEnabled = result.optBoolean("deviceEnabled", false),
             exchangeRate = rate,
+            // Display-only metadata: an older backend may omit both. The UI then falls back to
+            // the generic balance line, never to a guessed account name.
+            balanceType = result.optString("balanceType", "").trim(),
+            balanceTypeLabel = result.optString("balanceTypeLabel", "").trim().take(40),
             availableFruitHundredths = available.coerceIn(0L, FruitFactsRange.MAX_HUNDREDTHS),
             maxFruitHundredths = maxFruit.coerceIn(0L, FruitFactsRange.MAX_HUNDREDTHS),
             maxMinutes = result.optInt("maxMinutes", 0).coerceAtLeast(0),
@@ -934,6 +1320,18 @@ object PolicyCloud : PolicySyncHost {
                     activeMemberIcon = result.optString("activeMemberIcon", "").trim(),
                     members = parseCloudMembers(result.optJSONArray("members")),
                 )
+                // Membership entitlement projection (2026-11-28): cache it in HOSTED and let it
+                // gray out the unlock panel. The server's 4001 remains the real boundary; a
+                // missing field means an older backend, so do not gate in that case.
+                parseHostedEntitlement(result.optJSONObject("entitlement"))?.let {
+                    if (LocalPolicyRuntime.setHostedEntitlement(it)) {
+                        PolicyFlowTrace.event(
+                            "config.entitlement",
+                            "deviceControl" to it.deviceControl,
+                            "tier" to it.tierLabel.ifBlank { it.tier },
+                        )
+                    }
+                }
                 // The periodic policy poll and the MQTT-triggered sync both go through this
                 // fetch. Apply the quiz node here so a remote switch reaches the lock screen
                 // without reopening the local quiz page; callers that apply it again are
@@ -951,6 +1349,35 @@ object PolicyCloud : PolicySyncHost {
                 }
             }
         }
+
+    /**
+     * Reads the optional family entitlement from `/devices/current/config`.
+     * Missing fields are the old-backend / unbound case and must stay "unknown" (no gate),
+     * never a default of false that would grey every route on a local TV.
+     */
+    private fun parseHostedEntitlement(json: JSONObject?): HostedEntitlement? {
+        if (json == null || !json.has("deviceControl")) return null
+        return HostedEntitlement(
+            deviceControl = json.optBoolean("deviceControl", false),
+            tier = json.optNullableString("tier"),
+            tierLabel = json.optNullableString("tierLabel"),
+            active = json.optBoolean("active", false),
+            lifetime = json.optBoolean("lifetime", false),
+            endDateMillis = json.optLong("endDateMillis", 0L).coerceAtLeast(0L),
+            remainingMinutes = json.optLong("remainingMinutes", 0L).coerceAtLeast(0L),
+            remainingText = json.optNullableString("remainingText"),
+            message = json.optNullableString("message"),
+            fetchedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    /**
+     * `optString` renders a JSON `null` as the literal "null"; the entitlement fields are
+     * intentionally null when the family is allowed (no refusal message), so normalize them to
+     * empty before they reach the UI.
+     */
+    private fun JSONObject.optNullableString(name: String): String =
+        if (isNull(name)) "" else optString(name, "").trim()
 
     /**
      * Binding/retry upload. The backend deduplicates by localVersion, so a lost response can be
@@ -1061,6 +1488,21 @@ object PolicyCloud : PolicySyncHost {
      * conflict, so keep the distinction available to [QuizConfigSync].
      */
     fun isServerRejection(error: Throwable): Boolean = error is ApiException
+
+    /**
+     * 4001 = the family's membership tier does not include this device feature. The TV shows the
+     * QR renewal page instead of a generic rejection: the backend's own text already explains
+     * which tier is active.
+     */
+    fun isMembershipLimit(error: Throwable): Boolean =
+        (error as? ApiException)?.apiCode == 4001
+
+    /**
+     * The short-lived `rns_` renewal session expired (or was revoked). The screen exchanges a new
+     * one with the device credential instead of retrying the same token forever.
+     */
+    fun isSessionExpired(error: Throwable): Boolean =
+        (error as? ApiException)?.let { isCredentialUnauthorized(it.httpCode, it.apiCode) } == true
 
     /**
      * The backend's user-facing rejection text for a business failure. Returns null
@@ -1234,6 +1676,31 @@ object PolicyCloud : PolicySyncHost {
         }
     }
 
+    /**
+     * Hosted focus-study progress (2026-11-29). The TV owns the study timer; these events only
+     * feed the parent device card / records / study page. A failure keeps the queue for retry
+     * and never blocks the local countdown. The preview WAF's CRS 943120 rule treats a JSON
+     * `sessionId` without a Referer as a session-fixation attempt, so send the API origin.
+     */
+    suspend fun reportStudyFocus(
+        deviceNo: String,
+        events: List<StudyFocusEvent>,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (events.isEmpty()) return@runCatching Unit
+            if (deviceNo.isBlank()) throw IOException("deviceNo is empty")
+            val body = JSONObject().put("events", StudyFocusCodec.toApiJsonArray(events))
+            request(
+                "POST",
+                "/devices/$deviceNo/study-focus",
+                authToken(),
+                body,
+                referer = apiBase,
+            )
+            Unit
+        }
+    }
+
     /** Reads the per-device admin/unlock password. The MQTT command carries no plaintext. */
     suspend fun fetchPassword(deviceNo: String): Result<String?> = withContext(Dispatchers.IO) {
         runCatching {
@@ -1339,6 +1806,9 @@ object PolicyCloud : PolicySyncHost {
         // Binding success is the mode switch. This also makes Back on the binding screen unable
         // to drop a confirmed TV back to NONE.
         Log.i(TAG, "binding confirmed by backend; switching to CLOUD")
+        if (PolicyFlowTrace.enabled()) {
+            PolicyFlowTrace.event("link.bound", "device" to deviceNo)
+        }
         PolicyModeCoordinator.confirmCloudBinding()
         withContext(NonCancellable) {
             // A new binding is a new family: drop any previous family's CLOUD quiz source
@@ -1369,12 +1839,27 @@ object PolicyCloud : PolicySyncHost {
                             "handoff=${snapshot.remotePolicy?.handoffState} " +
                             "quizVersion=${snapshot.quiz?.version ?: 0}",
                     )
+                    PolicyFlowTrace.event(
+                        "link.bound.config",
+                        "device" to deviceNo,
+                        "record" to (snapshot.grant?.recordId ?: 0L),
+                        "grantStatus" to (snapshot.grant?.status ?: 0),
+                        "mode" to snapshot.remotePolicy?.mode,
+                        "member" to snapshot.activeMemberId,
+                        "roster" to snapshot.members.size,
+                    )
                     PolicyRuntime.onRemotePolicy(snapshot.remotePolicy)
                     PolicyRuntime.onCloudConfig(snapshot.grant)
                     QuizConfigSync.applyRemote(snapshot.quiz)
                 }
                 .onFailure {
                     Log.w(TAG, "config fetch failed", it)
+                    PolicyFlowTrace.event(
+                        "link.bound.config",
+                        "device" to deviceNo,
+                        "ok" to false,
+                        "error" to it.javaClass.simpleName,
+                    )
                     // Keep the TV guarded and show the mini-program guide rather than Home.
                     PolicyRuntime.onCloudConfig(null)
                 }

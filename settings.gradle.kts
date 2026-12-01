@@ -43,3 +43,13 @@ include(":parent")
 if (file("lite").isDirectory) include(":lite")
 // Product logic. Kept out of :app so upstream Aerial merges stay small.
 include(":policy")
+// Platform-independent execution runtime shared by the TV and phone shells.
+include(":policy-runtime")
+// Question bank, speech and figure caches shared by the TV and phone shells.
+include(":policy-quiz")
+// Web parent center shared by the TV and phone shells.
+include(":policy-web")
+// The open-source phone / tablet shell. It shares the policy modules with the TV
+// app but must never depend on :app (TV hardware, Compose, Media3). The public
+// source snapshot does not ship it while it is still under development.
+if (file("phone").isDirectory) include(":phone")

@@ -411,12 +411,12 @@ object PolicyRuntime {
 
     /**
      * True when local child mode must first ask the parent to choose a PIN: there is no local
-     * PIN, or an install made before [start] stopped creating defaults still has 123456. The
-     * parent center shows its setup dialog before switching to LOCAL.
+     * PIN yet. Any six-digit value is accepted, including the built-in 123456, so a PIN that
+     * matches the factory default is not treated as "not set". The parent center shows its
+     * setup dialog before switching to LOCAL.
      */
     @Synchronized
-    fun needsLocalPinSetup(): Boolean =
-        !TvPinStore.localConfigured() || TvPinStore.isDefaultConfigured(local = true)
+    fun needsLocalPinSetup(): Boolean = !TvPinStore.localConfigured()
 
     /** The cloud study list; empty means the TV has no study mode. */
     private fun studyPackages(): Set<String> =
@@ -949,6 +949,13 @@ object PolicyRuntime {
             TAG,
             "cloud members: active=${snapshot.activeMemberId} roster=${nextMembers.size}",
         )
+        PolicyFlowTrace.event(
+            "cloud.members",
+            "active" to snapshot.activeMemberId,
+            "activeName" to snapshot.activeMemberName,
+            "roster" to nextMembers.size,
+            "ids" to nextMembers.joinToString(",") { it.memberId.toString() },
+        )
         publish()
     }
 
@@ -1297,8 +1304,14 @@ object PolicyRuntime {
                 // Consume the pending event before fetching: an event that arrives during the
                 // request sets it again and makes this loop fetch one more time.
                 syncDirty = false
+                var grantRecord = 0L
+                var grantStatus = 0
+                val startedNs = System.nanoTime()
                 val result = currentHost.fetchConfig(current.deviceNo)
+                val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
                 result.onSuccess { snapshot ->
+                    grantRecord = (snapshot.grant?.recordId as? Number)?.toLong() ?: 0L
+                    grantStatus = snapshot.grant?.status ?: 0
                     onCloudMembers(snapshot)
                     onRemotePolicy(snapshot.remotePolicy)
                     onCloudConfig(snapshot.grant)
@@ -1306,8 +1319,13 @@ object PolicyRuntime {
                 PolicyFlowTrace.event(
                     "config.fetch",
                     "ok" to result.isSuccess,
+                    "device" to current.deviceNo,
                     "bound" to _state.value.bound,
                     "member" to _state.value.cloudActiveMemberId,
+                    "roster" to _state.value.cloudMembers.size,
+                    "record" to grantRecord,
+                    "grantStatus" to grantStatus,
+                    "ms" to elapsedMs,
                     "error" to (result.exceptionOrNull()?.javaClass?.simpleName ?: "-"),
                 )
                 if (result.isSuccess) flushPendingSettlement()

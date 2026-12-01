@@ -1,9 +1,11 @@
 package app.orchard.tv.quiz
 
 import com.planyourtv.policy.quiz.QuizItem
+import com.planyourtv.quiz.*
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,13 +24,14 @@ class QuizSpeechTest {
     )
 
     @Test
-    fun defaultIsOnButInactiveUntilSaved() {
+    fun defaultIsBingOnWithoutASeparateSave() {
         val settings = QuizSpeechSettings()
+        assertTrue(settings.initialized)
         assertTrue(settings.enabled)
         assertTrue(settings.readPrompt)
         assertTrue(settings.readOptions)
         assertTrue(settings.readAnswer)
-        assertFalse(settings.active)
+        assertTrue(settings.active)
     }
 
     @Test
@@ -46,10 +49,30 @@ class QuizSpeechTest {
     }
 
     @Test
+    fun manualReplayIgnoresTheAutomaticReadingSwitchButStillNeedsContent() {
+        val paused = QuizSpeechSettings(initialized = true, enabled = false)
+        assertFalse(paused.active)
+        assertTrue(paused.manualActive)
+
+        assertFalse(
+            QuizSpeechSettings(
+                initialized = true,
+                enabled = false,
+                readPrompt = false,
+                readOptions = false,
+                readAnswer = false,
+            ).manualActive,
+        )
+        assertFalse(QuizSpeechSettings(initialized = false, enabled = false).manualActive)
+    }
+
+    @Test
     fun jsonRoundTripKeepsParentChoices() {
         val saved = QuizSpeechSettings(
             initialized = true,
             enabled = false,
+            source = QuizSpeechSource.DEEPSEEK,
+            voice = "zh-CN-YunxiNeural",
             readPrompt = true,
             readOptions = false,
             readAnswer = true,
@@ -58,10 +81,68 @@ class QuizSpeechTest {
     }
 
     @Test
-    fun missingRecordKeepsTheMigrationGateClosed() {
+    fun defaultSourceIsKeylessBing() {
+        val settings = QuizSpeechSettings()
+        assertEquals(QuizSpeechSource.BING, settings.source)
+        assertEquals(BingTtsClient.DEFAULT_VOICE, settings.voice)
+    }
+
+    @Test
+    fun preSourceRecordFollowsTheBingDefault() {
+        // A record from before the source switch now follows the same keyless
+        // Bing default as a new local install.
+        val legacy = JSONObject()
+            .put("initialized", true)
+            .put("enabled", true)
+            .put("readPrompt", true)
+            .put("readOptions", true)
+            .put("readAnswer", true)
+        val settings = QuizSpeechSettings.fromJson(legacy)
+        assertTrue(settings.initialized)
+        assertTrue(settings.active)
+        assertEquals(QuizSpeechSource.BING, settings.source)
+    }
+
+    @Test
+    fun unknownSavedVoiceFallsBackToTheDefault() {
+        val raw = JSONObject()
+            .put("initialized", true)
+            .put("source", "bing")
+            .put("voice", "not-a-voice")
+        assertEquals(BingTtsClient.DEFAULT_VOICE, QuizSpeechSettings.fromJson(raw).voice)
+        assertEquals(
+            "zh-CN-YunxiaNeural",
+            BingTtsClient.normalizeVoice(" ZH-CN-YUNXIANEURAL "),
+        )
+        assertNull(BingTtsClient.voice("not-a-voice"))
+    }
+
+    @Test
+    fun bingSsmlEscapesMarkupAndKeepsTheVoiceAttributes() {
+        val voice = requireNotNull(BingTtsClient.voice("zh-CN-YunxiNeural"))
+        val ssml = BingTtsClient.buildSsml("1 < 2 & \"好\"\n下一行", voice)
+        assertTrue(ssml.contains("name='zh-CN-YunxiNeural'"))
+        assertTrue(ssml.contains("xml:gender='Male'"))
+        assertTrue(ssml.contains("1 &lt; 2 &amp; \"好\""))
+        assertTrue(ssml.contains("\n下一行"))
+        assertFalse(ssml.contains("1 < 2"))
+    }
+
+    @Test
+    fun bingCacheNamespaceIsPerVoice() {
+        assertEquals("bing:zh-CN-XiaoxiaoNeural", BingTtsClient.namespace(""))
+        assertNotEquals(
+            BingTtsClient.namespace("zh-CN-XiaoxiaoNeural"),
+            BingTtsClient.namespace("zh-CN-YunxiNeural"),
+        )
+    }
+
+    @Test
+    fun missingRecordDefaultsToBingOn() {
         val settings = QuizSpeechSettings.fromJson(JSONObject())
-        assertFalse(settings.initialized)
-        assertFalse(settings.active)
+        assertTrue(settings.initialized)
+        assertTrue(settings.active)
+        assertEquals(QuizSpeechSource.BING, settings.source)
     }
 
     @Test
@@ -334,6 +415,25 @@ class QuizSpeechTest {
     }
 
     @Test
+    fun cloudManualReplayIgnoresTheAutomaticReadingSwitch() {
+        val paused = QuizSpeechSettings(enabled = false)
+        assertFalse(paused.cloudActive)
+        assertTrue(paused.cloudManualActive)
+        assertEquals(
+            listOf("stem", "option0", "option1", "option2"),
+            QuizCloudSpeechParts.question(item, paused, manual = true).map { it.name },
+        )
+        assertEquals(
+            listOf("answer"),
+            QuizCloudSpeechParts.answer(
+                item,
+                paused.copy(readAnswer = true),
+                manual = true,
+            ).map { it.name },
+        )
+    }
+
+    @Test
     fun cloudOptionsRequestThePublishedSlotBehindEachDisplayPosition() {
         val shuffled = item.copy(
             options = listOf("5", "3", "4"),
@@ -346,6 +446,40 @@ class QuizSpeechTest {
             parts.map { it.name },
         )
         assertEquals(listOf("2+2=?", "5", "3", "4"), parts.map { it.cacheText })
+    }
+
+    @Test
+    fun cloudListeningQuestionsAskOnlyForTheRecording() {
+        // The recording is the question: no stem and no options are read aloud,
+        // whatever the parent's per-part choices are, and QB resolves the hidden
+        // clip from its own attempt set.
+        val listening = item.copy(hasListen = true)
+        val parts = QuizCloudSpeechParts.question(listening, QuizSpeechSettings())
+        assertEquals(listOf("listen"), parts.map { it.name })
+        assertEquals("q1", parts[0].cacheText)
+
+        assertEquals(
+            listOf("listen"),
+            QuizCloudSpeechParts.question(
+                listening,
+                QuizSpeechSettings(readPrompt = false, readOptions = false),
+            ).map { it.name },
+        )
+        assertTrue(
+            QuizCloudSpeechParts.question(
+                listening,
+                QuizSpeechSettings(enabled = false),
+            ).isEmpty(),
+        )
+
+        // Answer reading still speaks the answer and the explanation.
+        assertEquals(
+            listOf("answer", "explanation"),
+            QuizCloudSpeechParts.answer(
+                listening.copy(explanation = "It is eight."),
+                QuizSpeechSettings(),
+            ).map { it.name },
+        )
     }
 
     @Test

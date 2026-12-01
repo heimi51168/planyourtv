@@ -1,6 +1,7 @@
 package app.orchard.tv.quiz
 
 import com.planyourtv.policy.quiz.QuizConfig
+import com.planyourtv.quiz.*
 import com.planyourtv.policy.quiz.QuizConfigDocumentCodec
 import com.planyourtv.policy.quiz.QuizConfigDocumentEtag
 import org.json.JSONArray
@@ -263,6 +264,10 @@ class QuizConfigDocumentAssemblerTest {
             .put("units", JSONObject().put("MATH", JSONArray(listOf(1, 2))))
             .put("categories", JSONObject())
             .put("knowledgePoints", JSONObject()),
+        // QB now always returns the restorable scope; a level without it is unusable.
+        runScope = JSONObject()
+            .put("subjects", JSONArray(listOf("MATH")))
+            .put("units", JSONObject().put("MATH", JSONArray(listOf(1, 2)))),
         origin = "CLOUD",
         questionCount = 5,
         available = true,

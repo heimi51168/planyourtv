@@ -13,18 +13,26 @@ class HostedFruitFactsTest {
 
     private fun facts(
         memberId: Long = 42L,
+        feature: Boolean = true,
         route: Boolean = true,
         rate: Int = 2,
         available: Long = 1234L,
         maxFruits: Int = 5,
         dailyRemaining: Int = 3,
+        accountType: String = "新增可用",
+        accountLabel: String = "新增储备",
+        blockers: List<String> = listOf("先完成今天的打卡任务才能解锁娱乐时长"),
     ) = HostedFruitFacts(
         memberId = memberId,
+        featureEnabled = feature,
         routeEnabled = route,
         exchangeRateMinutesPerFruit = rate,
+        balanceType = accountType,
+        balanceTypeLabel = accountLabel,
         availableFruitHundredths = available,
         maxFruits = maxFruits,
         dailyRemaining = dailyRemaining,
+        blockers = blockers,
         fetchedAtEpochMs = now,
     )
 
@@ -55,11 +63,31 @@ class HostedFruitFactsTest {
     @Test
     fun aDisabledRouteMayCarryZeroRateAndZeroCeiling() {
         val decoded = HostedFruitFacts.decode(
-            facts(route = false, rate = 0, maxFruits = 0, available = 0L).encode().toString(),
+            facts(feature = false, route = false, rate = 0, maxFruits = 0, available = 0L)
+                .encode().toString(),
         )
 
         assertNotNull(decoded)
-        assertFalse(decoded!!.routeEnabled)
+        assertFalse(decoded!!.featureEnabled)
+        assertFalse(decoded.routeEnabled)
+    }
+
+    /**
+     * A zero fruit balance keeps the product switch on: the TV shows the row and explains
+     * why it cannot exchange, instead of making the row disappear.
+     */
+    @Test
+    fun anEnabledProductWithZeroBalanceKeepsTheRowMetadata() {
+        val decoded = HostedFruitFacts.decode(
+            facts(feature = true, route = false, available = 0L, maxFruits = 0)
+                .encode().toString(),
+        )
+
+        assertNotNull(decoded)
+        assertTrue(decoded!!.featureEnabled)
+        assertFalse(decoded.routeEnabled)
+        assertEquals(0L, decoded.availableFruitHundredths)
+        assertEquals(0, decoded.maxFruits)
     }
 
     @Test
@@ -104,5 +132,35 @@ class HostedFruitFactsTest {
         assertNotNull(decoded)
         assertTrue(decoded!!.routeEnabled)
         assertEquals(1234L, decoded.availableFruitHundredths)
+    }
+
+    /** A cache written before account/blocker fields existed still drives the same verdict. */
+    @Test
+    fun anOlderCacheDefaultsTheDisplayMetadataWithoutLosingTheVerdict() {
+        val json = JSONObject(facts().encode().toString())
+        json.remove("balanceType")
+        json.remove("balanceTypeLabel")
+        json.remove("blockers")
+        val decoded = HostedFruitFacts.decode(json.toString())
+
+        assertNotNull(decoded)
+        assertTrue(decoded!!.routeEnabled)
+        assertEquals("", decoded.balanceType)
+        assertEquals("", decoded.balanceTypeLabel)
+        assertTrue(decoded.blockers.isEmpty())
+    }
+
+    @Test
+    fun blockerListIsCappedAndBlankEntriesAreDropped() {
+        val decoded = HostedFruitFacts.decode(
+            facts(
+                blockers = List(12) { if (it == 0) "  " else "blocker-$it" },
+            ).encode().toString(),
+        )
+
+        assertNotNull(decoded)
+        // Eight non-blank entries survive, in order; the blank first entry is discarded.
+        assertEquals(8, decoded!!.blockers.size)
+        assertEquals("blocker-1", decoded.blockers.first())
     }
 }

@@ -11,7 +11,7 @@
     <string name="policy_parent_switch_remote">Переключить на удалённый режим</string>
     <string name="policy_parent_bound">Привязан</string>
     <string name="policy_parent_unbound">Не привязан</string>
-    <string name="policy_parent_phone_manage">Управление с телефона › Время и приложения в Family Check-in</string>
+    <string name="policy_parent_phone_manage">Управление с телефона › Время и приложения в Youxiaobei Orchard</string>
     <string name="policy_parent_pin_pending">Локальный пароль администратора устройства ждёт синхронизации с облаком</string>
     <string name="policy_parent_pin_sync">Синхронизировать</string>
     <string name="policy_parent_pin_sync_hint">Введите текущий пароль администратора устройства онлайн, чтобы завершить синхронизацию.</string>
@@ -20,7 +20,7 @@
     <string name="policy_parent_enable_remote">Включить облачную защиту</string>
     <string name="policy_parent_enable_local">Включить локальный режим</string>
     <string name="policy_parent_settings">Родительские настройки</string>
-    <string name="policy_parent_remote_need_bind">Привяжите Family Check-in, чтобы управлять временем и приложениями с телефона.</string>
+    <string name="policy_parent_remote_need_bind">Привяжите Youxiaobei Orchard, чтобы управлять временем и приложениями с телефона.</string>
     <string name="policy_parent_remote_end_hint">Завершите текущую сессию с телефона.</string>
     <string name="policy_parent_pin_sync_failed">Не удалось синхронизировать. Проверьте сеть и повторите.</string>
 
@@ -70,13 +70,13 @@
     <string name="policy_parent_focus_hint">↑↓ выбор · ←→ изменить · Back — на уровень выше</string>
     <string name="policy_parent_rail_hint">↑↓ выбор · OK подтвердить · → войти</string>
     <string name="policy_parent_off_desc">При включении по умолчанию активируется локальный детский режим с офлайн-интервалами и лимитами.</string>
-    <string name="policy_parent_off_bound">Family Check-in привязан; после включения можно сразу переключиться на облачную защиту.</string>
+    <string name="policy_parent_off_bound">Youxiaobei Orchard привязан; после включения можно сразу переключиться на облачную защиту.</string>
     <string name="policy_parent_off_hint">Нажмите OK, чтобы включить переключатель слева.</string>
     <string name="policy_parent_bind_mini">Открыть мини-программу</string>
-    <string name="policy_parent_bind_mini_caption">Отсканируйте в WeChat, чтобы открыть Family Check-in</string>
+    <string name="policy_parent_bind_mini_caption">Отсканируйте в WeChat, чтобы открыть Youxiaobei Orchard</string>
     <string name="policy_parent_bind_tv">Привязать этот телевизор</string>
     <string name="policy_parent_bind_tv_caption">Сканер мини-программы</string>
-    <string name="policy_parent_bind_step1">① Отсканируйте в WeChat, чтобы открыть Family Check-in</string>
+    <string name="policy_parent_bind_step1">① Отсканируйте в WeChat, чтобы открыть Youxiaobei Orchard</string>
     <string name="policy_parent_bind_step2">Отсканируйте этот код привязки в мини-программе</string>
     <string name="policy_parent_bind_step3">③ После привязки управляйте с телефона</string>
     <string name="policy_parent_bind_stays_local">Во время привязки телевизор остаётся под защитой</string>
@@ -84,7 +84,7 @@
     <string name="policy_parent_tutorial_play">Воспроизвести видео об обмене</string>
     <string name="policy_parent_tutorial_steps">Показать шаги обмена</string>
     <string name="policy_parent_tutorial_placeholder">Видео скоро появится; выполните шаги ниже</string>
-    <string name="policy_parent_redeem_step1">① Откройте Family Check-in в WeChat</string>
+    <string name="policy_parent_redeem_step1">① Откройте Youxiaobei Orchard в WeChat</string>
     <string name="policy_parent_redeem_step2">② Выполните отметки в семейной группе, чтобы получить фруктовое время</string>
     <string name="policy_parent_redeem_step3">③ Откройте желание «Телевизор» в разделе «Желания»</string>
     <string name="policy_parent_redeem_step4">④ Вернитесь к телевизору и подтвердите запуск таймера</string>

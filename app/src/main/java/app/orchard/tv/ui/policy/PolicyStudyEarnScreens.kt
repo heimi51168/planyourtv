@@ -31,7 +31,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
@@ -49,6 +51,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -58,6 +62,8 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,15 +80,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
+import com.planyourtv.runtime.PolicyInstalledApps
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.glassEdge
 import app.orchard.tv.ui.components.liquidGlass
-import app.orchard.tv.ui.home.MiniTile
+import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
+import app.orchard.tv.ui.theme.drawGlyph
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.StudyRoundUi
@@ -92,6 +100,7 @@ import com.planyourtv.policy.UnlockRoutePlan
 import com.planyourtv.policy.UnlockRouteReason
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 // The member sheet's corner, so a route choice and the face sheet read as the same surface.
 private val StudyEarnCorner = 26.dp
@@ -125,6 +134,47 @@ internal fun studyEarnResumeMessage(reason: RejectReason): Int = when (reason) {
  * cannot walk out to the tiles behind the glass. The card uses the same smoked pane as the quiz
  * level picker, so the live desktop reads through it instead of being covered by a solid sheet.
  */
+/** The app whose route panel is open; an input source has no package icon and gets a glyph. */
+@Composable
+private fun UnlockTargetIcon(target: AppEntry?) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(null, target?.packageName) {
+        value = target?.packageName?.let { packageName ->
+            try {
+                PolicyInstalledApps.loadIcon(context, packageName, 96)?.asImageBitmap()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Palette.Label.copy(alpha = 0.10f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = icon
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp),
+            )
+        } else {
+            Canvas(Modifier.size(18.dp)) {
+                drawGlyph(
+                    if (target?.source != null || target == null) Glyph.Input else Glyph.Play,
+                    Palette.Label,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun PolicyUnlockChoiceOverlay(
     target: AppEntry?,
@@ -134,7 +184,50 @@ internal fun PolicyUnlockChoiceOverlay(
     studyMinutes: Int,
     fruitBalanceHundredths: Long,
     fruitRateMinutes: Int,
+    /** HOSTED-only: the orchard account being debited and its unmet-condition text. */
+    fruitAccountType: String = "",
+    fruitAccountLabel: String = "",
+    fruitBlockers: List<String> = emptyList(),
     messageRes: Int?,
+    /** Backend-provided text (hosted direct refusal) wins over the generic [messageRes]. */
+    messageText: String? = null,
+    /**
+     * HOSTED-only membership gate. When true, every unlock row is present but disabled, all
+     * per-row counts/reasons disappear, and one fixed notice below the scrolling list explains
+     * why. The TV never sells membership here; the parent upgrades on the phone.
+     */
+    entitlementBlocked: Boolean = false,
+    /**
+     * Server-projected tier label (`免费版` / `含设备会员` / `无设备会员`). Shown beside the
+     * title whenever the backend supplied one, so the TV never maps tier keys or defines
+     * membership names in open-source code. Blank hides the badge (local mode or unknown).
+     */
+    membershipTierLabel: String = "",
+    /**
+     * Server-formatted remaining time (`剩余 29 天` / `永久有效`). Shown verbatim under the
+     * tier label; blank hides the second line. The TV never computes days or formats copy.
+     */
+    membershipRemainingText: String = "",
+    /**
+     * Server-projected explanation for a blocked gate. Only rendered while
+     * [entitlementBlocked]; blank means the backend supplied no notice, and the TV must not
+     * substitute a hardcoded membership prompt.
+     */
+    membershipNotice: String = "",
+    /**
+     * Public rest-time notice (`休息 17 分钟后可以继续`). Rest applies to every route, so it is
+     * shown once in the footer instead of repeating on each row. Route-specific blockers stay in
+     * their rows; a null value means the child is not resting.
+     */
+    restNotice: String? = null,
+    /**
+     * True when the shared entertainment window is closed. Every route is frozen and the single
+     * [windowNotice] line in the footer explains why, instead of repeating the same "outside
+     * window" reason on all four rows (2026-11-30).
+     */
+    windowClosed: Boolean = false,
+    /** Preformatted effective-window line shown once while [windowClosed] is true. */
+    windowNotice: String? = null,
     onQuiz: () -> Unit,
     onStudy: (AppEntry) -> Unit,
     onDirect: () -> Unit,
@@ -145,15 +238,30 @@ internal fun PolicyUnlockChoiceOverlay(
     val study = plan.studyReward
     val direct = plan.direct
     val fruit = plan.fruit
+    val restBlocked = restNotice != null
+    val windowBlocked = windowClosed
     // A TV input is not a study target: the route stays visible so the child sees why, but it
     // can never start from here.
     val studyApplicable = target != null
-    val quizEnabled = quiz.available && quizFeatureAvailable
-    val studyEnabled = study.available && studyApplicable && studyApps.isNotEmpty()
-    val directEnabled = direct.available
-    val fruitEnabled = fruit.available
+    val quizEnabled = !entitlementBlocked && !windowBlocked && quiz.available &&
+        quizFeatureAvailable
+    val studyEnabled = !entitlementBlocked && !windowBlocked && study.available &&
+        studyApplicable && studyApps.isNotEmpty()
+    val directEnabled = !entitlementBlocked && !windowBlocked && direct.available
+    // The fruit row stays focusable whenever it is shown, even with a zero balance: pressing
+    // OK then explains the blocker instead of leaving a dead row (or no row) that reads as a
+    // bug. Only an actually exchangeable route opens the wheel. Entitlement and rest override
+    // it: while either gate is active no route can start, so no row is focusable and the
+    // footer carries the single public reason.
+    val fruitEnabled = !entitlementBlocked && !windowBlocked && !restBlocked &&
+        fruit.visible
+    val fruitActionable = !entitlementBlocked && !windowBlocked && fruit.available
     val visibleRoutes = plan.decisions.filter { it.visible }
-    val inlineStudyApps = studyApps.size > 1
+    // A blocked panel collapses the study list into its single header row, so the child never
+    // scrolls through routes that cannot start. Otherwise even one configured app keeps its own
+    // icon row: the child recognises the app without opening the route first.
+    val inlineStudyApps = !entitlementBlocked && !windowBlocked && !restBlocked &&
+        studyApps.isNotEmpty()
     val quizFocus = remember { FocusRequester() }
     val studyFocus = remember { FocusRequester() }
     val directFocus = remember { FocusRequester() }
@@ -162,6 +270,8 @@ internal fun PolicyUnlockChoiceOverlay(
         List(studyApps.size) { FocusRequester() }
     }
     val backFocus = remember { FocusRequester() }
+    val routeScroll = rememberScrollState()
+    val routeScope = rememberCoroutineScope()
     // Multiple study apps are listed directly in the card. Only the actionable rows take
     // focus, so Up/Down never stops on the grey header or a disabled route.
     val enabledFocuses = buildList {
@@ -175,19 +285,41 @@ internal fun PolicyUnlockChoiceOverlay(
     fun focusKeys(focus: FocusRequester): ((KeyEvent) -> Boolean)? {
         val index = enabledFocuses.indexOf(focus)
         if (index < 0) return null
-        return linearDpadFocus(
+        val linear = linearDpadFocus(
             previous = enabledFocuses.getOrNull(index - 1),
             next = enabledFocuses.getOrNull(index + 1) ?: backFocus,
         )
+        // A disabled route above the first enabled one (the usual case: the quiz has no
+        // questions) has no focus target, so Up used to be swallowed while the list stayed
+        // scrolled just far enough to hide its title. Let Up scroll back instead.
+        if (index != 0) return linear
+        return { event ->
+            val key = event.nativeKeyEvent.keyCode
+            val up = key == NativeKeyEvent.KEYCODE_DPAD_UP ||
+                key == NativeKeyEvent.KEYCODE_DPAD_LEFT
+            if (up && event.type == KeyEventType.KeyDown &&
+                event.nativeKeyEvent.repeatCount == 0 && routeScroll.value > 0
+            ) {
+                routeScope.launch { routeScroll.animateScrollTo(0) }
+                true
+            } else {
+                linear(event)
+            }
+        }
     }
     val backKeys = linearDpadFocus(
         previous = enabledFocuses.lastOrNull(),
         next = enabledFocuses.lastOrNull(),
     )
-    val quizMeta = unlockCountText(quiz)
+    // A membership-blocked panel is a single explanation below the list: every row loses its
+// count, route-specific blocker and account line, so the child cannot read four different
+// membership prompts that all say the same thing.
+    val quizMeta = if (entitlementBlocked) null else unlockRowCountText(quiz)
     // A disabled row keeps only its explaining facts in the grey hint; the blocking reason
     // itself is lifted into an orange notice so it cannot be mistaken for a description.
-    val quizNotice = if (!quizEnabled) {
+    val quizNotice = if (!quizEnabled && !entitlementBlocked && !windowBlocked &&
+        !(restBlocked && quiz.reason == UnlockRouteReason.RESTING)
+    ) {
         if (quiz.available) {
             stringResource(R.string.policy_route_quiz_unavailable)
         } else {
@@ -196,7 +328,7 @@ internal fun PolicyUnlockChoiceOverlay(
     } else {
         null
     }
-    val quizHint = hint(
+    val quizHint = if (entitlementBlocked) "" else hint(
         unlockGrantText(quiz),
         stringResource(R.string.policy_route_quiz_hint),
     )
@@ -211,38 +343,74 @@ internal fun PolicyUnlockChoiceOverlay(
         studyApps.isEmpty() -> stringResource(R.string.policy_route_study_not_configured)
         else -> null
     }
-    val studyMeta = unlockCountText(study)
-    val studyNotice = studyReason
-    val studyHint = hint(
-        unlockGrantText(study),
-        studyMeta,
-        studyBase,
-        if (studyApps.size > 1) stringResource(R.string.policy_route_study_pick) else null,
-    )
-    val studyRowHint = hint(unlockGrantText(study), studyBase)
-    val directMeta = unlockCountText(direct)
-    val directNotice = if (!directEnabled) unlockRouteReasonText(direct.reason) else null
-    val directHint = hint(
-        unlockGrantText(direct),
-        stringResource(
-            R.string.policy_route_direct_hint,
-            (direct.requestedSeconds / 60L).toInt(),
-        ),
-    )
+    val studyMeta = if (entitlementBlocked) null else unlockRowCountText(study)
+    val studyNotice = if (entitlementBlocked || windowBlocked ||
+        (restBlocked && study.reason == UnlockRouteReason.RESTING)
+    ) {
+        null
+    } else {
+        studyReason
+    }
+    // "Study 30 min → earn 24 min" already carries the reward; repeating the grant and the
+    // daily count (or "choose an app" above the app rows) made the row say the same thing
+    // three times. Only the daily count stays, and only when it is actually limited.
+    val studyHint = if (entitlementBlocked) "" else studyBase
+    val directMeta = if (entitlementBlocked) null else unlockRowCountText(direct)
+    val directNotice = if (!directEnabled && !entitlementBlocked && !windowBlocked &&
+        !(restBlocked && direct.reason == UnlockRouteReason.RESTING)
+    ) {
+        unlockRouteReasonText(direct.reason)
+    } else {
+        null
+    }
+    // The parent-set duration is already capped by the single-session limit, so the only fact
+    // the child needs is how long this session can run; "per viewing" repeated it verbatim.
+    val directHint = if (entitlementBlocked) "" else unlockAvailableText(direct)
     // The TV only ever offers whole fruits; the fractional tail stays in the Web ledger.
-    val fruitNotice = if (!fruitEnabled) unlockRouteReasonText(fruit.reason) else null
-    val fruitHint = hint(
-        if (fruitRateMinutes > 0) {
+    val accountName = fruitAccountName(fruitAccountType, fruitAccountLabel)
+    val fruitBlocker = fruitBlockers.firstOrNull()?.takeIf { it.isNotBlank() }
+    // The orchard's blocker is more precise than the planner's generic ceiling reason (e.g.
+    // check-in incomplete vs. "not enough fruit"). Show it whenever the context supplied one.
+    // The orchard's rest blocker is public too, even though it arrives through the fruit
+    // context: the footer already explains the wait, so no single row repeats it.
+    val fruitNotice = if (!fruitActionable && !entitlementBlocked && !windowBlocked &&
+        !restBlocked
+    ) {
+        fruitBlocker ?: unlockRouteReasonText(fruit.reason)
+    } else {
+        null
+    }
+    // One readable phrase instead of several "·" / "=" fragments: children read this row on
+    // their own, and an empty server account must disappear rather than turn into a dash.
+    val fruitHint = if (entitlementBlocked) {
+        ""
+    } else if (fruitRateMinutes > 0) {
+        val whole = (fruitBalanceHundredths / 100L).coerceAtLeast(0L).toInt()
+        if (accountName != null) {
             stringResource(
-                R.string.policy_fruit_available,
-                (fruitBalanceHundredths / 100L).coerceAtLeast(0L).toInt(),
+                R.string.policy_fruit_account_available,
+                accountName,
+                whole,
                 fruitRateMinutes,
             )
         } else {
-            null
-        },
-    )
-    val fruitMeta = unlockCountText(fruit)
+            stringResource(R.string.policy_fruit_available, whole, fruitRateMinutes)
+        }
+    } else {
+        ""
+    }
+    val fruitMeta = if (entitlementBlocked) null else unlockRowCountText(fruit)
+    // Tapping an unavailable fruit row repeats its blocker as an actionable message; it must
+    // not open a wheel whose maximum would be zero. The bottom line keeps the server's own
+    // text; the enum remains only a fallback when the context had no blocker.
+    var fruitBlockedNotice by remember { mutableStateOf<Int?>(null) }
+    var fruitBlockedText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(fruit.available, fruitBlockers, entitlementBlocked) {
+        if (fruit.available || entitlementBlocked) {
+            fruitBlockedNotice = null
+            fruitBlockedText = null
+        }
+    }
     // Only the card enters; the desktop and its film keep running behind the static shade.
     val reducedMotion = LocalReducedMotion.current
     var appeared by remember { mutableStateOf(false) }
@@ -261,9 +429,17 @@ internal fun PolicyUnlockChoiceOverlay(
         fruitEnabled,
         visibleRoutes.size,
         studyApps.size,
+        entitlementBlocked,
+        windowBlocked,
     ) {
         withFrameNanos { }
         runCatching { (enabledFocuses.firstOrNull() ?: backFocus).requestFocus() }
+        // A disabled route (e.g. the quiz without questions) is still part of the choice and
+        // keeps its full row. Focusing the first *enabled* route below it may scroll the list
+        // just enough to clip its title under the header; reset to the top after that focus
+        // lands, so every visible row starts complete.
+        withFrameNanos { }
+        routeScroll.scrollTo(0)
     }
     Box(
         Modifier
@@ -294,31 +470,57 @@ internal fun PolicyUnlockChoiceOverlay(
                     .fillMaxWidth()
                     .padding(16.dp),
             ) {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    UnlockTargetIcon(target)
+                    Spacer(Modifier.width(10.dp))
                     BasicText(
                         stringResource(R.string.policy_unlock_choice_title),
-                        style = Type.LargeTitle.copy(
-                            fontSize = 20.sp,
-                            textAlign = TextAlign.Center,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(1.dp))
-                    BasicText(
-                        target?.let {
-                            stringResource(R.string.policy_unlock_choice_for, it.label)
-                        } ?: stringResource(R.string.cc_inputs),
-                        style = Type.Caption.copy(
-                            textAlign = TextAlign.Center,
-                            color = Palette.Label.copy(alpha = 0.82f),
-                        ),
+                        style = Type.LargeTitle.copy(fontSize = 20.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                     )
+                    // The entitlement block is the server's own wording for the current plan.
+                    // It stays beside the title so a long study list cannot push it below the
+                    // fold; the same orange as the footer keeps the two entitlement surfaces
+                    // visually linked whether or not the gate is open.
+                    val tierLabel = membershipTierLabel.trim()
+                    val remainingText = membershipRemainingText.trim()
+                    if (tierLabel.isNotEmpty() || remainingText.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Column(
+                            modifier = Modifier.widthIn(max = 160.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            if (tierLabel.isNotEmpty()) {
+                                BasicText(
+                                    tierLabel,
+                                    style = Type.Caption.copy(
+                                        color = Palette.Orange,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (remainingText.isNotEmpty()) {
+                                Spacer(Modifier.height(1.dp))
+                                BasicText(
+                                    remainingText,
+                                    style = Type.Caption.copy(
+                                        color = Palette.Orange,
+                                        fontSize = 10.sp,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Column(
@@ -327,7 +529,7 @@ internal fun PolicyUnlockChoiceOverlay(
                         // centred card is 500 dp tall at most, leaving room for the title and
                         // the Back button even when an error line is showing.
                         .heightIn(max = 300.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(routeScroll),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when {
@@ -374,22 +576,13 @@ internal fun PolicyUnlockChoiceOverlay(
                                 } else {
                                     UnlockChoiceRow(
                                         title = stringResource(R.string.policy_route_study_title),
-                                        hint = studyRowHint,
+                                        hint = studyHint,
                                         notice = studyNotice,
                                         meta = studyMeta,
                                         enabled = studyEnabled,
                                         focusRequester = studyFocus,
                                         onKey = focusKeys(studyFocus),
                                         onClick = { studyApps.firstOrNull()?.let(onStudy) },
-                                        icon = { focused ->
-                                            studyApps.firstOrNull()?.let { app ->
-                                                MiniTile(
-                                                    app,
-                                                    focused = focused,
-                                                    modifier = Modifier.size(28.dp),
-                                                )
-                                            }
-                                        },
                                     )
                                 }
                             }
@@ -414,22 +607,47 @@ internal fun PolicyUnlockChoiceOverlay(
                                     enabled = fruitEnabled,
                                     focusRequester = fruitFocus,
                                     onKey = focusKeys(fruitFocus),
-                                    onClick = onFruit,
+                                    onClick = {
+                                        if (fruitActionable) {
+                                            fruitBlockedNotice = null
+                                            fruitBlockedText = null
+                                            onFruit()
+                                        } else {
+                                            fruitBlockedNotice = unlockRouteReasonRes(fruit.reason)
+                                                ?: R.string.policy_fruit_account_disabled
+                                            fruitBlockedText = fruitBlockers.take(3)
+                                                .joinToString("\n")
+                                                .ifBlank { null }
+                                        }
+                                    },
                                 )
                             }
                         }
                     }
                 }
-                messageRes?.let {
-                    Spacer(Modifier.height(8.dp))
-                    BasicText(
-                        stringResource(it),
-                        style = Type.Caption.copy(color = Palette.Orange),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                }
+                // One fixed notice under the scrolling routes, so it is visible without scrolling.
+                // Membership and rest are public gates: they explain every disabled row at once,
+                // so they win over a single row's blocker. Membership text comes from the
+                // backend; rest text is the same wait phrase the lock screen already uses.
+                (if (entitlementBlocked) {
+                    membershipNotice.trim().ifBlank { null }
+                } else if (windowBlocked) {
+                    windowNotice?.trim()?.ifBlank { null }
+                } else if (restBlocked) {
+                    restNotice?.trim()?.ifBlank { null }
+                } else {
+                    fruitBlockedText ?: messageText
+                        ?: (fruitBlockedNotice ?: messageRes)?.let { stringResource(it) }
+                })?.let {
+                        Spacer(Modifier.height(8.dp))
+                        BasicText(
+                            it,
+                            style = Type.Caption.copy(color = Palette.Orange),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
                 Spacer(Modifier.height(10.dp))
                 ChoiceBackRow(
                     onClick = onBack,
@@ -451,6 +669,21 @@ private fun unlockGrantText(decision: UnlockRouteDecision): String = when {
     )
 }
 
+/**
+ * The exact run time of a guaranteed session (the direct route). Unlike [unlockGrantText],
+ * this is not an upper bound: the planner has already applied every cap, so the row only
+ * tells the child how long they can watch.
+ */
+@Composable
+private fun unlockAvailableText(decision: UnlockRouteDecision): String = when {
+    decision.grantSeconds <= 0L -> stringResource(R.string.policy_route_no_minutes)
+    decision.grantSeconds < 60L -> stringResource(R.string.policy_route_less_than_minute)
+    else -> stringResource(
+        R.string.policy_route_available_minutes,
+        (decision.grantSeconds / 60L).toInt(),
+    )
+}
+
 @Composable
 private fun unlockCountText(decision: UnlockRouteDecision): String =
     if (decision.remaining < 0) {
@@ -459,32 +692,61 @@ private fun unlockCountText(decision: UnlockRouteDecision): String =
         stringResource(R.string.policy_route_remaining_count, decision.remaining)
     }
 
+/** Row metadata: an unlimited route needs no badge, only a finite count is worth the space. */
 @Composable
-private fun unlockRouteReasonText(reason: UnlockRouteReason): String? = when (reason) {
+private fun unlockRowCountText(decision: UnlockRouteDecision): String? =
+    if (decision.remaining < 0) null else unlockCountText(decision)
+
+/**
+ * Localizes the orchard's account key while keeping the server label as a forward-compatible
+ * fallback. The keys are the parent/Web protocol values; the label is what a future backend may
+ * add for an account this TV build does not know yet.
+ */
+@Composable
+private fun fruitAccountName(type: String, fallbackLabel: String): String? {
+    val known = when (type) {
+        // `新增可用` is the protocol value; the user-facing name is `新增储备`.
+        "新增可用" -> R.string.policy_fruit_account_new
+        "总储备" -> R.string.policy_fruit_account_total
+        "累计余额" -> R.string.policy_fruit_account_history
+        else -> null
+    }
+    known?.let { return stringResource(it) }
+    val clean = fallbackLabel.trim()
+    // A dash is a placeholder, not an account name. Hiding the whole account clause is clearer
+    // than printing "支出账号：-" to a child.
+    return clean.takeIf {
+        it.isNotEmpty() &&
+            it != "-" && it != "—" && it != "–" && it != "−" &&
+            !it.equals("null", ignoreCase = true)
+    }
+}
+
+private fun unlockRouteReasonRes(reason: UnlockRouteReason): Int? = when (reason) {
     UnlockRouteReason.READY,
     UnlockRouteReason.SWITCH_OFF,
     -> null
-    UnlockRouteReason.INVALID_RULES -> stringResource(R.string.policy_route_invalid_rules)
-    UnlockRouteReason.STUDY_NOT_CONFIGURED ->
-        stringResource(R.string.policy_route_study_not_configured)
-    UnlockRouteReason.OUTSIDE_WINDOW -> stringResource(R.string.policy_outside_window)
-    UnlockRouteReason.RESTING -> stringResource(R.string.policy_resting_title)
-    UnlockRouteReason.BUSY -> stringResource(R.string.policy_route_busy)
-    UnlockRouteReason.COUNT_ZERO -> stringResource(R.string.policy_route_count_zero)
-    UnlockRouteReason.COUNT_EXHAUSTED -> stringResource(R.string.policy_route_count_exhausted)
-    UnlockRouteReason.QUOTA_EXHAUSTED -> stringResource(R.string.policy_route_quota_exhausted)
-    UnlockRouteReason.NOT_EARNED -> stringResource(R.string.policy_route_not_earned)
-    UnlockRouteReason.ACCOUNT_DISABLED ->
-        stringResource(R.string.policy_fruit_account_disabled)
-    UnlockRouteReason.BALANCE_EMPTY -> stringResource(R.string.policy_fruit_balance_empty)
-    UnlockRouteReason.BALANCE_BELOW_ONE ->
-        stringResource(R.string.policy_fruit_balance_below_one)
-    UnlockRouteReason.CAP_TOO_SMALL -> stringResource(R.string.policy_fruit_cap_too_small)
-    UnlockRouteReason.WINDOW_TOO_SHORT ->
-        stringResource(R.string.policy_fruit_window_too_short)
-    UnlockRouteReason.EXCHANGE_TOO_LARGE ->
-        stringResource(R.string.policy_fruit_exchange_too_large)
+    UnlockRouteReason.INVALID_RULES -> R.string.policy_route_invalid_rules
+    UnlockRouteReason.STUDY_NOT_CONFIGURED -> R.string.policy_route_study_not_configured
+    UnlockRouteReason.OUTSIDE_WINDOW -> R.string.policy_outside_window
+    UnlockRouteReason.RESTING -> R.string.policy_resting_title
+    UnlockRouteReason.BUSY -> R.string.policy_route_busy
+    UnlockRouteReason.COUNT_ZERO -> R.string.policy_route_count_zero
+    UnlockRouteReason.COUNT_EXHAUSTED -> R.string.policy_route_count_exhausted
+    UnlockRouteReason.QUOTA_EXHAUSTED -> R.string.policy_route_quota_exhausted
+    UnlockRouteReason.NOT_EARNED -> R.string.policy_route_not_earned
+    UnlockRouteReason.ACCOUNT_DISABLED -> R.string.policy_fruit_account_disabled
+    UnlockRouteReason.HOSTED_BLOCKED -> R.string.policy_fruit_hosted_blocked
+    UnlockRouteReason.BALANCE_EMPTY -> R.string.policy_fruit_balance_empty
+    UnlockRouteReason.BALANCE_BELOW_ONE -> R.string.policy_fruit_balance_below_one
+    UnlockRouteReason.CAP_TOO_SMALL -> R.string.policy_fruit_cap_too_small
+    UnlockRouteReason.WINDOW_TOO_SHORT -> R.string.policy_fruit_window_too_short
+    UnlockRouteReason.EXCHANGE_TOO_LARGE -> R.string.policy_fruit_exchange_too_large
 }
+
+@Composable
+private fun unlockRouteReasonText(reason: UnlockRouteReason): String? =
+    unlockRouteReasonRes(reason)?.let { stringResource(it) }
 
 private fun hint(vararg parts: String?): String =
     parts.filterNotNull().filter { it.isNotEmpty() }.joinToString(" · ")
@@ -501,6 +763,11 @@ internal fun PolicyFruitExchangeOverlay(
     remainingTries: Int,
     balanceFruitHundredths: Long,
     rateMinutesPerFruit: Int,
+    /** HOSTED-only: the orchard account being debited. Empty for LOCAL. */
+    accountType: String = "",
+    accountLabel: String = "",
+    /** HOSTED-only: why the fresh context refused the exchange, if it did. */
+    blockerText: String? = null,
     messageRes: Int?,
     /** Hosted-only state: the orchard is processing the exchange; OK is ignored meanwhile. */
     submitting: Boolean = false,
@@ -522,6 +789,7 @@ internal fun PolicyFruitExchangeOverlay(
         .coerceAtLeast(0L)
         .toInt()
     val wholeBalance = (balanceFruitHundredths / 100L).coerceAtLeast(0L).toInt()
+    val accountName = fruitAccountName(accountType, accountLabel)
     val maxMinutes = (maxFruits.toLong() * rateMinutesPerFruit.toLong())
         .coerceAtLeast(0L)
         .toInt()
@@ -641,12 +909,25 @@ internal fun PolicyFruitExchangeOverlay(
                 )
                 Spacer(Modifier.height(10.dp))
                 BasicText(
-                    stringResource(
-                        R.string.policy_fruit_available,
-                        wholeBalance,
-                        rateMinutesPerFruit,
+                    if (accountName != null) {
+                        stringResource(
+                            R.string.policy_fruit_account_available,
+                            accountName,
+                            wholeBalance,
+                            rateMinutesPerFruit,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.policy_fruit_available,
+                            wholeBalance,
+                            rateMinutesPerFruit,
+                        )
+                    },
+                    style = Type.Caption.copy(
+                        color = Palette.Label.copy(alpha = 0.86f),
+                        textAlign = TextAlign.Center,
                     ),
-                    style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.86f)),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
                 BasicText(
@@ -738,6 +1019,10 @@ internal fun PolicyFruitExchangeOverlay(
                     submitting -> stringResource(R.string.policy_fruit_submitting)
                     messageText != null -> messageText
                     messageRes != null -> stringResource(messageRes)
+                    // A refresh can turn the route off after the wheel opened (parent edit,
+                    // check-in reset, quota). Show the orchard's actual blocker instead of
+                    // the generic "account changed" line.
+                    !canExchange && blockerText != null -> blockerText
                     !canExchange -> stringResource(R.string.policy_fruit_changed)
                     else -> null
                 }
@@ -749,7 +1034,7 @@ internal fun PolicyFruitExchangeOverlay(
                             color = if (submitting) Palette.SecondaryLabel else Palette.Orange,
                             textAlign = TextAlign.Center,
                         ),
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -910,36 +1195,38 @@ private fun UnlockChoiceRow(
                         )
                     }
                 }
-                Spacer(Modifier.height(3.dp))
-                val hintText = if (notice.isNullOrEmpty()) {
-                    AnnotatedString(hint)
-                } else {
-                    buildAnnotatedString {
-                        withStyle(
-                            SpanStyle(
-                                color = Palette.Orange,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        ) {
-                            append(notice)
-                        }
-                        if (hint.isNotEmpty()) {
-                            withStyle(SpanStyle(color = hintColor)) {
-                                append(" · ")
-                                append(hint)
+                if (!notice.isNullOrEmpty() || hint.isNotEmpty()) {
+                    Spacer(Modifier.height(3.dp))
+                    val hintText = if (notice.isNullOrEmpty()) {
+                        AnnotatedString(hint)
+                    } else {
+                        buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = Palette.Orange,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            ) {
+                                append(notice)
+                            }
+                            if (hint.isNotEmpty()) {
+                                withStyle(SpanStyle(color = hintColor)) {
+                                    append(" · ")
+                                    append(hint)
+                                }
                             }
                         }
                     }
+                    BasicText(
+                        hintText,
+                        style = Type.Caption.copy(
+                            lineHeight = 15.sp,
+                            color = hintColor,
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                BasicText(
-                    hintText,
-                    style = Type.Caption.copy(
-                        lineHeight = 15.sp,
-                        color = hintColor,
-                    ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -1009,6 +1296,37 @@ private fun StudyRouteHeader(
     }
 }
 
+/**
+ * The complete launcher icon, not the MiniTile cut-out. MiniTile rounds its artwork to a 10 dp
+ * corner and drops the icon's own safe-zone padding, which at row size makes several app icons
+ * look sliced and inconsistent. The header already reads whole icons; this keeps the inline
+ * list the same, just small enough to sit inside the row.
+ */
+@Composable
+private fun StudyAppIcon(packageName: String) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(null, packageName) {
+        value = runCatching {
+            PolicyInstalledApps.loadIcon(context, packageName, 96)?.asImageBitmap()
+        }.getOrNull()
+    }
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        val bitmap = icon
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Canvas(Modifier.size(16.dp)) {
+                drawGlyph(Glyph.Play, Palette.Label)
+            }
+        }
+    }
+}
+
 /** One study app in the inline list: icon first so the child recognises it without reading. */
 @Composable
 private fun StudyAppChoiceRow(
@@ -1050,7 +1368,7 @@ private fun StudyAppChoiceRow(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MiniTile(app, focused = focused, modifier = Modifier.size(28.dp))
+            StudyAppIcon(app.packageName)
             Spacer(Modifier.width(12.dp))
             BasicText(
                 app.label,
@@ -1113,7 +1431,7 @@ internal fun focusRingCountdown(round: StudyRoundUi): FocusRingCountdown {
  * One line under the ring. A plain study app only reports its counted time; a reward-enabled
  * app shows progress toward the single reward attempt, and says plainly when that attempt found
  * entertainment unavailable and studying continued without a reward. A round started too close
- * to the end of its study window says that the reward cannot be reached instead of promising it.
+ * to the end of the available window says that the reward cannot be reached instead of promising it.
  */
 @Composable
 private fun studyRoundProgressText(round: StudyRoundUi): String {

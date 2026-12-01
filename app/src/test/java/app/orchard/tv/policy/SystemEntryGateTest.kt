@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import com.planyourtv.runtime.LocalPolicyRuntime
 
 /**
  * The LOCAL-only child-mode gate around maker Settings/security/market entries and the desktop
@@ -47,7 +48,7 @@ class SystemEntryGateTest {
         app = RuntimeEnvironment.getApplication()
         assertTrue(TvStore.init(app))
         LocalPolicyRuntime.debugResetForTest()
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertNotNull(LocalPolicyRuntime.completeSetup(pin, rules()))
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         PolicyModeCoordinator.debugForceMode(PolicyMode.LOCAL)

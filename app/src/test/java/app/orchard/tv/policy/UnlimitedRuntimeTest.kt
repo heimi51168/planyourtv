@@ -19,6 +19,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import com.planyourtv.runtime.LocalPolicyRuntime
+import com.planyourtv.runtime.LockLaunchPermit
 
 /**
  * Unlimited apps are launched with a one-shot permit, never a session or a ledger entry. While one
@@ -49,7 +51,6 @@ class UnlimitedRuntimeTest {
             weekendWindows = listOf(allDay),
             weekdayLimitMinutes = null,
             weekendLimitMinutes = null,
-            studyWindows = listOf(allDay),
             studyLimitMinutes = 2,
         ),
         sessionLimitMinutes = 20,
@@ -68,7 +69,7 @@ class UnlimitedRuntimeTest {
         LocalPolicyRuntime.debugResetForTest()
         LockLaunchPermit.clearForeground()
         powerManager().setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         assertTrue(LocalPolicyRuntime.completeSetup(pin, rules()) != null)
         LocalPolicyRuntime.setSource(PolicySource.LOCAL)
         LocalPolicyRuntime.activate()
@@ -77,7 +78,7 @@ class UnlimitedRuntimeTest {
     private fun restartProcess() {
         LocalPolicyRuntime.debugSimulateProcessRestart()
         powerManager().setIsInteractive(true)
-        LocalPolicyRuntime.initialize(app)
+        LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
         LocalPolicyRuntime.activate()
     }
 

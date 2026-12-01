@@ -688,9 +688,15 @@ private fun parseDayGroups(array: JSONArray): List<LocalDayGroup>? {
             days.add(day)
         }
         if (days.isEmpty()) return null
-        val studyWindows = group.optJSONArray("studyWindows").toWindowsOrNull() ?: return null
-        val entertainmentWindows =
+        // The cloud and local contracts used to carry separate study and entertainment
+        // windows. The merged model uses the entertainment window as the single available
+        // time; `studyWindows` is ignored. Older payloads that predate `entertainmentWindows`
+        // fall back to the study window so their schedule still loads.
+        val entertainmentWindows = if (group.has("entertainmentWindows")) {
             group.optJSONArray("entertainmentWindows").toWindowsOrNull() ?: return null
+        } else {
+            group.optJSONArray("studyWindows").toWindowsOrNull() ?: return null
+        }
         val studyLimit = group.cloudMinutes("studyDailyLimitMinutes")
         if (!studyLimit.valid) return null
         val entertainmentLimit = group.cloudMinutes("entertainmentLimitMinutes")
@@ -698,7 +704,6 @@ private fun parseDayGroups(array: JSONArray): List<LocalDayGroup>? {
         groups.add(
             LocalDayGroup(
                 days = days.sorted(),
-                studyWindows = studyWindows,
                 studyDailyLimitMinutes = studyLimit.value?.let(::cloudLimitToLocal),
                 entertainmentWindows = entertainmentWindows,
                 entertainmentDailyLimitMinutes =
@@ -717,7 +722,6 @@ private fun dayGroupsToJson(groups: List<LocalDayGroup>): JSONArray = JSONArray(
         array.put(
             JSONObject()
                 .put("days", days)
-                .put("studyWindows", group.studyWindows.toJson())
                 .put("studyDailyLimitMinutes", group.studyDailyLimitMinutes ?: JSONObject.NULL)
                 .put("entertainmentWindows", group.entertainmentWindows.toJson())
                 .put(

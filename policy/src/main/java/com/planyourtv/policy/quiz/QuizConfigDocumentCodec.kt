@@ -65,6 +65,9 @@ object QuizConfigDocumentCodec {
         if (level.sourceScopes != null) {
             out.put("sourceScopes", copyObject(level.sourceScopes))
         }
+        if (level.runScope != null) {
+            out.put("runScope", copyObject(level.runScope))
+        }
         if (level.localScope != null) {
             out.put("localScope", encodeLocalScope(level.localScope))
         }
@@ -159,6 +162,10 @@ object QuizConfigDocumentCodec {
         val subjects = subjectsJson?.let { stringArray(it, field(prefix, "subjects"), issues) } ?: emptyList()
         val legacyJson = root.optionalObject("legacy", prefix, issues)
         val legacy = legacyJson?.let { parseLegacy(it, field(prefix, "legacy"), issues) }
+        val extraPracticeJson = root.optionalObject("extraPractice", prefix, issues)
+        val extraPractice = extraPracticeJson?.let {
+            parseExtraPractice(it, field(prefix, "extraPractice"), issues)
+        } ?: QuizExtraPracticeRules()
         if (questionCount == null || timeLimitSec == null || feedback == null ||
             shuffleOptions == null || showPinyin == null || sourceOrder == null
         ) {
@@ -173,9 +180,21 @@ object QuizConfigDocumentCodec {
             sourceOrder = sourceOrder,
             subjects = subjects,
             legacy = legacy,
+            extraPractice = extraPractice,
             extra = collectExtras(root, RULES_KEYS),
         )
     }
+
+    private fun parseExtraPractice(
+        root: JSONObject,
+        prefix: String,
+        issues: MutableList<QuizDocIssue>,
+    ): QuizExtraPracticeRules = QuizExtraPracticeRules(
+        // Missing means on: extra practice is the default for documents written
+        // before the switch existed. A parent opt-out is stored as false.
+        enabled = root.optionalBoolean("enabled", prefix, issues) ?: true,
+        extra = collectExtras(root, EXTRA_PRACTICE_KEYS),
+    )
 
     private fun parseFeedback(root: JSONObject, prefix: String, issues: MutableList<QuizDocIssue>): QuizFeedbackRules? {
         val extraHoldSec = root.requiredInt("extraHoldSec", prefix, issues)
@@ -376,6 +395,7 @@ object QuizConfigDocumentCodec {
             enumArray<QuizQuestionType>(it, field(prefix, "questionTypes"), issues)
         } ?: emptyList()
         val sourceScopes = root.optionalObject("sourceScopes", prefix, issues)?.let(::copyObject)
+        val runScope = root.optionalObject("runScope", prefix, issues)?.let(::copyObject)
         val localScopeJson = root.optionalObject("localScope", prefix, issues)
         val localScope = localScopeJson?.let {
             parseLocalScope(it, field(prefix, "localScope"), issues)
@@ -400,6 +420,7 @@ object QuizConfigDocumentCodec {
             advisoryQuestionCount = root.optionalInt("advisoryQuestionCount", prefix, issues),
             questionTypes = questionTypes,
             sourceScopes = sourceScopes,
+            runScope = runScope,
             localScope = localScope,
             extra = collectExtras(root, LEVEL_KEYS),
         )
@@ -440,6 +461,17 @@ object QuizConfigDocumentCodec {
         out.put("sourceOrder", enumArray(rules.sourceOrder))
         out.put("subjects", JSONArray(rules.subjects))
         if (rules.legacy != null) out.put("legacy", encodeLegacy(rules.legacy))
+        // Missing means on. Omitting the default section keeps the etag of an
+        // existing document stable across the upgrade; an opt-out is explicit.
+        if (!rules.extraPractice.enabled || rules.extraPractice.extra.length() > 0) {
+            out.put("extraPractice", encodeExtraPractice(rules.extraPractice))
+        }
+        return out
+    }
+
+    private fun encodeExtraPractice(extraPractice: QuizExtraPracticeRules): JSONObject {
+        val out = copyObject(extraPractice.extra)
+        out.put("enabled", extraPractice.enabled)
         return out
     }
 
@@ -859,8 +891,9 @@ object QuizConfigDocumentCodec {
     )
     private val RULES_KEYS = setOf(
         "questionCount", "timeLimitSec", "feedback", "shuffleOptions", "showPinyin",
-        "sourceOrder", "subjects", "legacy",
+        "sourceOrder", "subjects", "legacy", "extraPractice",
     )
+    private val EXTRA_PRACTICE_KEYS = setOf("enabled")
     private val FEEDBACK_KEYS = setOf("extraHoldSec", "answerRevealSec", "autoNext")
     private val LEGACY_KEYS = setOf(
         "minCorrectCount", "minutesPerPoint", "minutesPerQuestion", "pointsPerQuestion",
@@ -879,7 +912,7 @@ object QuizConfigDocumentCodec {
         "levelId", "origin", "name", "enabled", "sortNo", "sources", "subjects",
         "scopeType", "unitNos", "unitGroups", "grade", "semester", "textbookId",
         "textbook", "difficulty", "advisoryQuestionCount", "questionTypes",
-        "sourceScopes", "localScope",
+        "sourceScopes", "runScope", "localScope",
     )
     private val LOCAL_SCOPE_KEYS = setOf(
         "grade", "semester", "subject", "textbook", "scopeType", "unitNo", "difficulty",

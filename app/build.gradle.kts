@@ -93,6 +93,11 @@ if (tvAudioCatalogUrl.isNotBlank()) {
 val tvFastDev = (project.findProperty("tvFastDev") as String?)
     ?.equals("true", ignoreCase = true) == true
 
+// A temporary field-debug build (`--debug-logs`) keeps every product log on in a release.
+// Default off so the official build stays quiet. See tools/build_local_network.sh.
+val tvDebugLogs = (project.findProperty("tvDebugLogs") as String?)
+    ?.equals("true", ignoreCase = true) == true
+
 val tvMqttUrl = mqttValue("tvMqttUrl")
 val tvMqttTopicPrefix = mqttValue("tvMqttTopicPrefix")
 val tvMqttClientPrefix = mqttValue("tvMqttClientPrefix", "tv-app-")
@@ -158,12 +163,12 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        // Product version: Aerial's version stays the prefix (v2.19 / 165 -> 2.19.000 / 165000).
+        // Product version: Aerial's version stays the prefix (2.22 / 174 -> 2.22.000 / 174000).
         // On every upstream merge update these two from the Aerial tag and reset the revision to 0.
         // Raise productRevision for each product release; never reuse or decrease it.
-        val aerialVersionName = "2.19"
-        val aerialVersionCode = 165
-        val productRevision = 2
+        val aerialVersionName = "2.22"
+        val aerialVersionCode = 174
+        val productRevision = 0
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"
@@ -172,6 +177,9 @@ android {
         val diag = project.hasProperty("diag")
         buildConfigField("boolean", "DIAG", diag.toString())
         if (diag) versionNameSuffix = "-diag"
+        // --debug-logs: keep every TvLog/DiagLog line in a release build for field debugging.
+        // Off by default so a shipped build stays quiet.
+        buildConfigField("boolean", "DEBUG_LOGS", tvDebugLogs.toString())
         buildConfigField("String", "TV_API_BASE", "\"$tvApiBase\"")
         buildConfigField("String", "TV_MEDIA_CATALOG_URL", buildConfigString(tvMediaCatalogUrl))
         buildConfigField("String", "TV_AUDIO_CATALOG_URL", buildConfigString(tvAudioCatalogUrl))
@@ -268,6 +276,11 @@ kotlin {
 dependencies {
     // Product policy hooks. The module is a no-op until a policy is installed.
     implementation(project(":policy"))
+    // Execution runtime shared with the future phone shell.
+    implementation(project(":policy-runtime"))
+    // Question bank and media caches shared with the future phone shell.
+    implementation(project(":policy-quiz"))
+    implementation(project(":policy-web"))
     // MQTT command channel for early-stop/cancel; config and usage stay on HTTP.
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     testImplementation("junit:junit:4.13.2")

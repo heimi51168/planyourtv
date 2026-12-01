@@ -17,8 +17,8 @@ import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
-import app.orchard.tv.policy.web.ParentWebAdmin
-import app.orchard.tv.quiz.QuizWebAdmin
+import com.planyourtv.web.ParentWebAdmin
+import com.planyourtv.web.QuizWebAdmin
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.KidsLock
 import app.orchard.tv.settings.Restricted

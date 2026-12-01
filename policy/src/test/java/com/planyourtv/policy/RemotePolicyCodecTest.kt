@@ -626,6 +626,37 @@ class RemotePolicyCodecTest {
         assertEquals(120, rules.autoDailyLimitMinutes)
         assertEquals(1440, rules.weekendDailyLimitMinutes)
         assertEquals(policy, RemotePolicyCodec.parse(RemotePolicyCodec.toJson(policy))!!)
+        // New payloads carry only the single available window.
+        assertFalse(RemotePolicyCodec.toJson(policy).toString().contains("studyWindows"))
+    }
+
+    @Test
+    fun aPayloadWithoutEntertainmentWindowsFallsBackToTheLegacyStudyWindow() {
+        fun legacyGroup(days: List<Int>, start: Int, end: Int): JSONObject {
+            val daysArray = org.json.JSONArray()
+            days.forEach(daysArray::put)
+            return JSONObject()
+                .put("days", daysArray)
+                .put("studyWindows", windowArray(start, end))
+                .put("studyDailyLimitMinutes", JSONObject.NULL)
+                .put("entertainmentLimitMinutes", 90)
+        }
+
+        val json = withRules(policyJson) {
+            it.put(
+                "dayGroups",
+                org.json.JSONArray()
+                    .put(legacyGroup(listOf(1, 2, 3, 4, 5), 120, 180))
+                    .put(legacyGroup(listOf(6, 7), 240, 300)),
+            )
+        }
+
+        val rules = RemotePolicyCodec.parse(json)!!.rules
+
+        assertEquals(120, rules.entertainmentWindowsFor(1).single().startMinute)
+        assertEquals(180, rules.entertainmentWindowsFor(5).single().endMinute)
+        assertEquals(240, rules.entertainmentWindowsFor(6).single().startMinute)
+        assertEquals(90, rules.entertainmentDailyLimitFor(7))
     }
 
     @Test

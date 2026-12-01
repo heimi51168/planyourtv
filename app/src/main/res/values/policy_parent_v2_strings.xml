@@ -11,7 +11,7 @@
     <string name="policy_parent_switch_remote">Switch to remote mode</string>
     <string name="policy_parent_bound">Bound</string>
     <string name="policy_parent_unbound">Not bound</string>
-    <string name="policy_parent_phone_manage">Phone management › Set time and allowed apps in Family Check-in</string>
+    <string name="policy_parent_phone_manage">Phone management › Set time and allowed apps in Youxiaobei Orchard</string>
     <string name="policy_parent_pin_pending">Local device admin password waiting for cloud sync</string>
     <string name="policy_parent_pin_sync">Sync to cloud</string>
     <string name="policy_parent_pin_sync_hint">Enter the current device admin password while online to finish syncing.</string>
@@ -20,7 +20,7 @@
     <string name="policy_parent_enable_remote">Enable Cloud Guard</string>
     <string name="policy_parent_enable_local">Enable local mode</string>
     <string name="policy_parent_settings">Parent settings</string>
-    <string name="policy_parent_remote_need_bind">Bind Family Check-in to manage time and apps from your phone.</string>
+    <string name="policy_parent_remote_need_bind">Bind Youxiaobei Orchard to manage time and apps from your phone.</string>
     <string name="policy_parent_remote_end_hint">End the current session from the phone.</string>
     <string name="policy_parent_pin_sync_failed">Sync failed. Check the network and try again.</string>
 
@@ -70,13 +70,13 @@
     <string name="policy_parent_focus_hint">↑↓ Select · ←→ Adjust · Back up one level</string>
     <string name="policy_parent_rail_hint">↑↓ Select · OK confirm · → Enter</string>
     <string name="policy_parent_off_desc">Enabling defaults to local child mode with offline time windows and limits.</string>
-    <string name="policy_parent_off_bound">Family Check-in is bound; after enabling you can switch directly to Cloud Guard.</string>
+    <string name="policy_parent_off_bound">Youxiaobei Orchard is bound; after enabling you can switch directly to Cloud Guard.</string>
     <string name="policy_parent_off_hint">Press OK to turn on the switch on the left.</string>
     <string name="policy_parent_bind_mini">Open mini program</string>
-    <string name="policy_parent_bind_mini_caption">Scan with WeChat to open Family Check-in</string>
+    <string name="policy_parent_bind_mini_caption">Scan with WeChat to open Youxiaobei Orchard</string>
     <string name="policy_parent_bind_tv">Bind this TV</string>
     <string name="policy_parent_bind_tv_caption">Use the mini program scanner</string>
-    <string name="policy_parent_bind_step1">① Scan with WeChat to open Family Check-in</string>
+    <string name="policy_parent_bind_step1">① Scan with WeChat to open Youxiaobei Orchard</string>
     <string name="policy_parent_bind_step2">Use the mini program to scan this binding code</string>
     <string name="policy_parent_bind_step3">③ After binding, manage it on your phone</string>
     <string name="policy_parent_bind_stays_local">The TV stays protected during binding</string>
@@ -84,7 +84,7 @@
     <string name="policy_parent_tutorial_play">Play redemption tutorial</string>
     <string name="policy_parent_tutorial_steps">View redemption steps</string>
     <string name="policy_parent_tutorial_placeholder">Tutorial video coming soon; follow these steps</string>
-    <string name="policy_parent_redeem_step1">① Open Family Check-in in WeChat</string>
+    <string name="policy_parent_redeem_step1">① Open Youxiaobei Orchard in WeChat</string>
     <string name="policy_parent_redeem_step2">② Complete check-ins in the family group to earn fruit time</string>
     <string name="policy_parent_redeem_step3">③ Open the TV wish under Wishes</string>
     <string name="policy_parent_redeem_step4">④ Return to the TV and confirm the timer</string>

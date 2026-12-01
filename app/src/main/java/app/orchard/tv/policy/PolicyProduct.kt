@@ -1,19 +1,23 @@
 package app.orchard.tv.policy
 
+import com.planyourtv.quiz.*
 import android.content.Context
 import app.orchard.tv.policy.media.CloudMediaSync
 import app.orchard.tv.policy.media.HostedMediaStore
 import app.orchard.tv.policy.media.PolicyVideoLibrary
 import app.orchard.tv.policy.web.ParentWebCenter
-import app.orchard.tv.quiz.QuizOwnershipMigration
-import app.orchard.tv.quiz.QuizQuestionCache
-import app.orchard.tv.quiz.QuizRecovery
-import app.orchard.tv.quiz.QuizRuntime
-import app.orchard.tv.quiz.QuizSeedBank
+import app.orchard.tv.quiz.TvQuizHost
 import app.orchard.tv.BuildConfig
 import com.planyourtv.log.TvLog
 import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.quiz.QuizUnitCatalog
+import com.planyourtv.quiz.QuizQuestionCache
+import com.planyourtv.quiz.QuizHostHolder
+import com.planyourtv.quiz.QuizOwnershipMigration
+import app.orchard.tv.quiz.QuizRecovery
+import com.planyourtv.quiz.QuizRuntime
+import com.planyourtv.quiz.QuizSeedBank
+import com.planyourtv.runtime.FamilyHub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +41,9 @@ object PolicyProduct {
 
     fun install(context: Context) {
         appContext = context.applicationContext
+        // The shared quiz stores read the mode and the parent-page session through this seam;
+        // install it before any quiz key is resolved.
+        QuizHostHolder.install(TvQuizHost)
         // Structured logging is a debug/dev/preview aid. The official release and the
         // community build keep it off so field formatting and logcat writes cost nothing.
         TvLog.setEnabled(
@@ -44,6 +51,8 @@ object PolicyProduct {
                 // A diagnostic release build (preview/pro with --diag) keeps the structured
                 // trace available for field checks; ordinary official builds stay quiet.
                 BuildConfig.DIAG ||
+                // A temporary field-debug build (--debug-logs) keeps every product log on.
+                BuildConfig.DEBUG_LOGS ||
                 (BuildConfig.TV_API_BASE.isNotBlank() && !BuildConfig.OFFICIAL_BUILD),
         )
         // Voice cues are local policy feedback and must work without a backend too.
@@ -65,7 +74,10 @@ object PolicyProduct {
         // The family roster must exist before any quiz key is resolved: the QCD, session and
         // question state are namespaced by the active child. FamilyHub initializes TvStore
         // itself; when it fails the quiz keeps its legacy single-user keys.
-        val familyReady = FamilyHub.initialize(context.applicationContext)
+        val familyReady = FamilyHub.initialize(
+            context.applicationContext,
+            BuildConfig.VERSION_NAME,
+        )
         // Wallpaper and quiz-intro selections are child-mode member settings, not device
         // settings. The provider lets the media library resolve them without depending on the
         // runtime; an unready roster keeps the legacy device-wide keys until a member is known.

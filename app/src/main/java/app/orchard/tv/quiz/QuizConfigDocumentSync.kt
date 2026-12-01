@@ -1,5 +1,6 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.quiz.*
 import android.util.Log
 import com.planyourtv.policy.PolicyRuntime
 import kotlinx.coroutines.CoroutineScope
@@ -240,11 +241,28 @@ object QuizConfigDocumentSync {
             rulesPart = JSONObject(rulesJson.toString()),
         )
 
+        // The active document may still belong to the previous garden member. Its cached
+        // revision can be identical to the new member's (decide() says Unchanged), so the
+        // decision alone must not skip the local activation.
+        val active = QuizConfigDocumentStore.activeCloudDocument()
         return when (decide(previous, candidate)) {
             RevisionDecision.Unchanged -> {
-                // 关卡可用题数/打卡状态每天都变；刷新云信封但不改 active 文档。
-                if (!QuizConfigDocumentStore.saveCloudDocument(learnerId, candidate)) {
-                    return fail(STATE_STORAGE, "STORE_CLOUD", learnerId)
+                if (needsActivation(active, learnerId, candidate)) {
+                    if (!QuizConfigDocumentStore.activateCloud(learnerId, candidate)) {
+                        return fail(STATE_STORAGE, "STORE_ACTIVE", learnerId, previous)
+                    }
+                    QuizRuntime.refresh()
+                    Log.i(
+                        TAG,
+                        "activated cached cloud quiz document: learner=$learnerId " +
+                            "revision=${candidate.document.revision} " +
+                            "levels=${candidate.document.levels.size}",
+                    )
+                } else {
+                    // 关卡可用题数/打卡状态每天都变；刷新云信封但不改 active 文档。
+                    if (!QuizConfigDocumentStore.saveCloudDocument(learnerId, candidate)) {
+                        return fail(STATE_STORAGE, "STORE_CLOUD", learnerId)
+                    }
                 }
                 publish(
                     QuizDocSyncStatus(
@@ -257,11 +275,26 @@ object QuizConfigDocumentSync {
                 )
             }
             RevisionDecision.Stale -> {
-                Log.i(
-                    TAG,
-                    "ignored older cloud revision ${candidate.document.revision} " +
-                        "< ${previous?.document?.revision}",
-                )
+                if (previous != null && needsActivation(active, learnerId, previous)) {
+                    // A member switch can also observe an older candidate against the new
+                    // member's cached document. Activate the cached (newer) one rather than
+                    // leaving the previous member's document executable.
+                    if (!QuizConfigDocumentStore.activateCloud(learnerId, previous)) {
+                        return fail(STATE_STORAGE, "STORE_ACTIVE", learnerId, previous)
+                    }
+                    QuizRuntime.refresh()
+                    Log.i(
+                        TAG,
+                        "activated cached cloud quiz document after member switch: " +
+                            "learner=$learnerId revision=${previous.document.revision}",
+                    )
+                } else {
+                    Log.i(
+                        TAG,
+                        "ignored older cloud revision ${candidate.document.revision} " +
+                            "< ${previous?.document?.revision}",
+                    )
+                }
                 publish(statusOf(STATE_BOUND_SYNCED, previous, learnerId))
             }
             RevisionDecision.Reuse -> fail(
@@ -366,6 +399,23 @@ object QuizConfigDocumentSync {
     private fun cancelRetryLocked() {
         retryJob?.cancel()
         retryJob = null
+    }
+
+    /**
+     * Whether the active cloud document already represents [learnerId] and this exact
+     * revision. A garden member switch leaves the previous child's document active; the new
+     * child's cached revision may be unchanged, so [decide] returns Unchanged while execution
+     * is still pointed at the wrong member.
+     */
+    internal fun needsActivation(
+        active: ActiveCloudQuizDocument?,
+        learnerId: Long,
+        candidate: CloudQuizDocument,
+    ): Boolean {
+        if (active == null) return true
+        if (active.learnerId != learnerId) return true
+        return active.cloud.document.documentId != candidate.document.documentId ||
+            active.cloud.document.revision != candidate.document.revision
     }
 
     /**

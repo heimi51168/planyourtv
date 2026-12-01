@@ -3,6 +3,45 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.000] - 2026-12-01
+
+Aerial 2.22 base, Bing speech by default, extra practice, one-tap remote lock, and the optional
+hosted remote-management service. Version code `174000`. The optional parent app is unchanged at
+`1.2.5` / `11`.
+
+### Added
+
+- **Extra practice.** When a quiz round ends below the unlock threshold, the child can keep
+  practising in the same round instead of settling; the phone parent page adds an
+  “Allow extra practice” switch, and the TV stops at the configured round limit.
+- **Optional hosted remote management.** The parent page can bind the TV to the commercial
+  remote-management service. It is an optional service that adds cloud configuration and
+  management; the community build stays complete offline, and local rules, study mode, timing and
+  quizzes do not depend on it. After binding, TV-side rules are read-only, and local rules and the
+  device-admin password are not uploaded.
+- **One-tap remote lock and release.** The phone parent page can lock the TV full-screen for
+  5–120 minutes, and unlock it with the same parent password. The TV shows the remaining time and
+  returns to normal Kids mode automatically when the timer ends.
+
+### Changed
+
+- **Aerial 2.22 base.** Includes upstream GitHub bug-fix PRs for Home Guard / UsageStats,
+  screen-off wallpaper and intro, Xiaomi brightness keys, key filtering, Kids clock skew and the
+  Vidda launch guard. The product version moves to the 2.22 series.
+- **Bing speech by default.** Local quizzes read questions aloud with Bing without a separate
+  speech key. The first Kids-mode enable notice discloses that question, option, answer and
+  explanation text is sent to Microsoft Bing; a speech failure never blocks answering.
+- **Hearing questions** can replay the recording, and the feedback page shows the transcript.
+- **Rest interval changes apply immediately** after the parent saves a new value, including
+  during an active session.
+- **Hosted membership renewal** updates the remaining TV time immediately.
+
+### Fixed
+
+- Leaving a quiz round on the TV now voids that round; re-entering requires choosing the level
+  again.
+- The fruit account shows “insufficient balance” first when the balance is empty.
+
 ## [2.19.002] - 2026-11-26
 
 Aerial 2.19 base, fruit exchange, and parent personalization from the phone parent page.

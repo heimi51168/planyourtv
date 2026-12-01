@@ -7,12 +7,15 @@ import app.orchard.tv.BuildConfig
 import app.orchard.tv.policy.media.CloudMediaCommands
 import app.orchard.tv.policy.media.CloudMediaSync
 import com.planyourtv.policy.Activation
+import com.planyourtv.policy.ForceLockRejectReason
+import com.planyourtv.policy.ForceLockStartResult
 import com.planyourtv.policy.PolicyFlowTrace
 import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.PolicyVoiceBus
 import com.planyourtv.policy.PolicyVoiceCue
 import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.SessionStartResult
+import com.planyourtv.runtime.MqttCommandVerifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -172,6 +175,12 @@ object PolicyMqttClient {
                     override fun messageArrived(topic: String?, message: MqttMessage?) {
                         if (clientRef.get() !== client) return
                         val payload = message?.payload?.toString(Charsets.UTF_8) ?: return
+                        // Topic suffix is the deviceNo; the full topic also carries the deployment prefix.
+                        PolicyFlowTrace.event(
+                            "mqtt.recv",
+                            "topic" to (topic?.substringAfterLast('/') ?: "-"),
+                            "bytes" to payload.length,
+                        )
                         onMessage(payload)
                     }
 
@@ -314,6 +323,15 @@ object PolicyMqttClient {
         // payload, not the outer envelope, is authoritative.
         val json = requireSignedCommand(outer) ?: return
         val method = json.optString("method", "")
+        PolicyFlowTrace.event(
+            "mqtt.message",
+            "method" to method.ifBlank { "-" },
+            "bytes" to payload.length,
+            "enabled" to json.optInt("isEnabled", 1),
+            "configVersion" to json.optLong("configVersion", 0L),
+            "policyVersion" to json.optLong("policyConfigVersion", 0L),
+            "command" to json.optString("command", "").ifBlank { "-" },
+        )
         if (method == "config_changed" && json.optInt("isEnabled", 1) == 0) {
             verifyUnbindThenApply("", "")
             return
@@ -363,6 +381,14 @@ object PolicyMqttClient {
                 return
             }
         }
+        // A redelivered force command must replay the first result, including endAt. Recomputing
+        // it would turn "already locking" into a fresh lock with a moved deadline.
+        if (commandId.isNotBlank() && (command == "force_lock" || command == "force_unlock")) {
+            previousForceResult(commandId)?.let { previous ->
+                ackForceLock(correlationId, previous.success, previous.message, previous.endAt)
+                return
+            }
+        }
         // QoS 1 can redeliver on the same connection. Replaying "start" would now hit BUSY and
         // look like a failure, so return the remembered result for the same commandId.
         if (commandId.isNotBlank()) {
@@ -378,10 +404,20 @@ object PolicyMqttClient {
         val v10Command = command == "set_activation" ||
             command == "start_session" ||
             command == "start_fruit_session" ||
-            command == "start_parent_override"
+            command == "start_parent_override" ||
+            command == "force_lock" ||
+            command == "force_unlock"
         if (hostedRule && v10Command && (issuedAt <= 0L || stale)) {
             Log.i(TAG, "ignore stale or untimestamped command: $command")
-            ack(correlationId, false, command, if (stale) "EXPIRED" else "INVALID_COMMAND")
+            val message = if (stale) "命令已过期，请重新操作" else "命令无效，请重新操作"
+            if (command == "force_lock" || command == "force_unlock") {
+                ackForceLock(correlationId, false, message)
+                if (commandId.isNotBlank()) {
+                    rememberForceResult(commandId, ForceCommandResult(false, message))
+                }
+            } else {
+                ack(correlationId, false, command, if (stale) "EXPIRED" else "INVALID_COMMAND")
+            }
             return
         }
         if (hostedRule && command == "stop_session" && stale) {
@@ -434,6 +470,11 @@ object PolicyMqttClient {
                 val expiresAt = (data?.optLong("expiresAtEpochMs", 0L) ?: 0L).takeIf { it > 0L }
                 val hasScope = data?.has("allowedPackages") == true
                 val scope = if (hasScope) parsePackages(data?.optJSONArray("allowedPackages")) else null
+                // TV-initiated direct / study rewards carry the member and an initiator marker.
+                // They are the one record-less dispatch the child already confirmed, so match it
+                // against the in-flight expectation and start it in the same ACK.
+                val initiator = data?.optString("initiator", "")?.trim().orEmpty()
+                val memberId = data?.optLong("memberId", 0L) ?: 0L
                 // A0: a record-backed start is only an acceleration hint. The HTTP snapshot is
                 // the sole authority for the recipient identity and the pending gate; arming
                 // from MQTT here would show the button/voice before the avatar arrives. A direct
@@ -448,11 +489,21 @@ object PolicyMqttClient {
                     hasScope && scope == null ->
                         SessionStartResult.Rejected(RejectReason.GUARD_DISABLED)
                     else -> {
-                        // A TV-initiated fruit exchange is the one dispatch the child has
-                        // already confirmed. Starting it here keeps the orchard's debit and
-                        // the timer atomic: a refusal below ACKs false and rolls the fruit back.
-                        val autoStart =
-                            PolicyModeCoordinator.consumeHostedFruitDispatch(durationSeconds)
+                        // A TV-initiated direct / study / fruit exchange is the one
+                        // dispatch the child (or completed study round) already confirmed.
+                        // Starting it here keeps the backend's record and the timer atomic: a
+                        // refusal below ACKs false and rolls the booking back.
+                        val autoStart = when (initiator) {
+                            "free_unlock" ->
+                                PolicyModeCoordinator.consumeHostedDirectDispatch(memberId)
+                            "study_reward" ->
+                                PolicyModeCoordinator.consumeHostedStudyDispatch(memberId)
+                            // Legacy fruit exchanges may still arrive as start_session;
+                            // start_fruit_session remains the primary fruit command.
+                            else -> PolicyModeCoordinator.consumeHostedFruitDispatch(
+                                durationSeconds,
+                            )
+                        }
                         PolicyModeCoordinator.startRemoteManualSession(
                             durationSeconds = durationSeconds,
                             expectedEpoch = expectedEpoch,
@@ -479,6 +530,8 @@ object PolicyMqttClient {
                     "recordId" to recordId,
                     "recordBacked" to recordBacked,
                     "duration" to durationSeconds,
+                    "initiator" to initiator,
+                    "memberId" to memberId,
                     "result" to (status ?: "REJECTED"),
                     "reason" to rejectReason,
                 )
@@ -544,6 +597,55 @@ object PolicyMqttClient {
                     PolicyModeCoordinator.setTemporaryUnlock(true, durationMs)
                 ack(correlationId, ok, command)
                 ok
+            }
+            "force_lock" -> {
+                // Phone/MQTT control for the hosted rule guard. The signed envelope is the parent
+                // proof, so this path skips the LOCAL Web PIN and setup checks; the runtime still
+                // refuses a temporary unlock and any non-child phase. The phone reads
+                // success + data.endAt for its countdown.
+                val minutes = data?.optInt("durationMinutes", 0) ?: 0
+                val result = PolicyModeCoordinator.beginForceLockFromRemote(minutes)
+                val success = result is ForceLockStartResult.Started ||
+                    result is ForceLockStartResult.AlreadyActive
+                val rejectReason = (result as? ForceLockStartResult.Rejected)?.reason
+                val message = if (success) {
+                    "电视已强制锁屏"
+                } else {
+                    forceLockRejectMessage(rejectReason)
+                }
+                val endAt = if (success) {
+                    PolicyModeCoordinator.state.value.forceLockUntilEpochMs
+                } else {
+                    0L
+                }
+                PolicyFlowTrace.event(
+                    "mqtt.force_lock",
+                    "minutes" to minutes,
+                    "ok" to success,
+                    "reason" to rejectReason?.name,
+                )
+                ackForceLock(correlationId, success, message, endAt)
+                if (commandId.isNotBlank()) {
+                    rememberForceResult(commandId, ForceCommandResult(success, message, endAt))
+                }
+                // Acked here with the phone-shaped payload; the generic tail must not re-ack.
+                true
+            }
+            "force_unlock" -> {
+                // Idempotent: an unlock after natural expiry is still accepted so the phone can
+                // clear a device row that missed the transition.
+                val ok = PolicyModeCoordinator.cancelForceLockFromRemote()
+                val message = if (ok) {
+                    "已解除强制锁屏"
+                } else {
+                    "电视当前不在远程守护模式，无法解除强制锁屏"
+                }
+                PolicyFlowTrace.event("mqtt.force_unlock", "ok" to ok)
+                ackForceLock(correlationId, ok, message)
+                if (commandId.isNotBlank()) {
+                    rememberForceResult(commandId, ForceCommandResult(ok, message))
+                }
+                true
             }
             "stop_session" -> if (hostedRule) {
                 PolicyModeCoordinator.stopRemoteSession(recordId)
@@ -708,6 +810,39 @@ object PolicyMqttClient {
         synchronized(fruitCommandResults) { fruitCommandResults[commandId] = result }
     }
 
+    private data class ForceCommandResult(
+        val success: Boolean,
+        val message: String,
+        val endAt: Long = 0L,
+    )
+
+    /** Force replay keeps the phone-shaped result; the generic map only remembers a Boolean. */
+    private val forceCommandResults = object :
+        LinkedHashMap<String, ForceCommandResult>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, ForceCommandResult>?,
+        ): Boolean = size > APPLIED_COMMAND_LIMIT
+    }
+
+    private fun previousForceResult(commandId: String): ForceCommandResult? =
+        synchronized(forceCommandResults) { forceCommandResults[commandId] }
+
+    private fun rememberForceResult(commandId: String, result: ForceCommandResult) {
+        synchronized(forceCommandResults) { forceCommandResults[commandId] = result }
+    }
+
+    /** Parent-readable refusals for the phone; the code path never exposes internal names. */
+    private fun forceLockRejectMessage(reason: ForceLockRejectReason?): String = when (reason) {
+        ForceLockRejectReason.NOT_READY -> "电视守护服务正在启动，请稍后重试"
+        ForceLockRejectReason.NOT_LOCAL -> "电视当前不在远程守护模式，无法强制锁屏"
+        ForceLockRejectReason.NOT_CHILD_MODE -> "电视当前不处于可锁屏的守护状态"
+        ForceLockRejectReason.PARENT_OVERRIDE -> "电视当前处于临时解锁状态，请先结束临时解锁"
+        ForceLockRejectReason.SETUP_REQUIRED -> "电视尚未完成家长设置，请先在电视上完成设置"
+        ForceLockRejectReason.PIN_NOT_SET -> "电视尚未设置家长密码，请先在电视上设置"
+        ForceLockRejectReason.INVALID_DURATION -> "锁屏时长需在 1-1440 分钟之间"
+        null -> "电视无法强制锁屏，请稍后重试"
+    }
+
     /**
      * Returns the signed payload, or null when the TV must ignore the message. Without an ACTIVE
      * credential, a fetched key, and a valid ECDSA signature there is no execution path.
@@ -813,6 +948,32 @@ object PolicyMqttClient {
             put("code", if (success) 200 else 400)
             put("message", message)
             put("data", JSONObject().put("accepted", success))
+        }
+        val outgoing = MqttMessage(payload.toString().toByteArray(Charsets.UTF_8)).apply { qos = 1 }
+        runCatching { client.publish(responseTopic, outgoing) }
+            .onFailure { Log.w(TAG, "ack failed", it) }
+    }
+
+    /**
+     * The phone force-lock page reads success/message and data.endAt, matching the orchard
+     * single-session ACK. `accepted` stays for the generic device result contract.
+     */
+    private fun ackForceLock(
+        correlationId: String,
+        success: Boolean,
+        message: String,
+        endAt: Long = 0L,
+    ) {
+        val client = clientRef.get() ?: return
+        if (!client.isConnected || correlationId.isBlank()) return
+        val payload = JSONObject().apply {
+            put("correlationId", correlationId)
+            put("success", success)
+            put("code", if (success) 200 else 400)
+            put("message", message)
+            val data = JSONObject().put("accepted", success)
+            if (success && endAt > 0L) data.put("endAt", endAt)
+            put("data", data)
         }
         val outgoing = MqttMessage(payload.toString().toByteArray(Charsets.UTF_8)).apply { qos = 1 }
         runCatching { client.publish(responseTopic, outgoing) }

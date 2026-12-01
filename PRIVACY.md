@@ -34,23 +34,25 @@ Wi-Fi network.
 
 ## Network requests in the community build
 
-The community build has no backend endpoint baked in and hides hosted-mode features. It still
-makes these optional requests:
+The community build has no backend endpoint baked in and hides hosted-mode features. It can make
+these network requests:
 
 | Feature | Destination | What is sent |
 |---|---|---|
-| Update check and download | GitHub Releases | Standard HTTPS request; IP address is visible to GitHub |
-| Weather | ipinfo.io, Open-Meteo | Approximate IP-based location, or the city entered by the user |
+| Update check and download | planyourtv.me update mirror, GitHub Releases | Standard HTTPS request; IP address is visible to the server |
+| Weather | ipwho.is, ipinfo.io, ipv4.icanhazip.com, Open-Meteo | Approximate IP-based location, or the city entered by the user |
 | Daily wallpaper | Bing image service | Image request and market/locale |
 | App icon artwork | Disabled in the community build | None |
 | Phone settings page | Local TV network | LAN traffic only |
 | AI question generation (optional) | The parent's own OpenAI-compatible provider (DeepSeek by default) | The parent's API key as authorization, plus subject, grade, difficulty and count; generated questions return to the TV |
+| Quiz voice reading (default on) | Bing speech service | Question, option, answer and explanation text; no API key |
 | DeepSeek voice reading (optional) | DeepSeek speech service | Question, option, answer and explanation text; uses the parent's key and quota |
 
-AI question generation and voice reading are off until a parent configures and enables them. The
-manual question bank and built-in bank never contact an AI service. The optional parent app checks
-the project site and GitHub Releases for its own updates; its device list and QR scans stay on the
-phone.
+Quiz voice reading uses Bing by default and is on unless the parent turns it off; it sends the
+question, options, answer and explanation text to Bing. AI question generation and DeepSeek voice
+reading are off until a parent configures and enables them. The manual question bank and built-in
+bank never contact an AI service. The optional parent app checks the project site and GitHub
+Releases for its own updates; its device list and QR scans stay on the phone.
 
 The community snapshot omits Aerial's Apple-hosted film catalogue, so it makes no requests to
 Apple's film servers. There is no analytics, advertising, crash-reporting or attribution SDK in the
@@ -60,9 +62,10 @@ community source. The project does not receive telemetry from community builds.
 
 An official build compiled with `-PtvApiBase` can enable the hosted service. When a parent chooses
 to bind the TV, the app can upload the device identifier, model/system information, installed-app
-inventory, local rules, allowed/study app lists and the parent password to that service, as
-described in the in-app consent notice. Parental controls continue to run on the TV if the service
-is unreachable.
+inventory and icons, usage time, and quiz records to that service, as described in the in-app
+consent notice. Local rules and the device-admin password are not uploaded; the parent sets the
+password on the phone and the service sends it to the TV. Parental controls continue to run on the
+TV if the service is unreachable.
 
 The hosted service, parent app and their retention/deletion practices are not part of this
 repository and are not covered by this document. Use the hosted app's privacy information and
@@ -70,12 +73,14 @@ unbind/delete controls for that data.
 
 ## Children's privacy
 
-PlanYourTV is a tool for parents and guardians. It does not create child accounts, collect names,
-birthdates, contacts, precise GPS location, or microphone data. The TV app has no camera access;
-the optional phone parent app uses the camera only to scan the TV's local Parent Center QR code, and
-the image is not uploaded. Parents should not enter a child's personal information into rules, app
-names, wallpapers, device names or quiz questions sent to an AI provider. App inventory and usage
-rules may reveal household app usage; protect the parent PIN and the TV's network.
+The community build is a tool for parents and guardians. It does not create child accounts or
+collect names, birthdates, contacts, precise GPS location, or microphone data. In hosted mode, a
+parent may set member names and avatars on the phone to tell family members apart; those profiles
+are stored by the hosted service. The TV app has no camera access; the optional phone parent app
+uses the camera only to scan the TV's local Parent Center QR code, and the image is not uploaded.
+Parents should not enter a child's personal information into rules, app names, wallpapers, device
+names or quiz questions sent to an AI provider. App inventory and usage rules may reveal household
+app usage; protect the parent PIN and the TV's network.
 
 ## Changes
 

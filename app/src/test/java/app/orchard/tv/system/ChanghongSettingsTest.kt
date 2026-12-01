@@ -162,9 +162,13 @@ class ChanghongSettingsTest {
         shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         for (intent in listOf(SystemProbe.settingsIntent(activity), SystemProbe.networkSettingsIntents(activity).first())) {
-            MainActivity::class.java.getDeclaredMethod("open", Intent::class.java).apply {
+            MainActivity::class.java.getDeclaredMethod(
+                "open",
+                Intent::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).apply {
                 isAccessible = true
-            }.invoke(activity, intent)
+            }.invoke(activity, intent, true)
             val started = shadowOf(activity).nextStartedService
             assertNotNull(started)
             assertTrue(intent.filterEquals(started))

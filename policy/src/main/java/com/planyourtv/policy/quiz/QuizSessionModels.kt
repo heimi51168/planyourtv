@@ -39,7 +39,7 @@ const val QUIZ_MAX_DIFFICULTY_MINUTES = 30
  */
 const val QUIZ_MAX_UNLOCK_MINUTES = Int.MAX_VALUE / 60
 /**
- * The shared session/bank range. Cloud rounds follow the member config (1–10,
+ * The shared session/bank range. Cloud rounds follow the member config (1–50,
  * capped by [QuizDeviceCapabilities.CLOUD_MAX_QUESTIONS]); local rounds follow
  * [QUIZ_MIN_LOCAL_PULL_COUNT]. There is no product-level upper limit on a
  * round; the technical ceiling matches the QCD question ceiling.
@@ -57,6 +57,8 @@ const val QUIZ_MAX_SESSION_CHARS = 4 * 1024 * 1024
 const val QUIZ_MAX_PROMPT_CHARS = 200
 const val QUIZ_MAX_OPTION_CHARS = 60
 const val QUIZ_MAX_EXPLANATION_CHARS = 600
+/** Technical size guard for the listening transcript; not a UI limit. */
+const val QUIZ_MAX_LISTEN_TEXT_CHARS = 1000
 const val QUIZ_MIN_ANSWER_DISPLAY_SEC = 1
 const val QUIZ_MAX_ANSWER_DISPLAY_SEC = 30
 const val QUIZ_DEFAULT_ANSWER_DISPLAY_SEC = 3
@@ -132,6 +134,12 @@ data class QuizConfig(
     val hardPenaltyMinutes: Int = 0,
     /** v5: minimum net minutes needed to unlock the session; 0 means no gate. */
     val minUnlockMinutes: Int = 0,
+    /**
+     * Offer the group-end extra-practice entry. Enabled by default; a parent
+     * opt-out is stored explicitly. Local Web and the cloud QCD both map their
+     * own switch into this flag.
+     */
+    val extraPracticeEnabled: Boolean = true,
 )
 
 data class QuizItem(
@@ -182,6 +190,30 @@ data class QuizItem(
      * is dropped on read instead of failing the question.
      */
     val visual: QuizVisual? = null,
+    /**
+     * False only for unified QB run items: the server withholds the answer
+     * until it judges a submission, so [answerIndex] carries no meaning until
+     * the answer response patches it. Local and legacy cloud items stay true.
+     */
+    val answerKnown: Boolean = true,
+    /**
+     * True only for answers written back by the QB run judge. The QB contract
+     * allows a multiple-choice item where every option is correct, which the
+     * local bank forbids (it must leave a distractor); such a server-judged
+     * answer is accepted as-is instead of failing the session boundary.
+     */
+    val serverJudged: Boolean = false,
+    /**
+     * Unified QB listening item: the question is a recorded clip served by QB's
+     * `listen` TTS part, not the stem or options. False for every local and
+     * legacy item.
+     */
+    val hasListen: Boolean = false,
+    /**
+     * The listening recording's transcript. QB withholds it until the item is
+     * answered (anti-cheat), so it stays empty for an unanswered item.
+     */
+    val listenText: String = "",
 ) {
     val isMultipleChoice: Boolean
         get() = answerKind == QuizAnswerKind.MULTIPLE
@@ -207,6 +239,13 @@ data class QuizSubmission(
      * single-choice and timed-out submissions.
      */
     val selectedIndices: List<Int> = emptyList(),
+    /**
+     * Unified QB run only: per-question award/penalty in seconds exactly as the
+     * server judged them. Display-only — the server settles the round; the TV
+     * never recomputes these from its own config.
+     */
+    val rewardSeconds: Int = 0,
+    val penaltySeconds: Int = 0,
 )
 
 /**
@@ -285,6 +324,32 @@ data class QuizSession(
     val qbLearnerId: Long? = null,
     /** QCD level id (`cloud:<qbLevelId>`) this round was fetched from. */
     val preparedLevelId: String? = null,
+    /**
+     * Local rounds freeze the level package and the family subject they drew
+     * from. Extra practice appends questions from exactly the same pool, so a
+     * later level edit or child switch cannot repoint a round on screen.
+     */
+    val localLevelId: String? = null,
+    val localSubjectUserId: String? = null,
+    /**
+     * Unified QB run identity (`qb_user_quiz_run.run_uid`). Cloud rounds that
+     * answer through the shared run lifecycle carry it; null means local or a
+     * legacy pre-run cloud attempt.
+     */
+    val cloudRunUid: String? = null,
+    /** Short-lived `qbr_` run token; re-authenticated explicitly when rejected. */
+    val cloudRunToken: String? = null,
+    val cloudRunTokenExpiresAt: Long = 0L,
+    /**
+     * Server-authored "continue extra practice?" prompt frozen when the last
+     * answer of a group lands. Only present for unified run sessions.
+     */
+    val cloudAutoExtraPrompt: JSONObject? = null,
+    /**
+     * Exact main-backend create-run body. Re-authentication resubmits it so the
+     * backend resumes this same run instead of selecting new questions.
+     */
+    val cloudRunRequest: JSONObject? = null,
     val items: List<QuizItem> = emptyList(),
     val run: QuizRun? = null,
 ) {
@@ -328,6 +393,13 @@ object QuizSessionCodec {
         .put("cloudMemberId", session.cloudMemberId ?: JSONObject.NULL)
         .put("qbLearnerId", session.qbLearnerId ?: JSONObject.NULL)
         .put("preparedLevelId", session.preparedLevelId ?: JSONObject.NULL)
+        .put("localLevelId", session.localLevelId ?: JSONObject.NULL)
+        .put("localSubjectUserId", session.localSubjectUserId ?: JSONObject.NULL)
+        .put("cloudRunUid", session.cloudRunUid ?: JSONObject.NULL)
+        .put("cloudRunToken", session.cloudRunToken ?: JSONObject.NULL)
+        .put("cloudRunTokenExpiresAt", session.cloudRunTokenExpiresAt)
+        .put("cloudAutoExtraPrompt", session.cloudAutoExtraPrompt ?: JSONObject.NULL)
+        .put("cloudRunRequest", session.cloudRunRequest ?: JSONObject.NULL)
         .put("items", JSONArray().apply { session.items.forEach { put(encodeItem(it)) } })
         .put("run", session.run?.let(::encodeRun) ?: JSONObject.NULL)
         .toString()
@@ -384,6 +456,29 @@ object QuizSessionCodec {
         } else {
             root.optString("preparedLevelId", "").trim().takeIf { it.isNotEmpty() }
         }
+        val localLevelId = if (root.isNull("localLevelId")) {
+            null
+        } else {
+            root.optString("localLevelId", "").trim().takeIf { it.isNotEmpty() }
+        }
+        val localSubjectUserId = if (root.isNull("localSubjectUserId")) {
+            null
+        } else {
+            root.optString("localSubjectUserId", "").trim().takeIf { it.isNotEmpty() }
+        }
+        val cloudRunUid = if (root.isNull("cloudRunUid")) {
+            null
+        } else {
+            root.optString("cloudRunUid", "").trim().takeIf { it.isNotEmpty() }
+        }
+        val cloudRunToken = if (root.isNull("cloudRunToken")) {
+            null
+        } else {
+            root.optString("cloudRunToken", "").trim().takeIf { it.isNotEmpty() }
+        }
+        val cloudRunTokenExpiresAt = root.optionalLong("cloudRunTokenExpiresAt", 0L)
+        val cloudAutoExtraPrompt = parseOptionalObject(root, "cloudAutoExtraPrompt", errors)
+        val cloudRunRequest = parseOptionalObject(root, "cloudRunRequest", errors)
         val itemsArray = root.requiredArray("items", "session", errors)
         val config = configObject?.let { parseConfig(it, errors) }
         val items = itemsArray?.let { parseItems(it, errors) }
@@ -430,6 +525,32 @@ object QuizSessionCodec {
         if (preparedLevelId != null && !preparedLevelId.matches(PREPARED_LEVEL_ID_RE)) {
             errors += "session.preparedLevelId: invalid"
         }
+        if (localLevelId != null && !LOCAL_LEVEL_ID_RE.matches(localLevelId)) {
+            errors += "session.localLevelId: invalid"
+        }
+        if (localSubjectUserId != null && !LOCAL_SUBJECT_ID_RE.matches(localSubjectUserId)) {
+            errors += "session.localSubjectUserId: invalid"
+        }
+        if (cloudRunUid != null && !CLOUD_RUN_UID_RE.matches(cloudRunUid)) {
+            errors += "session.cloudRunUid: invalid"
+        }
+        if (cloudRunToken != null && cloudRunToken.length > CLOUD_RUN_TOKEN_MAX_CHARS) {
+            errors += "session.cloudRunToken: invalid"
+        }
+        if (cloudRunTokenExpiresAt < 0) errors += "session.cloudRunTokenExpiresAt: invalid"
+        if (cloudRunUid != null) {
+            if (cloudRunToken == null) errors += "session.cloudRunToken: required"
+            if (cloudRunTokenExpiresAt <= 0) {
+                errors += "session.cloudRunTokenExpiresAt: required"
+            }
+            if (cloudRunRequest == null) errors += "session.cloudRunRequest: required"
+        }
+        if (cloudAutoExtraPrompt != null && cloudRunUid == null) {
+            errors += "session.cloudAutoExtraPrompt: not allowed without a cloud run"
+        }
+        if (items != null && items.any { !it.answerKnown } && cloudRunUid == null) {
+            errors += "session.cloudRunUid: required for unanswered items"
+        }
         return QuizSession(
             // v2/v3 records are upgraded on read so the next save writes the
             // current shape, while [originSchemaVersion] preserves their reward
@@ -452,6 +573,15 @@ object QuizSessionCodec {
             cloudMemberId = cloudMemberId,
             qbLearnerId = qbLearnerId,
             preparedLevelId = preparedLevelId?.takeIf { it.matches(PREPARED_LEVEL_ID_RE) },
+            localLevelId = localLevelId?.takeIf { it.matches(LOCAL_LEVEL_ID_RE) },
+            localSubjectUserId = localSubjectUserId?.takeIf {
+                it.matches(LOCAL_SUBJECT_ID_RE)
+            },
+            cloudRunUid = cloudRunUid?.takeIf { it.matches(CLOUD_RUN_UID_RE) },
+            cloudRunToken = cloudRunToken,
+            cloudRunTokenExpiresAt = cloudRunTokenExpiresAt,
+            cloudAutoExtraPrompt = cloudAutoExtraPrompt,
+            cloudRunRequest = cloudRunRequest,
             items = items,
             run = run,
         )
@@ -488,6 +618,7 @@ object QuizSessionCodec {
         val mediumPenalty = optionalInt(root, "mediumPenaltyMinutes", "config", errors) ?: 0
         val hardPenalty = optionalInt(root, "hardPenaltyMinutes", "config", errors) ?: 0
         val minUnlock = optionalInt(root, "minUnlockMinutes", "config", errors) ?: 0
+        val extraPractice = optionalBoolean(root, "extraPracticeEnabled", "config", errors) ?: true
         if (defaultTime == null || minutesPerPoint == null || minCorrect == null ||
             maxEarned == null || shuffle == null
         ) {
@@ -533,6 +664,7 @@ object QuizSessionCodec {
             mediumPenaltyMinutes = mediumPenalty,
             hardPenaltyMinutes = hardPenalty,
             minUnlockMinutes = minUnlock,
+            extraPracticeEnabled = extraPractice,
         )
     }
 
@@ -559,6 +691,10 @@ object QuizSessionCodec {
             val hasAnswerIndices = item.has("answerIndices") && !item.isNull("answerIndices")
             val typeText = optionalString(item, "type", prefix, errors)
             val presentationText = optionalString(item, "presentation", prefix, errors)
+            // Unified QB run items ship without answers; the answer response
+            // patches them in later. Every other source always knows the answer.
+            val answerKnown = optionalBoolean(item, "answerKnown", prefix, errors) ?: true
+            val serverJudged = optionalBoolean(item, "serverJudged", prefix, errors) ?: false
             val declaredKind = typeText?.let { raw ->
                 QuizAnswerKind.fromWire(raw).also {
                     if (it == null) errors += "$prefix.type: unsupported"
@@ -571,6 +707,8 @@ object QuizSessionCodec {
                 } ?: QuizPresentation.CHOICE
             }
             val explanation = item.optString("explanation", "")
+            val hasListen = optionalBoolean(item, "hasListen", prefix, errors) ?: false
+            val listenText = item.optString("listenText", "")
             val subject = item.optString("subject", "")
             val grade = item.optString("grade", "")
             val difficulty = item.optString("difficulty", "")
@@ -619,7 +757,11 @@ object QuizSessionCodec {
                 QuizAnswerKind.SINGLE
             }
             val answerIndices = mutableListOf<Int>()
-            if (answerIndicesArray != null) {
+            if (!answerKnown) {
+                if (hasAnswerIndex || hasAnswerIndices) {
+                    errors += "$prefix.answer: not allowed before the server grades the item"
+                }
+            } else if (answerIndicesArray != null) {
                 for (j in 0 until answerIndicesArray.length()) {
                     val raw = answerIndicesArray.opt(j)
                     if (raw !is Number || raw.toDouble() != raw.toLong().toDouble()) {
@@ -641,7 +783,11 @@ object QuizSessionCodec {
                 }
                 answerIndices.sort()
             }
-            val answerIndex = when (answerKind) {
+            val answerIndex = if (!answerKnown) {
+                // Placeholder: no answer exists until the server judges the
+                // submission; callers must check [QuizItem.answerKnown] first.
+                -1
+            } else when (answerKind) {
                 QuizAnswerKind.SINGLE -> {
                     if (hasAnswerIndices && answerIndices.isNotEmpty()) {
                         errors += "$prefix.answerIndices: not allowed for single"
@@ -656,6 +802,13 @@ object QuizSessionCodec {
                 QuizAnswerKind.MULTIPLE -> {
                     if (!hasAnswerIndices || answerIndicesArray == null) {
                         errors += "$prefix.answerIndices: required"
+                    } else if (serverJudged) {
+                        // Answers written back by the QB run judge follow the
+                        // QB contract: at least two correct options, every
+                        // option allowed to be correct.
+                        if (answerIndices.size !in 2..options.size) {
+                            errors += "$prefix.answerIndices: count out of range"
+                        }
                     } else {
                         if (answerIndices.size !in 2..options.lastIndex) {
                             errors += "$prefix.answerIndices: count out of range"
@@ -677,6 +830,7 @@ object QuizSessionCodec {
                 }
             }
             if (explanation.length > QUIZ_MAX_EXPLANATION_CHARS) errors += "$prefix.explanation: too long"
+            if (listenText.length > QUIZ_MAX_LISTEN_TEXT_CHARS) errors += "$prefix.listenText: too long"
             if (subject.length > 32 || grade.length > 32 || difficulty.length > 16) {
                 errors += "$prefix.metadata: too long"
             }
@@ -751,6 +905,10 @@ object QuizSessionCodec {
                 answerKind = answerKind,
                 presentation = presentation,
                 visual = visual,
+                answerKnown = answerKnown,
+                serverJudged = serverJudged,
+                hasListen = hasListen,
+                listenText = listenText,
             )
         }
         return if (errors.isEmpty()) items else null
@@ -815,15 +973,27 @@ object QuizSessionCodec {
                 if (holdMs != null && holdMs !in 0..QUIZ_MAX_FEEDBACK_HOLD_MS) {
                     errors += "$prefix.feedbackHoldMs: out of range"
                 }
+                // Per-answer amounts mirror the unified server's judgement; absent
+                // on local/legacy submissions and optional on the wire.
+                val rewardSeconds = obj.optInt("rewardSeconds", 0)
+                val penaltySeconds = obj.optInt("penaltySeconds", 0)
+                if (rewardSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS) {
+                    errors += "$prefix.rewardSeconds: out of range"
+                }
+                if (penaltySeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS) {
+                    errors += "$prefix.penaltySeconds: out of range"
+                }
                 if (questionId != null && isCorrect != null && timedOut != null && answeredAt != null) {
                     subs += QuizSubmission(
-                        questionId,
-                        selected,
-                        isCorrect,
-                        timedOut,
-                        answeredAt,
-                        holdMs,
-                        selectedIndices,
+                        questionId = questionId,
+                        selectedIndex = selected,
+                        correct = isCorrect,
+                        timedOut = timedOut,
+                        answeredAt = answeredAt,
+                        feedbackHoldMs = holdMs,
+                        selectedIndices = selectedIndices,
+                        rewardSeconds = rewardSeconds,
+                        penaltySeconds = penaltySeconds,
                     )
                 }
             }
@@ -896,6 +1066,9 @@ object QuizSessionCodec {
             put("mediumPenaltyMinutes", config.mediumPenaltyMinutes)
             put("hardPenaltyMinutes", config.hardPenaltyMinutes)
             put("minUnlockMinutes", config.minUnlockMinutes)
+            // Local only. Omitted while on so an upgrade does not change the
+            // content hash of an in-flight session; an opt-out is explicit.
+            if (!config.extraPracticeEnabled) put("extraPracticeEnabled", false)
         }
 
     /** Decodes stored challenge defaults; returns null when a field is out of range. */
@@ -918,7 +1091,14 @@ object QuizSessionCodec {
         .put("prompt", item.prompt)
         .put("options", JSONArray(item.options))
         .apply {
-            if (item.isMultipleChoice) {
+            if (!item.answerKnown) {
+                // Unified QB run item: the answer is withheld until the server
+                // judges the submission. The explicit kind makes an old APK
+                // reject the item (it requires an answer) instead of grading it.
+                put("answerKnown", false)
+                put("type", item.answerKind.wire)
+                put("presentation", item.presentation.wire)
+            } else if (item.isMultipleChoice) {
                 // Deliberately omit answerIndex: an old APK then rejects the
                 // item instead of grading it as a single-choice question.
                 put("type", item.answerKind.wire)
@@ -928,6 +1108,9 @@ object QuizSessionCodec {
                 // Keep the legacy single-choice wire byte-for-byte compatible.
                 put("answerIndex", item.answerIndex)
             }
+            // Only QB-judged answers use the server's answer shape; omitting
+            // the flag keeps every local item on the strict wire contract.
+            if (item.serverJudged) put("serverJudged", true)
         }
         .put("explanation", item.explanation)
         .put("subject", item.subject)
@@ -958,6 +1141,12 @@ object QuizSessionCodec {
         .apply {
             // Text-only questions keep the exact legacy wire shape.
             item.visual?.let { put("visual", QuizVisualCodec.encode(it)) }
+        }
+        .apply {
+            // Listening metadata is QB-only; omitting the defaults keeps every
+            // local record on the pre-listening wire shape.
+            if (item.hasListen) put("hasListen", true)
+            if (item.listenText.isNotEmpty()) put("listenText", item.listenText)
         }
 
     private fun encodeRun(run: QuizRun): JSONObject = JSONObject()
@@ -992,6 +1181,9 @@ object QuizSessionCodec {
                             if (sub.selectedIndices.isNotEmpty()) {
                                 put("selectedIndices", JSONArray(sub.selectedIndices))
                             }
+                            // Same for unified-only per-answer amounts.
+                            if (sub.rewardSeconds > 0) put("rewardSeconds", sub.rewardSeconds)
+                            if (sub.penaltySeconds > 0) put("penaltySeconds", sub.penaltySeconds)
                         },
                 )
             }
@@ -1111,6 +1303,37 @@ object QuizSessionCodec {
         return value
     }
 
+    private fun parseOptionalObject(
+        root: JSONObject,
+        name: String,
+        errors: MutableList<String>,
+    ): JSONObject? {
+        if (!root.has(name) || root.isNull(name)) return null
+        val value = root.opt(name)
+        if (value !is JSONObject) {
+            errors += "session.$name: invalid"
+            return null
+        }
+        // Copy so later mutation of the parsed session never aliases the
+        // decode source.
+        return JSONObject(value.toString())
+    }
+
+    private fun optionalBoolean(
+        root: JSONObject,
+        name: String,
+        prefix: String,
+        errors: MutableList<String>,
+    ): Boolean? {
+        if (!root.has(name) || root.isNull(name)) return null
+        val value = root.opt(name)
+        if (value !is Boolean) {
+            errors += "$prefix.$name: not a boolean"
+            return null
+        }
+        return value
+    }
+
     private fun optionalInt(
         root: JSONObject,
         name: String,
@@ -1205,4 +1428,9 @@ object QuizSessionCodec {
     private val DAY_TYPES = setOf("WEEKDAY", "WEEKEND")
     /** QCD level ids are `cloud:<qbLevelId>`; QB built-in levels may be negative. */
     private val PREPARED_LEVEL_ID_RE = Regex("cloud:-?[0-9]{1,18}")
+    private val LOCAL_LEVEL_ID_RE = Regex("^[A-Za-z0-9_-]{1,40}$")
+    private val LOCAL_SUBJECT_ID_RE = Regex("^[A-Za-z0-9_-]{1,80}$")
+    /** QB run id; the server issues `run_` + ULID-style characters. */
+    internal val CLOUD_RUN_UID_RE = Regex("^[A-Za-z0-9_-]{8,80}$")
+    private const val CLOUD_RUN_TOKEN_MAX_CHARS = 256
 }

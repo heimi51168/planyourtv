@@ -1,9 +1,12 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.quiz.*
 import android.util.Log
 import app.orchard.tv.policy.PolicyModeCoordinator
 import com.planyourtv.policy.quiz.QuizSession
 import com.planyourtv.policy.quiz.QuizSessionStatus
+import com.planyourtv.quiz.QuizQuestionCache
+import com.planyourtv.quiz.QuizSessionScopes
 
 /**
  * Reconciles the durable session with the question cache after an upgrade,
@@ -40,6 +43,26 @@ object QuizRecovery {
                 }
             }
             QuizQuestionCache.releaseOrphans(null)
+            return true
+        }
+        // Pre-unified READY / RUNNING cloud rounds cannot resume: the legacy QB
+        // attempt endpoints are gone. Discard them explicitly, including RUNNING
+        // ones, so the child is sent back to the level picker instead of being
+        // stranded on a dead round. SETTLING rounds never resume answering and
+        // still settle through the hosted payout path below, so they are kept.
+        val legacyCloud = session.source == QbClient.CLOUD_SESSION_SOURCE &&
+            session.cloudRunUid == null
+        if (legacyCloud && (session.status == QuizSessionStatus.READY ||
+                session.status == QuizSessionStatus.RUNNING)
+        ) {
+            Log.w(
+                TAG,
+                "discarding pre-unified cloud session: id=${session.id} status=${session.status}",
+            )
+            QuizQuestionCache.clearCloudScopes()
+            QuizSpeechPlayer.stop()
+            QuizSessionStore.clearSession()
+            QuizRuntime.refresh()
             return true
         }
         val scope = scopeFor(session, PolicyModeCoordinator.state.value.deviceNo)
@@ -107,34 +130,9 @@ object QuizRecovery {
         return true
     }
 
-    fun answerWrites(session: QuizSession): List<QuizQuestionCache.AnswerWrite> {
-        val run = session.run ?: return emptyList()
-        return run.submissions.mapNotNull { submission ->
-            val item = session.items.firstOrNull { it.questionId == submission.questionId }
-                ?: return@mapNotNull null
-            val selected = submission.selectedIndex?.let { displayIndex ->
-                if (item.optionOrder.isEmpty()) displayIndex else item.optionOrder.getOrNull(displayIndex)
-            }
-            val selectedIndices = submission.selectedIndices.mapNotNull { displayIndex ->
-                if (item.optionOrder.isEmpty()) displayIndex else item.optionOrder.getOrNull(displayIndex)
-            }
-            QuizQuestionCache.AnswerWrite(
-                cacheId = item.cacheId,
-                questionId = item.questionId,
-                selectedIndex = selected,
-                correct = submission.correct,
-                timedOut = submission.timedOut,
-                answeredAt = submission.answeredAt,
-                selectedIndices = selectedIndices,
-            )
-        }
-    }
+    fun answerWrites(session: QuizSession): List<QuizQuestionCache.AnswerWrite> =
+        QuizSessionWrites.answerWrites(session)
 
-    fun scopeFor(session: QuizSession, deviceNo: String): String? {
-        if (session.source != QbClient.CLOUD_SESSION_SOURCE) {
-            return QuizQuestionCache.LOCAL_SCOPE
-        }
-        if (deviceNo.isBlank()) return null
-        return QuizQuestionCache.cloudScope(deviceNo)
-    }
+    fun scopeFor(session: QuizSession, deviceNo: String): String? =
+        QuizSessionScopes.localScopeFor(session)
 }
