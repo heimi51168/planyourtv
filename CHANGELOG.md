@@ -3,6 +3,52 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.001] - 2026-12-03
+
+Optional uninstall protection, a phone/tablet build of the same launcher, remote-management
+startup and first-bind quiz sync fixes, and touch/UI improvements. Version code `174001`. The
+optional parent app is unchanged at `1.2.5` / `11`.
+
+### Added
+
+- **Optional uninstall protection.** After a computer sets the device owner over ADB, the status
+  check offers 「防卸载」. While enabled, a normal uninstall of PlanYourTV is blocked. It is not a
+  security boundary against an adult with system access; the same page exits the mode after a
+  confirmation. ADB steps live in the agent install guide, not in the child-facing UI.
+- **Phone/tablet build.** The same Compose desktop now also ships as `planyourtv-phone.apk`
+  (`com.planyourtv.phone`) for phones and tablets. It is touch-first, runs in portrait and follows
+  rotation, uses an iPad-style icon grid with finger drag and folders, keeps a foreground guard
+  alive, restores after boot, and exposes vendor auto-start/battery pages. It has its own signing
+  key and the same version as the TV APKs. It is not the optional parent app and must not be
+  installed on a TV.
+
+### Fixed
+
+- **Remote management could fail to start.** A device with a live binding that restored in LOCAL
+  mode (an old build, a crash or a manual mode change) is repaired to CLOUD on startup; while
+  bound, switching to LOCAL is refused with an explanation. Unbinding lifts the lock.
+- **Cloud quiz configuration could stay stale.** Skill gaps and question-count mismatches are now
+  rejected explicitly and surfaced in the sync status instead of silently keeping the previous
+  member's configuration. The TV, backend and question bank share a 1,000-question ceiling.
+- **First bind could show an empty quiz bank.** The first bind resets the cloud quiz document and
+  fetches it asynchronously; during that cold sync the quiz entry could report that no quiz bank
+  was configured yet. The snapshot's active member is now applied before the quiz document is
+  aligned, family members that are not ready on the quiz service yet are retried at a short
+  interval instead of being treated as missing, and the quiz entry and lock screen show
+  「正在同步云端题库」 while the sync is in flight.
+- **Phone guard startup.** The guard waits for the user to unlock before reading credential-
+  protected storage, so boot no longer crashes, and an update broadcast only restores the guard
+  instead of bringing the desktop to the front.
+
+### Changed
+
+- **Touch and UI polish.** The forced-lock badge is a dark glass disc; quiz, unlock and Parent
+  Center surfaces use touch-friendly phone layouts; Honor devices get virtual-button navigation
+  detection and a three-button switch during installation; compact dialogs keep a visible close
+  target; the home grid supports moving, merging and folders on both shells.
+- **Phone updates.** The phone/tablet build uses the in-app updater and the same release pipeline;
+  its APK is published next to the TV APKs.
+
 ## [2.22.000] - 2026-12-01
 
 Aerial 2.22 base, Bing speech by default, extra practice, one-tap remote lock, and the optional

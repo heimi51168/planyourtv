@@ -695,6 +695,8 @@ object PolicyCloud : PolicySyncHost {
         policyEpoch: Long? = null,
         quizCapabilities: JSONObject? = null,
         appliedQuizVersion: Long? = null,
+        /** QCD sync snapshot: state/revision/last human reason, for the phone's read-only row. */
+        quizSync: JSONObject? = null,
         /** V52: this build downloads the wallpaper library before the page allows a save. */
         supportsWallpaperPreload: Boolean? = null,
         /** V53: this build executes a mixed playlist, image hold and built-in quiz intro. */
@@ -730,6 +732,9 @@ object PolicyCloud : PolicySyncHost {
             }
             if (quizCapabilities != null) {
                 body.put("capabilities", quizCapabilities)
+            }
+            if (quizSync != null) {
+                body.put("quizSync", quizSync)
             }
             if (supportsWallpaperPreload != null) {
                 body.put("supportsWallpaperPreload", supportsWallpaperPreload)
@@ -1337,8 +1342,6 @@ object PolicyCloud : PolicySyncHost {
                 // without reopening the local quiz page; callers that apply it again are
                 // idempotent (applyRemote ignores equal versions).
                 QuizConfigSync.applyRemote(snapshot.quiz)
-                // 规则/关卡可能独立变化；每次配置轮询/MQTT 通知后节流对齐 QCD。
-                QuizConfigDocumentSync.requestSync()
                 snapshot
             }.onFailure {
                 if (PolicyFlowTrace.enabled()) {
@@ -1349,6 +1352,16 @@ object PolicyCloud : PolicySyncHost {
                 }
             }
         }
+
+    /**
+     * Called after [PolicyRuntime] applied the snapshot, so the active member is current.
+     * Rules and levels can change independently of the roster; every config poll still aligns
+     * the QCD. Doing it here (not inside [fetchConfig]) avoids syncing with the member before
+     * the first binding's snapshot is applied.
+     */
+    override fun onConfigApplied(snapshot: PolicySyncSnapshot) {
+        QuizConfigDocumentSync.requestSync()
+    }
 
     /**
      * Reads the optional family entitlement from `/devices/current/config`.
@@ -1848,9 +1861,17 @@ object PolicyCloud : PolicySyncHost {
                         "member" to snapshot.activeMemberId,
                         "roster" to snapshot.members.size,
                     )
+                    // Apply the family identity before any quiz sync: QCD resolves the QB
+                    // child from cloudActiveMemberId, and syncing with the previous (or no)
+                    // member could fetch the wrong child's document on the first binding.
+                    PolicyRuntime.onCloudMembers(snapshot)
                     PolicyRuntime.onRemotePolicy(snapshot.remotePolicy)
                     PolicyRuntime.onCloudConfig(snapshot.grant)
                     QuizConfigSync.applyRemote(snapshot.quiz)
+                    // The binding cleared the cloud quiz document. Now that the snapshot's
+                    // active member is applied, fetch the child's document immediately
+                    // instead of waiting for throttling or a later member-change event.
+                    QuizConfigDocumentSync.requestSync(force = true)
                 }
                 .onFailure {
                     Log.w(TAG, "config fetch failed", it)

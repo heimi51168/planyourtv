@@ -2,6 +2,7 @@ package app.orchard.tv.ui.policy
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +68,23 @@ internal fun parentQrTarget(
 }
 
 /**
+ * True when the hint block has a phone surface to advertise. The phone panel uses it to decide
+ * between the TV-style block and its own in-app row when no code would be shown at all.
+ */
+@Composable
+internal fun parentQrVisible(): Boolean {
+    val coordinator by PolicyModeCoordinator.state.collectAsState()
+    val runtime by PolicyRuntime.state.collectAsState()
+    return parentQrTarget(
+        loaded = coordinator.loaded,
+        mode = coordinator.mode,
+        bound = runtime.bound,
+        cloudEnabled = PolicyProduct.cloudEnabled,
+        webEnabled = ParentWebCenter.ENABLED,
+    ) != ParentQrTarget.HIDDEN
+}
+
+/**
  * A compact parent-center QR beside its label, for the two top-right panels a child can open.
  * The code follows the phone surface that actually manages this TV. A LOCAL, unbound TV shows
  * the local web page (same Wi-Fi); a cloud-bound TV shows the Youxiaobei Orchard mini program,
@@ -80,6 +99,11 @@ internal fun parentQrTarget(
 internal fun ParentCenterQrHint(
     load: Boolean,
     modifier: Modifier = Modifier,
+    // PHONE-SEAM: the phone panel keeps the TV's block verbatim, only the code plate shrinks.
+    // A phone cannot scan its own screen, so the same block also opens the in-app parent
+    // center (behind the PIN gate) when tapped; TV leaves the block non-interactive.
+    compact: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val coordinator by PolicyModeCoordinator.state.collectAsState()
     val runtime by PolicyRuntime.state.collectAsState()
@@ -97,8 +121,18 @@ internal fun ParentCenterQrHint(
         scale = 8,
         enabled = load && target == ParentQrTarget.LOCAL_WEB,
     )
+    val plateSize = if (compact) 96.dp else ParentQrPlateSize
+    val platePadding = if (compact) 8.dp else ParentQrPlatePadding
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.pointerInput(Unit) { detectTapGestures { onClick() } }
+                } else {
+                    Modifier
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -106,10 +140,10 @@ internal fun ParentCenterQrHint(
         // the mini-program image already carries its own white margin.
         Box(
             modifier = Modifier
-                .size(ParentQrPlateSize)
+                .size(plateSize)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color.White)
-                .padding(ParentQrPlatePadding),
+                .padding(platePadding),
             contentAlignment = Alignment.Center,
         ) {
             if (remote) {
@@ -154,10 +188,20 @@ internal fun ParentCenterQrHint(
             }
         }
         Column(Modifier.weight(1f)) {
-            BasicText(
-                stringResource(R.string.cc_parent_control),
-                style = Type.Body,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(
+                    stringResource(R.string.cc_parent_control),
+                    style = Type.Body,
+                )
+                // Only the tappable phone copy advertises the extra door.
+                if (onClick != null) {
+                    Spacer(Modifier.weight(1f))
+                    BasicText(
+                        "›",
+                        style = Type.Body.copy(color = Palette.SecondaryLabel),
+                    )
+                }
+            }
             Spacer(Modifier.height(4.dp))
             BasicText(
                 stringResource(

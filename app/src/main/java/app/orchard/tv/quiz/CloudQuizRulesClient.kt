@@ -83,24 +83,55 @@ object CloudQuizRulesClient {
             }
         }
         val code = obj.optInt("code", httpCode)
-        val message = obj.optString("message", "").trim().take(160)
+        val message = obj.optString("message", "").trim().take(200)
         if (httpCode !in 200..299) {
             return if (code == 401 || code == 403) {
                 CloudRulesResult.Unauthorized(message.ifEmpty { "API $code" })
             } else {
-                CloudRulesResult.Rejected(message.ifEmpty { "HTTP $httpCode" }, code)
+                rejected(obj, code, message, "HTTP $httpCode")
             }
         }
         if (code != 200) {
             return if (code == 401 || code == 403) {
                 CloudRulesResult.Unauthorized(message.ifEmpty { "API $code" })
             } else {
-                CloudRulesResult.Rejected(message.ifEmpty { "API $code" }, code)
+                rejected(obj, code, message, "API $code")
             }
         }
         val result = obj.optJSONObject("result")
             ?: return CloudRulesResult.Invalid("MISSING_RESULT")
         return CloudRulesResult.Ok(Response(result, etag))
+    }
+
+    private fun rejected(
+        obj: JSONObject,
+        code: Int,
+        message: String,
+        fallbackMessage: String,
+    ): CloudRulesResult.Rejected {
+        val details = obj.optJSONObject("result")
+        val actions = details?.optJSONArray("actions")?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                array.optString(index, "").trim().ifEmpty { null }
+            }
+        }.orEmpty()
+        return CloudRulesResult.Rejected(
+            message = message.ifEmpty { fallbackMessage },
+            apiCode = code,
+            reason = details?.optString("reason", "")?.trim()?.ifEmpty { null },
+            deviceNo = details?.optString("deviceNo", "")?.trim()?.ifEmpty { null },
+            deviceName = details?.optString("deviceName", "")?.trim()?.ifEmpty { null },
+            field = details?.optString("field", "")?.trim()?.ifEmpty { null },
+            requested = details?.optionalInt("requested"),
+            max = details?.optionalInt("max"),
+            actions = actions,
+        )
+    }
+
+    private fun JSONObject.optionalInt(name: String): Int? = when (val value = opt(name)) {
+        null, JSONObject.NULL -> null
+        is Number -> value.toInt()
+        else -> value.toString().trim().toIntOrNull()
     }
 
     internal fun normalizeEtag(raw: String?): String? {
@@ -129,7 +160,22 @@ sealed interface CloudRulesResult {
 
     data class Retryable(val message: String) : CloudRulesResult
 
-    data class Rejected(val message: String, val apiCode: Int?) : CloudRulesResult
+    /**
+ * A business rejection from the main backend. [message] is the server's user-facing
+ * sentence; [reason]/[field]/[requested]/[max] come from the structured `result` body
+ * (the 422 capability gate) and are only populated when the server sent them.
+ */
+    data class Rejected(
+        val message: String,
+        val apiCode: Int?,
+        val reason: String? = null,
+        val deviceNo: String? = null,
+        val deviceName: String? = null,
+        val field: String? = null,
+        val requested: Int? = null,
+        val max: Int? = null,
+        val actions: List<String> = emptyList(),
+    ) : CloudRulesResult
 
     data class Invalid(val message: String) : CloudRulesResult
 }

@@ -1,0 +1,123 @@
+{
+  "vendors": [
+    {
+      "id": "xiaomi",
+      "match": {
+        "manufacturer": ["xiaomi", "redmi", "poco"],
+        "brand": ["xiaomi", "redmi", "poco"]
+      },
+      "routes": {},
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "unsupported",
+        "packages": [],
+        "verifiedOn": [],
+        "reason": "小米/HyperOS 尚未找到可安全屏蔽的超级省电组件。",
+        "manual": []
+      }
+    },
+    {
+      "id": "honor",
+      "match": {
+        "manufacturer": ["honor"],
+        "brand": ["honor"]
+      },
+      "routes": {
+        "autostart": {
+          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+        },
+        "backgroundPopup": {
+          "action": "android.settings.APP_SEARCH_SETTINGS",
+          "package": "com.android.settings"
+        }
+      },
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "unsupported",
+        "packages": [],
+        "verifiedOn": [],
+        "reason": "荣耀的系统管理器同时承载自启动和应用管理，屏蔽会破坏系统设置。",
+        "manual": []
+      }
+    },
+    {
+      "id": "huawei",
+      "match": {
+        "manufacturer": ["huawei"],
+        "brand": ["huawei"]
+      },
+      "routes": {},
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "unsupported",
+        "packages": [],
+        "verifiedOn": [],
+        "reason": "华为的系统管理器同时承载自启动和应用管理，屏蔽会破坏系统设置。",
+        "manual": []
+      }
+    },
+    {
+      "id": "oppo",
+      "match": {
+        "manufacturer": ["oppo", "realme", "oneplus"],
+        "brand": ["oppo", "realme", "oneplus"]
+      },
+      "routes": {},
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "candidate",
+        "packages": ["com.oplus.battery", "com.oplus.powermanager"],
+        "verifiedOn": [],
+        "reason": "OPPO/realme/OnePlus 的电池管理包尚未在 PlanYourTV 真机验证，暂不自动屏蔽。",
+        "manual": ["设置 → 电池 → 关闭超级省电"]
+      }
+    },
+    {
+      "id": "vivo",
+      "match": {
+        "manufacturer": ["vivo", "iqoo"],
+        "brand": ["vivo", "iqoo"]
+      },
+      "routes": {
+        "autostart": {
+          "action": "com.iqoo.secure.BGSTARTUPMANAGER",
+          "package": "com.vivo.permissionmanager"
+        },
+        "battery": {
+          "action": "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+          "package": "com.android.settings"
+        }
+      },
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "candidate",
+        "packages": ["com.bbk.SuperPowerSave"],
+        "verifiedOn": [],
+        "reason": "vivo/iQOO 的超级省电专用包尚未在 PlanYourTV 真机验证，暂不自动屏蔽。",
+        "manual": ["设置 → 电池 → 关闭超级省电"]
+      }
+    },
+    {
+      "id": "generic",
+      "match": {
+        "manufacturer": [],
+        "brand": []
+      },
+      "routes": {},
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "unsupported",
+        "packages": [],
+        "verifiedOn": [],
+        "reason": "该品牌尚未验证可安全屏蔽的超级省电入口。",
+        "manual": ["在系统设置中关闭超级省电"]
+      }
+    }
+  ]
+}

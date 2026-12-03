@@ -27,7 +27,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 > 常见搜索：Android TV 儿童模式、小米电视儿童锁、TCL 电视时间管理、电视屏幕时间、儿童电视桌面、答题解锁电视、Aerial 儿童桌面。
 
-> **当前社区源码版本：`2.22.000`（versionCode 174000），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。
+> **当前社区源码版本：`2.22.001`（versionCode 174001），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布。
 
 ## 项目速览
 
@@ -37,10 +37,10 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 | 类型 | Android TV 桌面 / 儿童时间管理 / 家长控制 |
 | 平台 | Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root |
 | 包名 | `com.planyourtv.tv` |
-| 当前版本 | `2.22.000` / 174000 |
+| 当前版本 | `2.22.001` / 174001 |
 | 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.22（MIT） |
 | 许可证 | MIT |
-| 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
+| 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机/平板版（同版本）](https://planyourtv.me/download/planyourtv-phone.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
 | 数据 | 本地优先；不需要账号；本地模式不依赖服务器 |
 | 界面语言 | 简体中文、英语、俄语、乌克兰语、哈萨克语 |
 
@@ -113,8 +113,9 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 - **家长中心统一到手机**：时间与应用、答题关卡、题库、壁纸与片头、自动升级等在手机网页配置；电视家长中心只保留儿童模式开关、状态和扫码入口。手机「控制」页还可以临时退出儿童模式、回到儿童模式、强制锁屏或解除强制锁屏（5–120 分钟）、结束计时或开始一次单次计时，电视会重新校验状态并要求家长密码或二次确认。
 - **自动更新（可选）**：支持静默安装的电视可在手机页开启自动更新；新版本会在后台下载，并在其他 App 停留一段时间后安装，设置和题库保留。其他电视仍可在控制中心手动下载安装。
 - **手机局域网设置页**：电视运行时，同一 Wi-Fi 下的手机可以打开设置页，管理规则、题库、错题、壁纸、App 布局和电视控制操作；不需要账号，也不经过公网。
+- **手机/平板版（同版本）**：Android 5.0+ 手机和平板可以安装完整的 PlanYourTV 桌面，复用电视版的桌面、家长中心、答题和守护逻辑，触摸优先、默认竖屏并跟随旋转，支持 iPad 风格图标、拖动和文件夹；独立包名 `com.planyourtv.phone`、独立签名，与电视版同版本发布。它不是手机家长端，也不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-phone.apk)。
 - **手机家长端（可选）**：Android 7.0+ 手机可以安装独立的家长端壳，扫码打开电视的家长中心并记住地址；可以保存多台电视、切换、命名和删除，DHCP 换址后会更新原条目，并可通过发布说明检查、校验和安装家长端自己的更新。扫码改用 CameraX 取景和原生解码，支持连续对焦、点击对焦、变焦和手电筒，斜角、弱光或距离较远时更容易识别。它不是电视 APK，不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-parent.apk)。
-- **Aerial 桌面体验**：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源和按键声音都保留；支持 `standard` 和 `guard` 两种构建。控制中心的「信号源设置」可以选择要显示的信号源、是否随 HDMI-CEC 设备开机自动切换，以及开机时进入哪个信号源。
+- **Aerial 桌面体验**：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源和按键声音都保留；支持 `standard`、`guard` 和 `phone` 三种构建。控制中心的「信号源设置」可以选择要显示的信号源、是否随 HDMI-CEC 设备开机自动切换，以及开机时进入哪个信号源。
 - **Home Guard**：在固件强行把 Home 键交给自带桌面的电视上，通过无障碍服务守住 PlanYourTV 的入口。
 - **五种界面语言**：简体中文、英语、俄语、乌克兰语、哈萨克语。
 

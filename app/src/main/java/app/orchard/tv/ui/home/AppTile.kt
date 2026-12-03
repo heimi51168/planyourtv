@@ -19,11 +19,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +64,8 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -86,6 +91,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.TileArt
 import kotlinx.coroutines.async
@@ -96,6 +102,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.FocusStyle
+import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.components.isSelect
 import app.orchard.tv.ui.components.baked
@@ -118,6 +125,9 @@ import kotlin.math.roundToInt
 // D-pad remotes give no tilt to follow, so the lift itself has to read from across the room.
 private const val FOCUSED_SCALE = 1.15f
 private const val PRESSED_SCALE = 1.05f
+
+/** PHONE-SEAM: a touch press dims the icon instead of zooming it. */
+private const val PRESSED_DIM = 0.72f
 
 /**
  * A tile's rest bounds grown about their middle to its size when focused: where the launch
@@ -166,8 +176,30 @@ fun AppTile(
     showName: Boolean = true,
     /** The name sits on the glass plate, which ends just under it: it does not step down past the focus frame. */
     nameOnPlate: Boolean = false,
+    /** PHONE-SEAM: draw the name under the icon whether or not the tile is focused. */
+    nameAlways: Boolean = false,
+    /** PHONE-SEAM: picked up by a finger drag; the icon zooms a little while it is held. */
+    lifted: Boolean = false,
+    /**
+     * PHONE-SEAM: the tile under a dragged icon, held there to fold the two into a folder. It
+     * pops towards the finger and shows a frame, so the drop's meaning is visible.
+     */
+    mergeTarget: Boolean = false,
+    /**
+     * PHONE-SEAM: finger drag-to-rearrange, as on the iPad home screen. Only the phone home
+     * passes these; everywhere else they stay null and touch is the tap/long-press pair. A drag
+     * starts after a long press, the phone home moves the tile with the finger, and a hold that
+     * never travels reports `moved = false` so the menu still opens on release.
+     */
+    onDragStart: ((Rect?, grab: Offset) -> Unit)? = null,
+    onDrag: ((Offset) -> Unit)? = null,
+    onDragEnd: ((moved: Boolean) -> Unit)? = null,
+    onDragCancel: (() -> Unit)? = null,
 ) {
     val reduced = LocalReducedMotion.current
+    // PHONE-SEAM: the phone shell is a touch launcher. Icons never zoom, ring or cast a focus
+    // shadow there; a press only dims them, and every name is drawn under its icon.
+    val isPhone = ProductTraits.isPhone
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -181,6 +213,31 @@ fun AppTile(
     var menuPressed by remember { mutableStateOf(false) }
     val click by rememberUpdatedState(onClick)
     val longPress by rememberUpdatedState(onLongPress)
+    // PHONE-SEAM: the drag callbacks go through rememberUpdatedState for the same reason as
+    // click/longPress: the drag detector's suspend block keeps whatever it captured when it
+    // started, and Home re-creates these lambdas with the tile's current slot index. Read
+    // directly, a tile that moved since its first composition would pick up from its old slot.
+    val dragStart by rememberUpdatedState(onDragStart)
+    val dragMove by rememberUpdatedState(onDrag)
+    val dragEnd by rememberUpdatedState(onDragEnd)
+    val dragCancel by rememberUpdatedState(onDragCancel)
+    // PHONE-SEAM: a finger drag starts where the long press used to: holding the tile. The tap
+    // detector must then not fire its tap when that hold ends, and its own long press gives way
+    // to the drag's release (a hold that never travels still opens the menu there).
+    val dragEnabled = isPhone && onDragStart != null && onDrag != null && onDragEnd != null
+    var dragPicked by remember { mutableStateOf(false) }
+    // PHONE-SEAM: picked up, the icon zooms as it does on the iPad's home screen; the tile a
+    // drop would make a folder with pops up to answer. Read in the layer below, so the spring
+    // redraws the tile without recomposing it.
+    val dragScale = animateFloatAsState(
+        targetValue = when {
+            mergeTarget -> 1.12f
+            lifted -> 1.08f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "tile-drag-scale",
+    )
 
     // Lean (degrees) and push (px) used by the edge nudge.
     val leanY = remember { Animatable(0f) }
@@ -189,7 +246,7 @@ fun AppTile(
 
     val scale by animateFloatAsState(
         targetValue = when {
-            reduced -> 1f
+            reduced || isPhone -> 1f
             pressed -> PRESSED_SCALE
             focused || moving -> FOCUSED_SCALE
             else -> 1f
@@ -200,6 +257,12 @@ fun AppTile(
         animationSpec = if (pressed) tween(110, easing = Motion.EaseOut) else spring(dampingRatio = 1f, stiffness = 520f),
         label = "tile-scale",
     )
+    // PHONE-SEAM: the touch press feedback, in place of the TV's press zoom. Always 1 on TV.
+    val pressDim by animateFloatAsState(
+        targetValue = if (isPhone && pressed && !reduced) PRESSED_DIM else 1f,
+        animationSpec = tween(90, easing = Motion.EaseOut),
+        label = "tile-press-dim",
+    )
     val liftState = animateFloatAsState(
         targetValue = if (focused || moving) 1f else 0f,
         animationSpec = spring(dampingRatio = 1f, stiffness = 380f),
@@ -207,7 +270,7 @@ fun AppTile(
     )
     val lift by liftState
     val ringState = animateFloatAsState(
-        targetValue = if (AerialSettings.focusStyle == FocusStyle.HighContrast) 1f else 0f,
+        targetValue = if (!isPhone && AerialSettings.focusStyle == FocusStyle.HighContrast) 1f else 0f,
         animationSpec = tween(200, easing = Motion.EaseOut),
         label = "tile-ring",
     )
@@ -254,7 +317,7 @@ fun AppTile(
     }
 
     Box(modifier.size(width, height)) {
-        if (showShadow && !AerialSettings.lite && DiagLayers.shows("shadow")) {
+        if (!isPhone && showShadow && !AerialSettings.lite && DiagLayers.shows("shadow")) {
             // A lifted tile casts a soft shadow below it, as cards do on tvOS. The system's
             // elevation shadow is too faint to read on a TV; this one is baked, so it costs one
             // image draw while a tile is lifted.
@@ -282,27 +345,42 @@ fun AppTile(
                 .size(width, height)
                 .onGloballyPositioned { bounds = it.boundsInWindow() }
                 .graphicsLayer {
-                    alpha = opacity()
+                    alpha = opacity() * pressDim
                     // Fading into the screensaver, without an offscreen buffer per tile: every tile
                     // of both rows fades at once (Xiaomi MiTV-MFTR0 over the aerial film, four
                     // screensaver entries: 49 janky frames with the buffers, 27 without). The logo
                     // over the plate lets a little of it through meanwhile, unseen in a fade that short.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     zoom(scale)
+                    // PHONE-SEAM: the pick-up zoom of a finger drag, under the same focus zoom
+                    // (which is always 1 on the phone) and drawn without recomposition.
+                    if (isPhone) {
+                        scaleX = dragScale.value
+                        scaleY = dragScale.value
+                    }
                     rotationY = leanY.value
                     rotationX = leanX.value
                     rotationZ = wobble?.value ?: 0f
                     translationX = push.value.x
                     translationY = push.value.y
                     cameraDistance = 14f * density
-                    // The plain rounded rect holds the continuous outline the tile draws itself,
-                    // and the hardware clips to it for free.
-                    shape = RoundedCornerShape(Corner)
-                    clip = true
+                    if (!isPhone) {
+                        // The plain rounded rect holds the continuous outline the tile draws itself,
+                        // and the hardware clips to it for free.
+                        shape = RoundedCornerShape(Corner)
+                        clip = true
+                    }
                 }
+                // PHONE-SEAM: a frame around the tile a held drop would fold into a folder.
+                .then(
+                    if (isPhone && mergeTarget) {
+                        Modifier.border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(percent = 24))
+                    } else Modifier,
+                )
                 .focusRequester(focusRequester)
                 .onFocusChanged {
-                    if (it.isFocused && !focused) Sounds.focusMoved()
+                    // The phone is touched, not remote-controlled: a focus move is silent.
+                    if (it.isFocused && !focused && !isPhone) Sounds.focusMoved()
                     focused = it.isFocused
                     if (it.isFocused) onFocused() else {
                         pressed = false
@@ -382,27 +460,77 @@ fun AppTile(
                 // focusing the tile first. The lift that ends a long press belongs to this tile's
                 // gesture, so it cannot choose the menu's first row. A drag that scrolls the grid
                 // cancels both.
-                .pointerInput(enabled) {
+                .pointerInput(enabled, dragEnabled) {
                     if (!enabled) return@pointerInput
                     detectTapGestures(
                         onPress = {
+                            dragPicked = false
                             pressed = true
                             tryAwaitRelease()
                             pressed = false
                         },
                         onTap = {
-                            runCatching { focusRequester.requestFocus() }
-                            Sounds.select()
-                            click(bounds)
+                            if (!dragPicked) {
+                                runCatching { focusRequester.requestFocus() }
+                                Sounds.select()
+                                click(bounds)
+                            }
                         },
-                        onLongPress = {
-                            pressed = false
-                            runCatching { focusRequester.requestFocus() }
-                            Sounds.select()
-                            longPress(bounds)
+                        onLongPress = if (dragEnabled) null else {
+                            {
+                                pressed = false
+                                runCatching { focusRequester.requestFocus() }
+                                Sounds.select()
+                                longPress(bounds)
+                            }
                         },
                     )
                 }
+                // PHONE-SEAM: holding an icon picks it up for a finger drag, as on the iPad home
+                // screen; the phone home moves it with the finger and drops it where it is let
+                // go. Small travel is ignored, so a hold that never moves still opens the menu
+                // (on release), and any real travel cancels the parent's scroll for this finger.
+                .then(
+                    if (dragEnabled) Modifier.pointerInput(enabled) {
+                        if (!enabled) return@pointerInput
+                        val slop = viewConfiguration.touchSlop
+                        var travel = Offset.Zero
+                        var travelling = false
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { grab ->
+                                dragPicked = true
+                                travel = Offset.Zero
+                                travelling = false
+                                pressed = false
+                                runCatching { focusRequester.requestFocus() }
+                                Sounds.select()
+                                dragStart?.invoke(bounds, grab)
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                if (travelling) dragMove?.invoke(dragAmount)
+                                else {
+                                    travel += dragAmount
+                                    if (travel.getDistance() > slop) {
+                                        travelling = true
+                                        dragMove?.invoke(travel)
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                pressed = false
+                                val moved = travelling
+                                travelling = false
+                                dragEnd?.invoke(moved)
+                            },
+                            onDragCancel = {
+                                pressed = false
+                                travelling = false
+                                dragCancel?.invoke()
+                            },
+                        )
+                    } else Modifier,
+                )
                 .focusProperties { if (rowEnd) right = FocusRequester.Cancel }
                 // The tile's name for a screen reader (TalkBack, issue #1476), whether or not it is
                 // drawn under the tile; double tap opens the app, a long one opens its menu.
@@ -416,6 +544,69 @@ fun AppTile(
         ) {
             Spacer(Modifier.fillMaxSize().drawWithCache {
                 val art = app.art
+                if (isPhone) {
+                    // PHONE-SEAM: an iPad-style square icon. The artwork's background is
+                    // centre-cropped to fill the square (never stretched from 16:9), and its logo
+                    // is centred over it; a nearly square, nearly full-bleed foreground is the
+                    // icon itself and covers the square instead.
+                    val dstW = size.width.roundToInt()
+                    val dstH = size.height.roundToInt()
+                    val dst = IntSize(dstW, dstH)
+                    val radius = minOf(size.width, size.height) * PhoneLayout.iconCornerFraction
+                    // The centred part of [img] that fills the square, keeping its aspect (cover).
+                    fun cover(img: ImageBitmap): Pair<IntOffset, IntSize> {
+                        val aspect = dstW.toFloat() / dstH
+                        val srcW: Int
+                        val srcH: Int
+                        if (img.width > img.height * aspect) {
+                            srcH = img.height
+                            srcW = (srcH * aspect).roundToInt().coerceIn(1, img.width)
+                        } else {
+                            srcW = img.width
+                            srcH = (srcW / aspect).roundToInt().coerceIn(1, img.height)
+                        }
+                        return IntOffset((img.width - srcW) / 2, (img.height - srcH) / 2) to IntSize(srcW, srcH)
+                    }
+                    val backSrc = cover(art.back)
+                    val fore = art.fore
+                    val fullBleed = fore != null && art.foreAt.height > 0.7f &&
+                        fore.width.toFloat() / fore.height in 0.9f..1.1f
+                    val foreSrc = if (fore != null && fullBleed) cover(fore) else null
+                    val logo = if (fore != null && !fullBleed) {
+                        val box = minOf(size.width, size.height) * PhoneLayout.logoFraction
+                        val scale = minOf(box / fore.width, box / fore.height)
+                        val w = (fore.width * scale).roundToInt()
+                        val h = (fore.height * scale).roundToInt()
+                        IntOffset((dstW - w) / 2, (dstH - h) / 2) to IntSize(w, h)
+                    } else null
+                    onDrawBehind {
+                        clipPath(smoothRectPath(Rect(0f, 0f, size.width, size.height), radius)) {
+                            drawImage(
+                                art.back,
+                                srcOffset = backSrc.first,
+                                srcSize = backSrc.second,
+                                dstSize = dst,
+                                filterQuality = FilterQuality.Medium,
+                            )
+                            when {
+                                fore == null -> Unit
+                                foreSrc != null -> drawImage(
+                                    fore,
+                                    srcOffset = foreSrc.first,
+                                    srcSize = foreSrc.second,
+                                    dstSize = dst,
+                                    filterQuality = FilterQuality.Medium,
+                                )
+                                logo != null -> drawImage(
+                                    fore,
+                                    dstOffset = logo.first,
+                                    dstSize = logo.second,
+                                    filterQuality = FilterQuality.Medium,
+                                )
+                            }
+                        }
+                    }
+                } else {
                 val w = size.width.roundToInt()
                 val h = size.height.roundToInt()
                 val full = IntSize(w, h)
@@ -483,6 +674,7 @@ fun AppTile(
                     // A focused tile's rim catches a little more light.
                     if (lift > 0.01f) drawImage(rim, dstSize = full, alpha = 0.08f * lift)
                 }
+                }
             })
         }
 
@@ -520,7 +712,13 @@ fun AppTile(
 
         if (showName && DiagLayers.shows("names")) BasicText(
             text = app.label,
-            style = Type.Headline.copy(
+            style = if (isPhone) Type.Headline.copy(
+                // PHONE-SEAM: the small label under an iPad-style icon.
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                shadow = Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 6f),
+            ) else Type.Headline.copy(
                 textAlign = TextAlign.Center,
                 // Names sit on the wallpaper; a soft shadow keeps them readable over bright photos.
                 shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f),
@@ -530,16 +728,25 @@ fun AppTile(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = height + 10.dp)
-                .requiredSize(width + 36.dp, 24.dp)
+                .requiredSize(
+                    if (isPhone) width + 16.dp else width + 36.dp,
+                    if (isPhone) 20.dp else 24.dp,
+                )
                 .graphicsLayer {
-                    // Only the focused app shows its name. With every name shown, the others stay a
-                    // little dimmer than the focused one.
-                    alpha = (if (AerialSettings.showAllNames) 0.7f + 0.3f * lift else lift) * opacity()
+                    // Only the focused app shows its name, unless every name is shown or the phone
+                    // shell asks for it. With every name shown, the others stay a little dimmer.
+                    alpha = when {
+                        nameAlways -> 1f
+                        AerialSettings.showAllNames -> 0.7f + 0.3f * lift
+                        else -> lift
+                    } * opacity()
                     // Keep the shadow outside the text bounds when the name is dimmed or fading.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
-                    // Sits just under the lifted tile, and rises into place as it appears.
-                    translationY = height.toPx() * (scale - 1f) / 2f - (1f - lift) * 6.dp.toPx() +
-                        if (nameOnPlate) 0f else ring * ringIn * (RingGap + RingWidth).toPx() * scale
+                    // Sits just under the lifted tile, and rises into place as it appears. A name
+                    // that is always shown stays put.
+                    translationY = if (nameAlways) 0f else
+                        height.toPx() * (scale - 1f) / 2f - (1f - lift) * 6.dp.toPx() +
+                            if (nameOnPlate) 0f else ring * ringIn * (RingGap + RingWidth).toPx() * scale
                 },
         )
     }
@@ -613,7 +820,12 @@ object TileFaces {
      * Sizes worked out exactly as AppTile's: a face of another size is simply made there.
      */
     suspend fun prepare(arts: List<TileArt>, screenW: Int, density: Float, focused: Boolean = false) = coroutineScope {
-        val tileW = restTileWidth((screenW / density).dp, AerialSettings.homeColumns).value * density
+        // PHONE-SEAM: the phone draws square icons straight from the artwork as it is; there are
+        // no 16:9 faces to bake ahead of time.
+        if (ProductTraits.isPhone) return@coroutineScope
+        val screenWidth = (screenW / density).dp
+        val columns = AerialSettings.homeColumns
+        val tileW = restTileWidth(screenWidth, columns).value * density
         val tileH = tileW * 9f / 16f
         val w = tileW.roundToInt()
         val h = tileH.roundToInt()

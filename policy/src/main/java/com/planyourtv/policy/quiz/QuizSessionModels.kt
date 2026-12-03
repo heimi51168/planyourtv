@@ -39,7 +39,7 @@ const val QUIZ_MAX_DIFFICULTY_MINUTES = 30
  */
 const val QUIZ_MAX_UNLOCK_MINUTES = Int.MAX_VALUE / 60
 /**
- * The shared session/bank range. Cloud rounds follow the member config (1–50,
+ * The shared session/bank range. Cloud rounds follow the member config (1–1000,
  * capped by [QuizDeviceCapabilities.CLOUD_MAX_QUESTIONS]); local rounds follow
  * [QUIZ_MIN_LOCAL_PULL_COUNT]. There is no product-level upper limit on a
  * round; the technical ceiling matches the QCD question ceiling.

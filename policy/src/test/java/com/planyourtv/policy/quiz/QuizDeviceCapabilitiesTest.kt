@@ -18,27 +18,35 @@ class QuizDeviceCapabilitiesTest {
     }
 
     @Test
-    fun cloudRoundAcceptsRemoteQuestionCountAndRejectsMoreThanFifty() {
+    fun cloudRoundAcceptsRemoteQuestionCountUpToOneThousand() {
         val document = decode("valid-local.json")
         val remoteCount = document.copy(rules = document.rules.copy(questionCount = 31))
         assertFalse(
-            "rules.questionCount:CLOUD_QUESTION_LIMIT_50" in
+            "rules.questionCount:QUESTION_COUNT_EXCEEDS_CAPABILITY" in
                 QuizDeviceCapabilities.issues(remoteCount, cloudRound = true)
                     .map { "${it.field}:${it.code}" }
                     .toSet(),
         )
-        val overLimit = document.copy(rules = document.rules.copy(questionCount = 51))
+        val technicalMax = document.copy(
+            rules = document.rules.copy(questionCount = QUIZ_DOC_MAX_QUESTION_COUNT),
+        )
         assertTrue(
-            "rules.questionCount:CLOUD_QUESTION_LIMIT_50" in
-                QuizDeviceCapabilities.issues(overLimit, cloudRound = true)
-                    .map { "${it.field}:${it.code}" }
-                    .toSet(),
+            QuizDeviceCapabilities.issues(technicalMax, cloudRound = true).isEmpty(),
+        )
+        val overLimit = document.copy(
+            rules = document.rules.copy(questionCount = QUIZ_DOC_MAX_QUESTION_COUNT + 1),
+        )
+        val issue = QuizDeviceCapabilities.issues(overLimit, cloudRound = true)
+            .firstOrNull { it.code == "QUESTION_COUNT_EXCEEDS_CAPABILITY" }
+        assertTrue(
+            issue != null &&
+                issue.field == "rules.questionCount" &&
+                issue.requested == QUIZ_DOC_MAX_QUESTION_COUNT + 1 &&
+                issue.max == QUIZ_DOC_MAX_QUESTION_COUNT,
         )
         assertFalse(
-            "rules.questionCount:CLOUD_QUESTION_LIMIT_50" in
-                QuizDeviceCapabilities.issues(overLimit, cloudRound = false)
-                    .map { "${it.field}:${it.code}" }
-                    .toSet(),
+            QuizDeviceCapabilities.issues(overLimit, cloudRound = false)
+                .any { it.code == "QUESTION_COUNT_EXCEEDS_CAPABILITY" },
         )
     }
 

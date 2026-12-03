@@ -48,7 +48,8 @@ system app.
 ## Before installing
 
 - PlanYourTV needs Android 5.0 (API 21) or newer. Android 4.x is not supported. Public releases
-  contain only the `standard` and `guard` APKs; there is no separate Lite APK.
+  contain the `standard` and `guard` TV APKs, a `phone` APK for phones/tablets, and an optional
+  parent app; there is no separate Lite APK.
 - PlanYourTV is itself a launcher, but Android allows several launchers to be installed at once;
   only one is the default home screen. The native installers detect CleanYourTV
   (`com.gathin.tvhome`), Aerial / HaloTV (`app.orchard.tv`, `app.orchard.tv.lite`) and Quiet TV

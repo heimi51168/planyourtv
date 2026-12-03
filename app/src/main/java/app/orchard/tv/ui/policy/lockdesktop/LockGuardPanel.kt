@@ -33,11 +33,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.HomeViewModel
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
+import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.system.HisenseLaserPanel
 import app.orchard.tv.system.OutputDevice
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
@@ -50,6 +53,7 @@ import app.orchard.tv.ui.home.dateText
 import app.orchard.tv.ui.home.rememberNow
 import app.orchard.tv.ui.home.timeText
 import app.orchard.tv.ui.policy.ParentCenterQrHint
+import app.orchard.tv.ui.policy.parentQrVisible
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Type
@@ -156,96 +160,129 @@ fun LockGuardPanel(
                 ),
         ) {
             val now by rememberNow()
-            Column(
-                Modifier
-                    .width(300.dp)
-                    .consumeTaps()
-                    // The lock screen's panel sits over the wallpaper alone, the case where
-                    // Control Center uses its see-through film glass.
-                    .liquidGlass(24.dp, seeThroughFilm = true)
-                    .padding(16.dp),
-            ) {
-                BasicText(
-                    timeText(now),
-                    style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f),
-                )
-                BasicText(dateText(now), style = Type.Callout)
-                Spacer(Modifier.height(12.dp))
-                // The input button sits where Aerial's Control Center puts it: top-left,
-                // under the clock, above the volume slider. It is a quiz entry, not a shortcut
-                // to a list the child could browse before the challenge.
-                if (showInputs) {
-                    Row(Modifier.fillMaxWidth()) {
-                        RoundButton(
-                            glyph = Glyph.Input,
-                            label = stringResource(R.string.cc_inputs),
-                            focusRequester = inputsFocus,
-                            modifier = Modifier.focusProperties {
-                                up = inputsFocus
-                                down = when {
-                                    showsVolume -> volumeFocus
-                                    hasBrightness -> brightnessFocus
-                                    else -> exitFocus
-                                }
-                                left = inputsFocus
-                                right = inputsFocus
-                            },
-                        ) {
-                            onDismiss()
-                            onSourceEntry()
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-                if (showsVolume) {
-                    VolumeRow(
-                        vm = vm,
-                        returnTo = volumeFocus,
-                        focusRequester = volumeFocus,
-                        modifier = Modifier.focusProperties {
-                            up = if (showInputs) inputsFocus else volumeFocus
-                            down = if (hasBrightness) brightnessFocus else exitFocus
-                        },
+            Box {
+                Column(
+                    Modifier
+                        .width(300.dp)
+                        .consumeTaps()
+                        // The lock screen's panel sits over the wallpaper alone, the case where
+                        // Control Center uses its see-through film glass.
+                        .liquidGlass(24.dp, seeThroughFilm = true)
+                        .padding(16.dp),
+                ) {
+                    BasicText(
+                        timeText(now),
+                        style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f),
                     )
-                    Spacer(Modifier.height(6.dp))
-                }
-                if (hasBrightness) {
-                    BrightnessRow(
-                        vm = vm,
-                        laser = laser,
-                        focusRequester = brightnessFocus,
+                    BasicText(dateText(now), style = Type.Callout)
+                    Spacer(Modifier.height(12.dp))
+                    // The input button sits where Aerial's Control Center puts it: top-left,
+                    // under the clock, above the volume slider. It is a quiz entry, not a shortcut
+                    // to a list the child could browse before the challenge.
+                    if (showInputs) {
+                        Row(Modifier.fillMaxWidth()) {
+                            RoundButton(
+                                glyph = Glyph.Input,
+                                label = stringResource(R.string.cc_inputs),
+                                focusRequester = inputsFocus,
+                                modifier = Modifier.focusProperties {
+                                    up = inputsFocus
+                                    down = when {
+                                        showsVolume -> volumeFocus
+                                        hasBrightness -> brightnessFocus
+                                        else -> exitFocus
+                                    }
+                                    left = inputsFocus
+                                    right = inputsFocus
+                                },
+                            ) {
+                                onDismiss()
+                                onSourceEntry()
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    if (showsVolume) {
+                        VolumeRow(
+                            vm = vm,
+                            returnTo = volumeFocus,
+                            focusRequester = volumeFocus,
+                            modifier = Modifier.focusProperties {
+                                up = if (showInputs) inputsFocus else volumeFocus
+                                down = if (hasBrightness) brightnessFocus else exitFocus
+                            },
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (hasBrightness) {
+                        BrightnessRow(
+                            vm = vm,
+                            laser = laser,
+                            focusRequester = brightnessFocus,
+                            modifier = Modifier.focusProperties {
+                                up = when {
+                                    showsVolume -> volumeFocus
+                                    showInputs -> inputsFocus
+                                    else -> brightnessFocus
+                                }
+                                down = exitFocus
+                            },
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    MenuRow(
+                        glyph = Glyph.Shield,
+                        text = stringResource(R.string.policy_exit_child_mode),
+                        onClick = onExitChildMode,
+                        focusRequester = exitFocus,
                         modifier = Modifier.focusProperties {
                             up = when {
+                                hasBrightness -> brightnessFocus
                                 showsVolume -> volumeFocus
                                 showInputs -> inputsFocus
-                                else -> brightnessFocus
+                                else -> exitFocus
                             }
                             down = exitFocus
+                            left = exitFocus
+                            right = exitFocus
                         },
                     )
-                    Spacer(Modifier.height(6.dp))
-                }
-                MenuRow(
-                    glyph = Glyph.Shield,
-                    text = stringResource(R.string.policy_exit_child_mode),
-                    onClick = onExitChildMode,
-                    focusRequester = exitFocus,
-                    modifier = Modifier.focusProperties {
-                        up = when {
-                            hasBrightness -> brightnessFocus
-                            showsVolume -> volumeFocus
-                            showInputs -> inputsFocus
-                            else -> exitFocus
+                    Spacer(Modifier.height(12.dp))
+                    // PHONE-SEAM: the phone keeps the TV's parent-center block verbatim; only
+                    // the code plate is smaller. A phone cannot scan its own screen, so the
+                    // block opens the in-app parent center when tapped. When the mode has no
+                    // usable phone surface the block is hidden, and the row keeps the in-app
+                    // door reachable.
+                    if (ProductTraits.isPhone) {
+                        if (parentQrVisible()) {
+                            ParentCenterQrHint(
+                                load = visible,
+                                compact = true,
+                                onClick = { PolicyProduct.openParentSettings() },
+                            )
+                        } else {
+                            MenuRow(
+                                glyph = Glyph.Shield,
+                                text = stringResource(R.string.cc_parent_control),
+                                onClick = { PolicyProduct.openParentSettings() },
+                                trailing = "›",
+                            )
                         }
-                        down = exitFocus
-                        left = exitFocus
-                        right = exitFocus
-                    },
+                    } else {
+                        ParentCenterQrHint(load = visible)
+                    }
+                }
+            // PHONE-SEAM: same top-right close anchor as Control Center's panel; it runs the
+            // host's onDismiss, exactly like tapping the dimmed area behind the panel.
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = true,
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp),
                 )
-                // The same small parent-center code the timer panel shows: a parent passing by
-                // can scan without first entering the quiz gate. It never takes focus.
-                Spacer(Modifier.height(12.dp))
-                ParentCenterQrHint(load = visible)
+            }
             }
         }
     }

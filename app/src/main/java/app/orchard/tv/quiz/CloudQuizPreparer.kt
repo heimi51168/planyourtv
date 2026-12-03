@@ -117,7 +117,12 @@ object CloudQuizPreparer {
             is QuizCloudPlanResult.Ready -> planned.plan
             is QuizCloudPlanResult.Rejected -> {
                 Log.w(TAG, "cloud quiz plan rejected: ${planned.code}")
-                return Outcome.Unavailable(cloudPlanMessage(planned.code))
+                // Prefer the most recent sync's human reason (e.g. the backend's
+                // capability message); the generic copy only covers no-detail cases.
+                val last = QuizConfigDocumentSync.status.value
+                val detail = last.lastErrorMessage
+                    ?.takeIf { last.state != QuizConfigDocumentSync.STATE_BOUND_SYNCED }
+                return Outcome.Unavailable(detail ?: cloudPlanMessage(planned.code))
             }
         }
         if (plan.checkinBlocked) {

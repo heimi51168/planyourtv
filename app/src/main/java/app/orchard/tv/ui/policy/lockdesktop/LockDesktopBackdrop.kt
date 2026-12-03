@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.home.HomeBackground
 import app.orchard.tv.ui.home.HomeVideo
+import app.orchard.tv.ui.home.homeGridColumns
 import app.orchard.tv.ui.home.VideoWallpaper
 import app.orchard.tv.ui.policy.rememberPolicyDefaultWallpaperState
 import app.orchard.tv.wallpaper.Wallpapers
@@ -91,7 +92,7 @@ fun LockDesktopBackdrop(
     /** The frost matching [policyImage], used by the dock plate. */
     policyFrosted: ImageBitmap? = null,
 ) {
-    val columns = AerialSettings.homeColumns
+    val columns = homeGridColumns()
     val plateEnabled = AerialSettings.homePlate
     val peek = AerialSettings.peekNextRow
     val policyWallpaper = if (policyDefault) rememberPolicyDefaultWallpaperState() else null
@@ -106,9 +107,9 @@ fun LockDesktopBackdrop(
         Wallpapers.frosted.takeIf { Wallpapers.backdrop != null }
     }
     val density = LocalDensity.current
-    val plate = remember(dockSlots, columns, plateEnabled, peek, density) {
+    val metrics = lockDockMetricsAtWindow(columns, dockSlots)
+    val plate = remember(metrics, plateEnabled, density) {
         if (dockSlots <= 0 || !plateEnabled) return@remember null
-        val metrics = lockDockMetrics(columns, dockSlots)
         with(density) {
             Rect(
                 metrics.plateLeft.toPx(),

@@ -291,7 +291,19 @@ object PolicyModeCoordinator {
                 devPin = if (mode == PolicyMode.CLOUD) debugPin else null,
                 active = mode == PolicyMode.CLOUD,
             )
-            LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
+            // Bound execution is cloud-only (2026-12-03). A restored LOCAL value from an old
+            // build, a crash or a manual mode key can coexist with a live binding; repair it
+            // before the guard attaches. NONE (child mode off) is still allowed while bound.
+            if (mode == PolicyMode.LOCAL && PolicyRuntime.state.value.bound) {
+                Log.w(TAG, "bound TV restored in LOCAL mode; repairing to CLOUD")
+                mode = PolicyMode.CLOUD
+                PolicyModeStore.save(mode)
+                PolicyRuntime.start(app, devPin = debugPin, active = true)
+            }
+            // One-time cloud quiz cache reset must happen before any collector can read a
+            // stale envelope from the previous APK's cache contract.
+            QuizConfigDocumentSync.ensureCacheSchemaAtStartup()
+            LocalPolicyRuntime.initialize(app, RuntimeHosts.create(app))
             installHostedStudyRewardHandler()
             // A restart while the binding screen was open must not cancel the pending cloud
             // choice; keep CLOUD and show the binding screen again. Only an explicit Back or a
@@ -335,7 +347,14 @@ object PolicyModeCoordinator {
                 devPin = if (mode == PolicyMode.CLOUD) debugPin else null,
                 active = mode == PolicyMode.CLOUD,
             )
-            LocalPolicyRuntime.initialize(app, TvRuntimeHost(app))
+            if (mode == PolicyMode.LOCAL && PolicyRuntime.state.value.bound) {
+                Log.w(TAG, "bound TV in LOCAL mode; repairing to CLOUD")
+                mode = PolicyMode.CLOUD
+                PolicyModeStore.save(mode)
+                PolicyRuntime.start(app, devPin = debugPin, active = true)
+            }
+            QuizConfigDocumentSync.ensureCacheSchemaAtStartup()
+            LocalPolicyRuntime.initialize(app, RuntimeHosts.create(app))
             installHostedStudyRewardHandler()
             applyRemotePolicyMode(PolicyRuntime.remotePolicy.value)
             if (mode == PolicyMode.CLOUD) QuizConfigSync.resume()
@@ -2714,6 +2733,12 @@ object PolicyModeCoordinator {
         if (!initialized) return SwitchResult.NotReady
         if (target == PolicyMode.CLOUD && !BuildConfig.CLOUD_ENABLED) return SwitchResult.NotReady
         if (target == mode) return SwitchResult.Success
+        // Binding makes the cloud the only executable configuration (2026-12-03). The check
+        // runs before the PIN so the page cannot look like a wrong-password retry loop, and
+        // it covers CLOUD→LOCAL as well as NONE→LOCAL. Unbinding lifts it; NONE stays allowed.
+        if (target == PolicyMode.LOCAL && PolicyRuntime.state.value.bound) {
+            return SwitchResult.ModeLockedWhileBound
+        }
         if (mode != PolicyMode.NONE) {
             val verified = verifyPin(pin)
             if (verified != PinResult.OK) return SwitchResult.WrongPin(verified)
@@ -2974,6 +2999,9 @@ object PolicyModeCoordinator {
             policyEpoch = state.value.policyEpoch,
             quizCapabilities = QuizConfigSync.capabilityReport(),
             appliedQuizVersion = QuizConfigSync.appliedVersion().takeIf { it > 0 },
+            // QCD sync observability (2026-12-03): state, revision and the last human reason.
+            // The phone card shows it read-only; null means "not bound / nothing to report".
+            quizSync = QuizConfigDocumentSync.qcdSyncReport(),
             // V52: this build can cache the whole wallpaper library before the page allows a
             // save. The backend turns the assets-first flow on per device from this flag.
             supportsWallpaperPreload = true,

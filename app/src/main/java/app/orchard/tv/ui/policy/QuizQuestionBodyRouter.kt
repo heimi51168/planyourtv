@@ -39,7 +39,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.ui.components.isSelect
+import app.orchard.tv.ui.phoneIsWide
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import app.orchard.tv.ui.wallpaper.latestBringIntoView
@@ -105,6 +108,32 @@ private fun QuizChoiceQuestionBody(
     val hasVisual = item.visual?.rich != null
     val visualHeight = 190.dp
 
+    val optionButtons: @Composable () -> Unit = {
+        item.options.forEachIndexed { index, option ->
+            QuizOptionButton(
+                label = optionLabel(index) + "  " + option,
+                onClick = { onOptionClick(index) },
+                focusRequester = optionFocuses[index],
+                enabled = !submitting,
+                selected = index in selectedIndices,
+                multiple = item.isMultipleChoice,
+                // Up from the first answer jumps straight to the
+                // read control; Left still returns to the prompt
+                // for normal backward navigation. The last answer
+                // hands Down/Right to confirmation (multiple) or
+                // exit (single).
+                onKey = linearDpadFocus(
+                    previous = if (index == 0) promptFocus else optionFocuses[index - 1],
+                    next = if (index == item.options.lastIndex) {
+                        lastFocus
+                    } else {
+                        optionFocuses[index + 1]
+                    },
+                    up = if (index == 0) speechFocus else optionFocuses[index - 1],
+                ),
+            )
+        }
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         QuizPromptCard(
             item = item,
@@ -119,59 +148,60 @@ private fun QuizChoiceQuestionBody(
                 .heightIn(max = 190.dp),
         )
         Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Box(
+        // PHONE-SEAM: side by side squeezes the option rows on a portrait phone, so
+        // the figure takes the full content width as the first item of the scrolling
+        // answer column. TV and wide phones keep the exam layout below.
+        if (ProductTraits.isPhone && !phoneIsWide() && hasVisual) {
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .quizScrollBar(optionsScroll, false),
+                    .fillMaxWidth()
+                    .quizScrollBar(optionsScroll, false)
+                    .verticalScroll(optionsScroll)
+                    .latestBringIntoView(optionsScroll)
+                    .padding(end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(optionsScroll)
-                        .latestBringIntoView(optionsScroll)
-                        .padding(end = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item.options.forEachIndexed { index, option ->
-                        QuizOptionButton(
-                            label = optionLabel(index) + "  " + option,
-                            onClick = { onOptionClick(index) },
-                            focusRequester = optionFocuses[index],
-                            enabled = !submitting,
-                            selected = index in selectedIndices,
-                            multiple = item.isMultipleChoice,
-                            // Up from the first answer jumps straight to the
-                            // read control; Left still returns to the prompt
-                            // for normal backward navigation. The last answer
-                            // hands Down/Right to confirmation (multiple) or
-                            // exit (single).
-                            onKey = linearDpadFocus(
-                                previous = if (index == 0) promptFocus else optionFocuses[index - 1],
-                                next = if (index == item.options.lastIndex) {
-                                    lastFocus
-                                } else {
-                                    optionFocuses[index + 1]
-                                },
-                                up = if (index == 0) speechFocus else optionFocuses[index - 1],
-                            ),
-                        )
-                    }
-                }
-            }
-            if (hasVisual) {
                 QuizQuestionVisual(
                     item = item,
                     modifier = Modifier
-                        .height(visualHeight)
-                        .width(quizVisualWidth(item, visualHeight)),
+                        .fillMaxWidth()
+                        .height(phoneVisualHeight(item, phoneWindowSize().first - 64.dp)),
                 )
+                optionButtons()
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .quizScrollBar(optionsScroll, false),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(optionsScroll)
+                            .latestBringIntoView(optionsScroll)
+                            .padding(end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        optionButtons()
+                    }
+                }
+                if (hasVisual) {
+                    QuizQuestionVisual(
+                        item = item,
+                        modifier = Modifier
+                            .height(visualHeight)
+                            .width(quizVisualWidth(item, visualHeight)),
+                    )
+                }
             }
         }
     }

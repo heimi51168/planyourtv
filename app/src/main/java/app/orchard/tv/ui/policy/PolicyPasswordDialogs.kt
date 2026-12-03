@@ -33,8 +33,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -61,12 +64,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.LocalRecovery
@@ -178,6 +185,9 @@ private fun PolicyDialogRoot(
     onKey: (NativeKeyEvent) -> Boolean,
     fixedWidth: Boolean = false,
     minHeight: Dp = 0.dp,
+    // PHONE-SEAM: single-step prompts hug their keypad instead of claiming the window width.
+    // Multi-step prompts keep the fixed frame so the glass does not resize between steps.
+    compactPhone: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val current by rememberUpdatedState(onKey)
@@ -188,8 +198,21 @@ private fun PolicyDialogRoot(
         // have its registration removed by the one that left.
         onDispose { keyRouter.detach(registration) }
     }
-    val widthModifier =
-        if (fixedWidth) Modifier.width(maxWidth) else Modifier.widthIn(max = maxWidth)
+    // PHONE-SEAM: every prompt was sized for a 960dp canvas — some fixed at 400dp, others up to
+    // 900dp. A phone takes the window width inside the sheet margin, keeps its stable PIN height
+    // even when scrolled, and scrolls its body because the longest prompt is taller than a
+    // portrait phone. PIN prompts keep the TV's fixed width on a phone too: filling a tablet's
+    // width left wide empty margins around the much narrower keypad. TV keeps the exact frame.
+    val phone = ProductTraits.isPhone
+    val widthModifier = when {
+        phone && fixedWidth && compactPhone ->
+            Modifier.widthIn(max = maxWidth).wrapContentWidth().padding(horizontal = PhoneLayout.sheetMargin)
+        phone && fixedWidth ->
+            Modifier.widthIn(max = maxWidth).fillMaxWidth().padding(horizontal = PhoneLayout.sheetMargin)
+        phone -> Modifier.fillMaxWidth().padding(horizontal = PhoneLayout.sheetMargin)
+        fixedWidth -> Modifier.width(maxWidth)
+        else -> Modifier.widthIn(max = maxWidth)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -197,18 +220,45 @@ private fun PolicyDialogRoot(
             .dismissOnTap { if (dismissible()) onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .then(widthModifier)
-                .heightIn(min = minHeight)
-                .consumeTaps()
-                .liquidGlass(24.dp)
-                .padding(horizontal = 28.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
+        Box {
+            Column(
+                modifier = Modifier
+                    .then(widthModifier)
+                    .heightIn(min = minHeight)
+                    .then(if (phone) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .consumeTaps()
+                    .liquidGlass(24.dp)
+                    .padding(
+                        start = if (phone) 20.dp else 28.dp,
+                        end = if (phone) 20.dp else 28.dp,
+                        // PHONE-SEAM: a multi-step prompt's title can wrap under the floating
+                        // close button in the longest locales; keep its first line clear of it.
+                        top = if (phone && !compactPhone) PhoneLayout.overlayTitleRoom else 22.dp,
+                        bottom = 22.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content,
+            )
+            // PHONE-SEAM: a touch user gets a visible close anchor in the card's top-right
+            // corner. It runs exactly the path of a tap on the dimmed area behind the card:
+            // dismissible() decides both, so a prompt that refuses dismissal refuses both.
+            if (phone) {
+                PhoneCloseButton(
+                    enabled = dismissible(),
+                    onClick = { if (dismissible()) onDismiss() },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
+                )
+            }
+        }
     }
 }
+
+/** Width left inside a phone dialog's card, for full-bleed action tiles. */
+@Composable
+private fun phoneDialogContentWidth(): Dp =
+    phoneWindowSize().first - (PhoneLayout.sheetMargin + 20.dp) * 2
 
 /**
  * Fixed frame shared by every PIN prompt. The dialog used to size itself to its content, so
@@ -221,6 +271,8 @@ private fun PolicyPinDialogRoot(
     onDismiss: () -> Unit,
     dismissible: () -> Boolean,
     onKey: (NativeKeyEvent) -> Boolean,
+    minHeight: Dp = PIN_DIALOG_MIN_HEIGHT,
+    compactPhone: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     PolicyDialogRoot(
@@ -230,9 +282,62 @@ private fun PolicyPinDialogRoot(
         dismissible = dismissible,
         onKey = onKey,
         fixedWidth = true,
-        minHeight = PIN_DIALOG_MIN_HEIGHT,
+        minHeight = minHeight,
+        compactPhone = compactPhone,
         content = content,
     )
+}
+
+/**
+ * PHONE-SEAM: the parent's temporary exit from child mode. The lock screen's own pad fills the
+ * window and sits straight on the clock; this card is the same glass frame as the parent
+ * center's PIN prompts (touch keypad, top-right close anchor), sized to the keypad so it reads
+ * as a small modal instead of a full-screen overlay.
+ */
+@Composable
+internal fun PolicyExitChildModePinDialog(
+    enteredLength: Int,
+    errorRes: Int?,
+    busy: Boolean,
+    onDigit: (Char) -> Unit,
+    onErase: () -> Unit,
+    onRecovery: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // The card is touch-only; the lock screen keeps its own key handling.
+    val keyRouter = remember { PolicyDialogKeyRouter() }
+    PolicyPinDialogRoot(
+        keyRouter = keyRouter,
+        onDismiss = onDismiss,
+        dismissible = { !busy },
+        onKey = { false },
+        // A single step: no frame to stabilise, so the card hugs the keypad and drops the
+        // reserved height that left blank glass below the bottom row.
+        minHeight = 0.dp,
+        compactPhone = true,
+    ) {
+        BasicText(stringResource(R.string.policy_parent_pin_prompt), style = Type.Title)
+        Spacer(Modifier.height(12.dp))
+        PolicyPinDots(enteredLength, DIALOG_PIN_LENGTH)
+        Spacer(Modifier.height(6.dp))
+        BasicText(
+            errorRes?.let { stringResource(it) } ?: " ",
+            style = Type.Caption.copy(color = Palette.Red),
+        )
+        Spacer(Modifier.height(8.dp))
+        DialogPinPad(selected = -1, onDigit = onDigit, onErase = onErase, onClose = onDismiss)
+        // The full-window pad offered the recovery code here; keep it reachable from the
+        // compact prompt too, a parent who forgot the PIN has no other way out of child mode.
+        Spacer(Modifier.height(6.dp))
+        BasicText(
+            stringResource(R.string.policy_recovery_key),
+            style = Type.Caption.copy(color = Palette.Focus),
+            // Touch target first: padding applied after the pointer node is inside the hit area.
+            modifier = Modifier
+                .pointerInput(Unit) { detectTapGestures { if (!busy) onRecovery() } }
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+        )
+    }
 }
 
 /** Back closes a dialog unless a save is in flight. */
@@ -665,29 +770,55 @@ internal fun PolicySpeechConsentDialog(
             )
         }
         Spacer(Modifier.height(12.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DialogTile(
-                label = stringResource(R.string.policy_v6_speech_consent_cancel),
-                focused = selected == 1,
-                width = 160.dp,
-                onClick = {
-                    Sounds.select()
-                    onDismiss()
-                },
-            )
-            DialogTile(
-                label = stringResource(R.string.policy_v6_speech_consent_continue),
-                focused = selected == 2,
-                width = 300.dp,
-                primary = true,
-                onClick = {
-                    Sounds.select()
-                    onContinue(useBing)
-                },
-            )
+        if (ProductTraits.isPhone) {
+            // PHONE-SEAM: the 160dp + 300dp pair does not fit a phone card, so it stacks.
+            val width = phoneDialogContentWidth()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_speech_consent_cancel),
+                    focused = selected == 1,
+                    width = width,
+                    onClick = {
+                        Sounds.select()
+                        onDismiss()
+                    },
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_speech_consent_continue),
+                    focused = selected == 2,
+                    width = width,
+                    primary = true,
+                    onClick = {
+                        Sounds.select()
+                        onContinue(useBing)
+                    },
+                )
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_speech_consent_cancel),
+                    focused = selected == 1,
+                    width = 160.dp,
+                    onClick = {
+                        Sounds.select()
+                        onDismiss()
+                    },
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_speech_consent_continue),
+                    focused = selected == 2,
+                    width = 300.dp,
+                    primary = true,
+                    onClick = {
+                        Sounds.select()
+                        onContinue(useBing)
+                    },
+                )
+            }
         }
     }
 }
@@ -1127,38 +1258,66 @@ internal fun PolicyCloudConsentDialog(
         // A plain two-column comparison, not two cards: the common misread was that these were
         // tabs or buttons. A hairline divider and inline badges make the block read as reference
         // text, while the only focusable controls stay at the bottom of the dialog.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            verticalAlignment = Alignment.Top,
-        ) {
-            ConsentModeColumn(
-                title = stringResource(R.string.policy_v6_consent_local_title),
-                badge = stringResource(R.string.policy_v6_consent_local_badge),
-                body = stringResource(R.string.policy_v6_consent_local_body),
-                accent = Palette.Green,
+        if (ProductTraits.isPhone) {
+            // PHONE-SEAM: half the comparison per side is unreadable on a phone; stack the two
+            // reference blocks under one horizontal hairline instead.
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ConsentModeColumn(
+                    title = stringResource(R.string.policy_v6_consent_local_title),
+                    badge = stringResource(R.string.policy_v6_consent_local_badge),
+                    body = stringResource(R.string.policy_v6_consent_local_body),
+                    accent = Palette.Green,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                        .height(1.dp)
+                        .background(Palette.Hairline),
+                )
+                ConsentModeColumn(
+                    title = stringResource(R.string.policy_v6_consent_remote_title),
+                    badge = stringResource(R.string.policy_v6_consent_remote_badge),
+                    body = stringResource(R.string.policy_v6_consent_remote_body),
+                    accent = Palette.Orange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(end = 16.dp),
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(Palette.Hairline),
-            )
-            ConsentModeColumn(
-                title = stringResource(R.string.policy_v6_consent_remote_title),
-                badge = stringResource(R.string.policy_v6_consent_remote_badge),
-                body = stringResource(R.string.policy_v6_consent_remote_body),
-                accent = Palette.Orange,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(start = 16.dp),
-            )
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.Top,
+            ) {
+                ConsentModeColumn(
+                    title = stringResource(R.string.policy_v6_consent_local_title),
+                    badge = stringResource(R.string.policy_v6_consent_local_badge),
+                    body = stringResource(R.string.policy_v6_consent_local_body),
+                    accent = Palette.Green,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(end = 16.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(Palette.Hairline),
+                )
+                ConsentModeColumn(
+                    title = stringResource(R.string.policy_v6_consent_remote_title),
+                    badge = stringResource(R.string.policy_v6_consent_remote_badge),
+                    body = stringResource(R.string.policy_v6_consent_remote_body),
+                    accent = Palette.Orange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(start = 16.dp),
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         BasicText(
@@ -1268,35 +1427,67 @@ internal fun PolicyCloudConsentDialog(
                 .padding(start = 40.dp, top = 1.dp),
         )
         Spacer(Modifier.height(7.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DialogTile(
-                label = stringResource(R.string.policy_v6_consent_cancel),
-                focused = selected == 2,
-                width = 240.dp,
-                onClick = {
-                    Sounds.select()
-                    onDismiss()
-                },
-            )
-            DialogTile(
-                label = stringResource(R.string.policy_v6_consent_agree),
-                focused = selected == 3,
-                width = 360.dp,
-                primary = true,
-                onClick = {
-                    if (!accepted) {
-                        showCheckError = true
-                        selected = 0
-                        Sounds.limit()
-                    } else {
+        if (ProductTraits.isPhone) {
+            // PHONE-SEAM: the 240dp + 360dp pair does not fit a phone card, so it stacks.
+            val width = phoneDialogContentWidth()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_consent_cancel),
+                    focused = selected == 2,
+                    width = width,
+                    onClick = {
                         Sounds.select()
-                        onAccept()
-                    }
-                },
-            )
+                        onDismiss()
+                    },
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_consent_agree),
+                    focused = selected == 3,
+                    width = width,
+                    primary = true,
+                    onClick = {
+                        if (!accepted) {
+                            showCheckError = true
+                            selected = 0
+                            Sounds.limit()
+                        } else {
+                            Sounds.select()
+                            onAccept()
+                        }
+                    },
+                )
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_consent_cancel),
+                    focused = selected == 2,
+                    width = 240.dp,
+                    onClick = {
+                        Sounds.select()
+                        onDismiss()
+                    },
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_consent_agree),
+                    focused = selected == 3,
+                    width = 360.dp,
+                    primary = true,
+                    onClick = {
+                        if (!accepted) {
+                            showCheckError = true
+                            selected = 0
+                            Sounds.limit()
+                        } else {
+                            Sounds.select()
+                            onAccept()
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -1597,23 +1788,43 @@ internal fun PolicyAutoUpdateConsentDialog(
             style = Type.Body.copy(fontSize = 14.sp),
         )
         Spacer(Modifier.height(16.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DialogTile(
-                label = stringResource(R.string.policy_v6_auto_consent_cancel),
-                focused = selected == 0,
-                width = 160.dp,
-                onClick = onDismiss,
-            )
-            DialogTile(
-                label = stringResource(R.string.policy_v6_auto_consent_confirm),
-                focused = selected == 1,
-                width = 280.dp,
-                primary = true,
-                onClick = onConfirm,
-            )
+        if (ProductTraits.isPhone) {
+            // PHONE-SEAM: the 160dp + 280dp pair does not fit a phone card, so it stacks.
+            val width = phoneDialogContentWidth()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_auto_consent_cancel),
+                    focused = selected == 0,
+                    width = width,
+                    onClick = onDismiss,
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_auto_consent_confirm),
+                    focused = selected == 1,
+                    width = width,
+                    primary = true,
+                    onClick = onConfirm,
+                )
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_auto_consent_cancel),
+                    focused = selected == 0,
+                    width = 160.dp,
+                    onClick = onDismiss,
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_v6_auto_consent_confirm),
+                    focused = selected == 1,
+                    width = 280.dp,
+                    primary = true,
+                    onClick = onConfirm,
+                )
+            }
         }
     }
 }
@@ -1809,10 +2020,7 @@ internal fun PolicyWebPairDialog(
             style = Type.Body.copy(fontSize = 14.sp),
         )
         Spacer(Modifier.height(14.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val qrBlock: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .width(188.dp)
@@ -1844,60 +2052,102 @@ internal fun PolicyWebPairDialog(
                     )
                 }
             }
-            Column(modifier = Modifier.width(350.dp)) {
-                BasicText(
-                    stringResource(R.string.policy_parent_web_pair_code),
-                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+        }
+        val codeBlock: @Composable ColumnScope.() -> Unit = {
+            BasicText(
+                stringResource(R.string.policy_parent_web_pair_code),
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+            )
+            Spacer(Modifier.height(4.dp))
+            BasicText(
+                code,
+                style = Type.Title.copy(
+                    fontSize = 34.sp,
+                    letterSpacing = 7.sp,
+                    color = if (expired) Palette.SecondaryLabel else Palette.Focus,
+                ),
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(6.dp))
+            BasicText(
+                if (expired) {
+                    stringResource(R.string.policy_parent_web_pair_expired)
+                } else {
+                    stringResource(
+                        R.string.policy_parent_web_pair_expires,
+                        remainingSeconds.coerceAtLeast(0L),
+                    )
+                },
+                style = Type.Caption.copy(
+                    color = if (expired) Palette.Orange else Palette.SecondaryLabel,
+                ),
+            )
+            Spacer(Modifier.height(10.dp))
+            BasicText(
+                stringResource(R.string.policy_parent_web_pair_hint),
+                style = Type.Caption.copy(fontSize = 12.sp, color = Palette.SecondaryLabel),
+            )
+        }
+        if (ProductTraits.isPhone) {
+            // PHONE-SEAM: 188dp QR + 350dp code column cannot share a phone row; stack them,
+            // centered, and let the two action tiles span the card.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                qrBlock()
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    content = codeBlock,
                 )
-                Spacer(Modifier.height(4.dp))
-                BasicText(
-                    code,
-                    style = Type.Title.copy(
-                        fontSize = 34.sp,
-                        letterSpacing = 7.sp,
-                        color = if (expired) Palette.SecondaryLabel else Palette.Focus,
-                    ),
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(6.dp))
-                BasicText(
-                    if (expired) {
-                        stringResource(R.string.policy_parent_web_pair_expired)
-                    } else {
-                        stringResource(
-                            R.string.policy_parent_web_pair_expires,
-                            remainingSeconds.coerceAtLeast(0L),
-                        )
-                    },
-                    style = Type.Caption.copy(
-                        color = if (expired) Palette.Orange else Palette.SecondaryLabel,
-                    ),
-                )
-                Spacer(Modifier.height(10.dp))
-                BasicText(
-                    stringResource(R.string.policy_parent_web_pair_hint),
-                    style = Type.Caption.copy(fontSize = 12.sp, color = Palette.SecondaryLabel),
-                )
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                qrBlock()
+                Column(modifier = Modifier.width(350.dp), content = codeBlock)
             }
         }
         Spacer(Modifier.height(18.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DialogTile(
-                label = stringResource(R.string.policy_parent_web_pair_regenerate),
-                focused = selected == 0,
-                width = 180.dp,
-                onClick = onRegenerate,
-            )
-            DialogTile(
-                label = stringResource(R.string.policy_parent_web_pair_close),
-                focused = selected == 1,
-                width = 220.dp,
-                primary = true,
-                onClick = onDismiss,
-            )
+        if (ProductTraits.isPhone) {
+            val width = phoneDialogContentWidth()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DialogTile(
+                    label = stringResource(R.string.policy_parent_web_pair_regenerate),
+                    focused = selected == 0,
+                    width = width,
+                    onClick = onRegenerate,
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_parent_web_pair_close),
+                    focused = selected == 1,
+                    width = width,
+                    primary = true,
+                    onClick = onDismiss,
+                )
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DialogTile(
+                    label = stringResource(R.string.policy_parent_web_pair_regenerate),
+                    focused = selected == 0,
+                    width = 180.dp,
+                    onClick = onRegenerate,
+                )
+                DialogTile(
+                    label = stringResource(R.string.policy_parent_web_pair_close),
+                    focused = selected == 1,
+                    width = 220.dp,
+                    primary = true,
+                    onClick = onDismiss,
+                )
+            }
         }
     }
 }

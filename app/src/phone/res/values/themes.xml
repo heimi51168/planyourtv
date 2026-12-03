@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PHONE-SEAM: the phone shell is an ordinary full-screen app, not a TV desktop. The base
+         theme's android:windowFullscreen (a TV requirement) marks the window as fullscreen before
+         any code runs; MagicOS then treats the app as immersive and auto-hides the 3-button
+         navigation keys. The phone theme clears the flag; MainActivity still hides the status bar
+         through WindowInsetsController at runtime. TV flavors never see this file. -->
+    <style name="Theme.Aerial.Phone" parent="@style/Theme.Aerial">
+        <item name="android:windowFullscreen">false</item>
+    </style>
+</resources>

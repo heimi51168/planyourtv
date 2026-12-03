@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.policy.lockdesktop
 
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,6 +50,12 @@ import app.orchard.tv.ui.theme.Motion
  * The decoder is released with the lock screen and paused when the app stops. A film that
  * cannot be decoded leaves [cover] at zero, so the caller's picture simply stays.
  *
+ * The window stops with the app (screen off) and its surface is destroyed; a fresh, empty
+ * surface comes back on the way in. The surface's first buffers can be composited before the
+ * decoder's crop scaling settles, which stretched a landscape film into the portrait window
+ * for a moment. A surface without a frame is therefore covered by the caller's poster again
+ * until the decoder reports a new first frame on it.
+ *
  * [active] false releases the decoder and drops [cover] back to zero while the caller shows its
  * poster instead (a screensaver, or a quiz start shell with an intro film of its own). The same
  * source starts again, from its first frame, once the caller lets it play.
@@ -77,6 +85,11 @@ internal fun PolicyLockFilm(
     var surface by remember { mutableStateOf<SurfaceView?>(null) }
     var failed by remember(video) { mutableStateOf(false) }
     var firstFrame by remember(video) { mutableStateOf(false) }
+    // Counts the surfaces this view has had, and the surface whose frame is on screen. The
+    // window stop destroys the surface; the one that comes back starts empty and must stay
+    // behind the caller's poster until the decoder renders into it again.
+    var surfaceGeneration by remember { mutableIntStateOf(0) }
+    var frameGeneration by remember { mutableIntStateOf(0) }
     var player by remember(video) { mutableStateOf<ExoPlayer?>(null) }
     val playerNow by rememberUpdatedState(player)
     val videoNow by rememberUpdatedState(video)
@@ -96,9 +109,16 @@ internal fun PolicyLockFilm(
             cover.snapTo(0f)
         }
     }
-    LaunchedEffect(firstFrame, failed) {
+    LaunchedEffect(firstFrame, failed, surfaceGeneration, frameGeneration) {
         when {
             failed -> cover.snapTo(0f)
+            // The surface on screen has not rendered a frame of its own yet. The generation
+            // pair makes this independent of event order: a frame reported before this effect
+            // ran has already claimed the new surface, so there is nothing to hide.
+            frameGeneration < surfaceGeneration -> {
+                firstFrame = false
+                cover.snapTo(0f)
+            }
             firstFrame -> cover.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(540, easing = Motion.EaseOut),
@@ -188,7 +208,11 @@ internal fun PolicyLockFilm(
                 .build()
             addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
-                    if (active) firstFrame = true
+                    if (!active) return
+                    // The frame belongs to whatever surface the decoder is attached to now;
+                    // it can be reported before composition has seen the new generation.
+                    frameGeneration = surfaceGeneration
+                    firstFrame = true
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -226,6 +250,24 @@ internal fun PolicyLockFilm(
         factory = { ctx ->
             SurfaceView(ctx).also { view ->
                 surface = view
+                // The holder outlives a window stop: report every surface the view loses or
+                // gets back so the poster can cover the empty one until the decoder renders.
+                view.holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                        surfaceGeneration++
+                    }
+
+                    override fun surfaceChanged(
+                        holder: SurfaceHolder,
+                        format: Int,
+                        width: Int,
+                        height: Int,
+                    ) = Unit
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                        surfaceGeneration++
+                    }
+                })
                 player?.setVideoSurfaceView(view)
             }
         },

@@ -52,6 +52,9 @@ object ParentDeviceStatus {
                     .put("accessibilityOn", health.accessibilityOn)
                     .put("guardListed", health.guardListed)
                     .put("selfHeal", health.selfHeal)
+                    // PHONE-SEAM: a phone has no ADB-granted WRITE_SECURE_SETTINGS, so the page
+                    // hides the self-heal row there instead of showing a permanently off item.
+                    .put("selfHealApplicable", health.selfHealApplicable)
                     .putNullable("homeDefault", health.homeDefault)
                     .putNullable("revival", health.revival)
                     .putNullable("usageAccess", health.usageAccess)
@@ -156,10 +159,12 @@ internal data class SetupState(
 ) {
     companion object {
         fun of(health: GuardHealth): SetupState {
+            // Self-heal counts only where it applies (TVs); the phone product has no ADB grant
+            // and recovers through the vendor autostart page, so the row is not a phone failure.
             val off = listOf(
                 !health.homeReady,
                 !health.guardRunning,
-                !health.selfHeal,
+                health.selfHealApplicable && !health.selfHeal,
                 health.revival == false,
                 health.usageAccess == false,
                 health.overlay == false,

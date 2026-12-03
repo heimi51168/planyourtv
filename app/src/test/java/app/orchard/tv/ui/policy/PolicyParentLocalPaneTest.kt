@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.policy
 
+import app.orchard.tv.ProductTraits
 import com.planyourtv.policy.LocalRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,12 +13,15 @@ class PolicyParentLocalPaneTest {
         val keys = v6LocalFocusKeys(LocalRules.DEFAULTS, sessionActive = false)
 
         // The app scope and source switch are shared by every member, so they stay above the
-        // manual time rows.
-        assertEquals("apps", keys.first())
-        assertEquals("study", keys.getOrNull(1))
-        assertEquals("sources", keys.getOrNull(2))
-        assertEquals("quiz", keys.getOrNull(3))
-        assertTrue(keys.getOrNull(4)?.startsWith("wd-") == true)
+        // manual time rows. The phone shell does not compose the sources row (PHONE-SEAM), so
+        // the same test runs under both flavors with the matching expectation.
+        val sharedRows = if (ProductTraits.isPhone) {
+            listOf("apps", "study", "quiz")
+        } else {
+            listOf("apps", "study", "sources", "quiz")
+        }
+        assertEquals(sharedRows, keys.take(sharedRows.size))
+        assertTrue(keys.getOrNull(sharedRows.size)?.startsWith("wd-") == true)
     }
 
     @Test

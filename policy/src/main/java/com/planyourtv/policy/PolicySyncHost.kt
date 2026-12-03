@@ -42,6 +42,12 @@ data class PolicySyncSnapshot(
 interface PolicySyncHost {
     suspend fun fetchConfig(deviceNo: String): Result<PolicySyncSnapshot>
 
+    /**
+     * The runtime has applied [snapshot] to its state. Hosts use this to run follow-up work
+     * that depends on the fresh roster/active member, such as aligning the cloud quiz document.
+     */
+    fun onConfigApplied(snapshot: PolicySyncSnapshot) {}
+
     suspend fun reportUsage(
         deviceNo: String,
         recordId: Int,

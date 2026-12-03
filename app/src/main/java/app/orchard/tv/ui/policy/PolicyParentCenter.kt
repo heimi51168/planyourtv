@@ -9,10 +9,15 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -42,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.guard.HomeGuardService
 import com.planyourtv.runtime.LocalPolicyRuntime
@@ -51,6 +57,8 @@ import app.orchard.tv.policy.SourceEntrySettings
 import com.planyourtv.quiz.QuizSessionStore
 import com.planyourtv.quiz.QuizSettings
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
@@ -474,6 +482,10 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                 }
                 SwitchResult.NotReady -> {
                     actionError = R.string.policy_switch_failed
+                    focusNow(ParentFocusTarget.Switch)
+                }
+                SwitchResult.ModeLockedWhileBound -> {
+                    actionError = R.string.policy_switch_bound_cloud_only
                     focusNow(ParentFocusTarget.Switch)
                 }
             }
@@ -1409,15 +1421,17 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         // The parent center is an overlay, so it wears the same Aerial glass sheet as the lock
         // screen instead of floating its rows directly on the backdrop. The taller local editor
         // scrolls inside the sheet as before.
-        Row(
-            modifier = Modifier
-                .width(ParentSheetWidth)
-                .height(ParentSheetHeight)
-                .liquidGlass(ParentSheetCorner)
-                .padding(horizontal = ParentSheetPaddingH, vertical = ParentSheetPaddingV),
-            horizontalArrangement = Arrangement.spacedBy(ParentColumnGap),
-        ) {
-            Column(modifier = Modifier.width(ParentRailWidth).fillMaxHeight()) {
+        //
+        // PHONE-SEAM: a 920dp sheet with a 280dp rail and a 564dp pane only fits the TV canvas.
+        // The phone shell stacks them — the rail on top, the pane filling the rest of the sheet
+        // and scrolling inside it — and gives the sheet the window's width. TV keeps the
+        // side-by-side sheet it always had.
+        val phoneSheet = ProductTraits.isPhone
+        val railContent: @Composable ColumnScope.() -> Unit = {
+            Column(
+                modifier = if (phoneSheet) Modifier.fillMaxWidth()
+                else Modifier.width(ParentRailWidth).fillMaxHeight(),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlyphIcon(Glyph.Shield, Palette.Label, 24.dp)
                     Spacer(Modifier.width(10.dp))
@@ -1466,16 +1480,25 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     )
                 }
 
-                Spacer(Modifier.weight(1f))
+                if (phoneSheet) Spacer(Modifier.height(10.dp)) else Spacer(Modifier.weight(1f))
                 BasicText(
-                    stringResource(R.string.policy_v6_rail_hint),
+                    // PHONE-SEAM: a touch screen has no d-pad hint; the same line points at
+                    // the rows instead. TV keeps its key hint.
+                    stringResource(
+                        if (ProductTraits.isPhone) {
+                            R.string.policy_v6_rail_hint_touch
+                        } else {
+                            R.string.policy_v6_rail_hint
+                        },
+                    ),
                     style = Type.Caption.copy(fontSize = 11.sp, color = Palette.SecondaryLabel),
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
                 Spacer(Modifier.height(4.dp))
             }
+        }
 
-            Column(modifier = Modifier.width(ParentPaneWidth).fillMaxHeight()) {
+        val paneContent: @Composable ColumnScope.() -> Unit = {
                 PaneHeader(
                     title = paneTitle,
                     status = paneStatus,
@@ -1571,7 +1594,64 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                         }
                     }
                 }
+        }
+
+        if (phoneSheet) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(
+                        start = PhoneLayout.sheetMargin,
+                        top = PhoneLayout.sheetMargin,
+                        end = PhoneLayout.sheetMargin,
+                        // PHONE-SEAM: the sheet stops above the system navigation bar, whose
+                        // 3-button keys are always visible on a phone (gesture navigation only
+                        // takes its thin strip). TV never reaches this branch.
+                        bottom = PhoneLayout.sheetMargin +
+                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    )
+                    .liquidGlass(ParentSheetCorner)
+                    .padding(horizontal = 16.dp, vertical = ParentSheetPaddingV),
+            ) {
+                railContent()
+                Spacer(Modifier.height(10.dp))
+                Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    paneContent()
+                }
             }
+        } else {
+            Row(
+                modifier = Modifier
+                    .width(ParentSheetWidth)
+                    .height(ParentSheetHeight)
+                    .liquidGlass(ParentSheetCorner)
+                    .padding(horizontal = ParentSheetPaddingH, vertical = ParentSheetPaddingV),
+                horizontalArrangement = Arrangement.spacedBy(ParentColumnGap),
+            ) {
+                Column(modifier = Modifier.width(ParentRailWidth).fillMaxHeight()) {
+                    railContent()
+                }
+                Column(modifier = Modifier.width(ParentPaneWidth).fillMaxHeight()) {
+                    paneContent()
+                }
+            }
+        }
+
+        // PHONE-SEAM: a touch user's obvious exit from the parent center sheet. It runs the
+        // same onClose as Back and the sheet's own close path; sub-dialogs drawn above it keep
+        // their own close anchors and scrims.
+        if (phoneSheet) {
+            PhoneCloseButton(
+                enabled = true,
+                onClick = onClose,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(
+                        top = PhoneLayout.sheetMargin + 8.dp,
+                        end = PhoneLayout.sheetMargin + 8.dp,
+                    ),
+            )
         }
 
         if (showAppPicker) {
@@ -1584,6 +1664,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                 message = pickerMessage,
                 study = pickerStudy,
                 onActivate = ::togglePickerEntry,
+                onClose = ::closeAppPicker,
             )
         }
 
@@ -1825,16 +1906,17 @@ private fun ParentPinGate(
         PolicyParentBackdrop()
         // The gate is a modal, so it sits on a piece of Aerial glass like the other PIN prompts
         // rather than floating directly on the wallpaper.
-        Column(
-            modifier = Modifier
-                .liquidGlass(ParentSheetCorner)
-                .padding(horizontal = 36.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText(
-                stringResource(R.string.policy_parent_brand_title),
-                style = Type.Caption.copy(color = Palette.SecondaryLabel),
-            )
+        Box {
+            Column(
+                modifier = Modifier
+                    .liquidGlass(ParentSheetCorner)
+                    .padding(horizontal = 36.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BasicText(
+                    stringResource(R.string.policy_parent_brand_title),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                )
             Spacer(Modifier.height(8.dp))
             BasicText(stringResource(R.string.policy_parent_pin_prompt), style = Type.LargeTitle)
             Spacer(Modifier.height(12.dp))
@@ -1860,6 +1942,18 @@ private fun ParentPinGate(
                 onClick = onRecovery,
                 width = 180.dp,
             )
+            }
+            // PHONE-SEAM: the gate's own close anchor, on the card's top-right corner like every
+            // other phone prompt. It runs the same onClose as the pad's 关闭 key and Back.
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = !verifying,
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
+                )
+            }
         }
     }
 }

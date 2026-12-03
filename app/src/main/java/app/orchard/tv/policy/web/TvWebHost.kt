@@ -3,6 +3,7 @@ package app.orchard.tv.policy.web
 import com.planyourtv.quiz.*
 import android.content.Context
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.policy.FamilyAvatarStore
 import app.orchard.tv.policy.MemberSwitchAuth
 import app.orchard.tv.policy.PolicyModeCoordinator
@@ -241,7 +242,11 @@ class TvWebHost : WebHost {
 
     override fun mediaSupported(): Boolean = true
 
+    // Both shells update themselves through the same Updates engine; the phone follows the TV
+    // release and downloads planyourtv-phone.apk from the same site/GitHub assets.
     override fun updatesSupported(): Boolean = true
+
+    override fun deviceKind(): String = if (ProductTraits.isPhone) "phone" else "tv"
 
     override fun deviceStatusJson(context: Context): JSONObject =
         ParentDeviceStatus.snapshot(context)

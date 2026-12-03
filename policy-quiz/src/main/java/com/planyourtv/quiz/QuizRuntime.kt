@@ -101,6 +101,12 @@ object QuizRuntime {
          * and when the plan is ready.
          */
         val cloudPlanError: String? = null,
+        /**
+         * Bound TV: the shell is fetching the cloud quiz document right now. Screens must
+         * show progress instead of treating the temporary absence of levels as "not
+         * configured"; the next [refresh] after the sync clears it.
+         */
+        val cloudQuizSyncing: Boolean = false,
         val cloudCheckinBlocked: Boolean = false,
         val cloudCheckinMessage: String? = null,
         /**
@@ -193,6 +199,7 @@ object QuizRuntime {
         val session = QuizSessionStore.loadSession()
         val unreadable = session == null && QuizSessionStore.hasStoredSession()
         val localMode = QuizHostHolder.require().mode() == PolicyMode.LOCAL
+        val cloudQuizSyncing = !localMode && QuizHostHolder.require().cloudQuizSyncing()
         var localDocument: QuizConfigDocument? = null
         var documentUnreadable = false
         if (localMode) {
@@ -350,6 +357,7 @@ object QuizRuntime {
             documentUnreadable = documentUnreadable,
             levelPackagesUnreadable = levelPackagesUnreadable,
             cloudPlanError = cloudPlanError,
+            cloudQuizSyncing = cloudQuizSyncing,
             cloudCheckinBlocked = cloudPlan?.checkinBlocked ?: false,
             cloudCheckinMessage = cloudPlan?.checkinMessage,
             cloudRewardProfile = cloudPlan?.profile,

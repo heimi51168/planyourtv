@@ -9,6 +9,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,16 +23,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.R
 import com.planyourtv.quiz.QuizRuntime
+import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -94,6 +102,18 @@ internal fun QuizScopeCard(scope: QuizAnswerScope?) {
 internal fun QuizLevelWheel(
     levels: List<QuizRuntime.LevelState>,
     selectedIndex: Int,
+    /**
+     * PHONE-SEAM: touch screens pass a target here and tap a visible neighbour to move the wheel.
+     * TV passes null and keeps the up/down key path untouched.
+     */
+    onSelect: ((Int) -> Unit)? = null,
+    /**
+     * PHONE-SEAM: tapping the selected level is the touch equivalent of the remote's OK key, so
+     * a wheel face needs no separate start button. TV passes null and starts on OK as before.
+     */
+    onStart: (() -> Unit)? = null,
+    /** Shows the preparing state in the hint while a touch start is in flight. */
+    busy: Boolean = false,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val selected = levels.getOrNull(selectedIndex)
@@ -114,7 +134,13 @@ internal fun QuizLevelWheel(
             )
             Spacer(Modifier.weight(1f))
             BasicText(
-                stringResource(R.string.policy_quiz_level_hint),
+                stringResource(
+                    when {
+                        onSelect != null && busy -> R.string.policy_quiz_preparing
+                        onSelect != null -> R.string.policy_quiz_level_tap_hint
+                        else -> R.string.policy_quiz_level_hint
+                    },
+                ),
                 style = Type.Caption.copy(color = Palette.SecondaryLabel),
             )
         }
@@ -132,10 +158,74 @@ internal fun QuizLevelWheel(
                 )
             }
         } else {
+            // PHONE-SEAM: touch screens can also drag the wheel; each row height of
+            // vertical travel moves the selection one level (swipe up = next). TV
+            // passes onSelect = null and keeps the up/down key path untouched.
+            val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+            val latestOnSelect by rememberUpdatedState(onSelect)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(QuizLevelWheelHeight),
+                    .height(QuizLevelWheelHeight)
+                    .then(
+                        if (onSelect != null) {
+                            Modifier.pointerInput(levels.size) {
+                                val stepPx = QuizLevelRowHeight.toPx()
+                                var carried = 0f
+                                var cursor = 0
+                                detectVerticalDragGestures(
+                                    onDragStart = {
+                                        carried = 0f
+                                        cursor = latestSelectedIndex
+                                    },
+                                    onDragCancel = { carried = 0f },
+                                    onDragEnd = { carried = 0f },
+                                ) { change, dragAmount ->
+                                    // Claim the drag so the dialog's vertical scroll
+                                    // does not fight the wheel while it is being turned.
+                                    change.consume()
+                                    carried += dragAmount
+                                    while (carried <= -stepPx) {
+                                        carried += stepPx
+                                        if (cursor < levels.lastIndex) {
+                                            cursor += 1
+                                            // Each step of the wheel gives the same click
+                                            // as a tap, so a silent swipe cannot be told
+                                            // apart from an ignored gesture.
+                                            Sounds.select()
+                                            latestOnSelect?.invoke(cursor)
+                                        }
+                                    }
+                                    while (carried >= stepPx) {
+                                        carried -= stepPx
+                                        if (cursor > 0) {
+                                            cursor -= 1
+                                            Sounds.select()
+                                            latestOnSelect?.invoke(cursor)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(
+                        // PHONE-SEAM: the centre row is the selected level, so tapping it is
+                        // the touch form of the remote's OK. Neighbour rows are clickable
+                        // children and win their own taps, which keeps selection separate.
+                        if (onStart != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                Sounds.select()
+                                onStart()
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -173,13 +263,30 @@ internal fun QuizLevelWheel(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         for (offset in -1..1) {
+                            val index = value + offset
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(QuizLevelRowHeight),
+                                    .height(QuizLevelRowHeight)
+                                    .then(
+                                        // PHONE-SEAM: the neighbouring rows are already the
+                                        // visible levels; tapping one selects it. TV keeps null.
+                                        if (onSelect != null && offset != 0 && index in levels.indices) {
+                                            Modifier.clickable(
+                                                interactionSource = remember {
+                                                    MutableInteractionSource()
+                                                },
+                                                indication = null,
+                                            ) {
+                                                Sounds.select()
+                                                onSelect(index)
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val index = value + offset
                                 val level = levels.getOrNull(index)
                                 if (level != null) {
                                     BasicText(

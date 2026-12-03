@@ -1,7 +1,7 @@
 package app.orchard.tv.quiz
 
 import com.planyourtv.quiz.*
-import android.util.Log
+import com.planyourtv.log.TvLog
 import com.planyourtv.policy.PolicyRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +51,22 @@ object QuizConfigDocumentSync {
         5 * 60_000L,
         10 * 60_000L,
     )
+    // Right after a binding the backend can take a moment to expose the QB learner for the
+    // new active member. Poll briefly and quickly instead of treating that gap as "no child".
+    private val LEARNER_RETRY_DELAYS_MS = longArrayOf(
+        500L,
+        1_000L,
+        1_500L,
+        2_000L,
+        3_000L,
+        3_000L,
+        5_000L,
+        5_000L,
+        5_000L,
+        5_000L,
+        10_000L,
+        10_000L,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
@@ -59,9 +75,23 @@ object QuizConfigDocumentSync {
     private var retryJob: Job? = null
     private var retryAttempt = 0
     private var lastRequestAt = 0L
+    private var learnerWait = false
+    private var learnerAttempt = 0
+    private var learnerWaitMemberId: Long? = null
+    @Volatile
+    private var learnerRetryPending = false
 
     private val _status = MutableStateFlow(QuizDocSyncStatus(state = STATE_UNBOUND))
     val status: StateFlow<QuizDocSyncStatus> = _status.asStateFlow()
+
+    /**
+     * True while [syncNow] is fetching. The quiz UI shows "syncing" rather than mistaking the
+     * cleared active document for an empty bank, which on the first binding used to look like
+     * "a parent has not configured the quiz yet" until the cold sync finished.
+     */
+    @Volatile
+    var syncing: Boolean = false
+        private set
 
     /**
      * 节流刷新：启动/周期配置/MQTT 都会调用；15 秒内重复调用被丢弃。
@@ -70,9 +100,17 @@ object QuizConfigDocumentSync {
     fun requestSync(force: Boolean = false) {
         val cloud = PolicyRuntime.state.value
         if (!cloud.bound || cloud.deviceNo.isBlank()) {
+            ensureCacheSchema(bound = false)
             _status.value = QuizDocSyncStatus(state = STATE_UNBOUND)
             return
         }
+        TvLog.i(
+            TAG,
+            "requestSync force=$force member=${cloud.cloudActiveMemberId} syncing=$syncing",
+        )
+        // The epoch reset must finish before the first network sync after an upgrade;
+        // otherwise an envelope written by the old cache contract could be activated.
+        if (!ensureCacheSchema(bound = true)) return
         val now = System.currentTimeMillis()
         synchronized(lock) {
             if (!force && now - lastRequestAt < THROTTLE_MS) return
@@ -85,6 +123,7 @@ object QuizConfigDocumentSync {
     fun resume() {
         synchronized(lock) {
             retryAttempt = 0
+            resetLearnerWaitLocked()
             cancelRetryLocked()
         }
         requestSync(force = true)
@@ -97,39 +136,91 @@ object QuizConfigDocumentSync {
     fun onBindingConfirmed() {
         synchronized(lock) {
             retryAttempt = 0
+            resetLearnerWaitLocked()
             cancelRetryLocked()
             lastRequestAt = 0L
         }
+        syncing = false
         QuizConfigDocumentStore.clearSyncStates()
         QuizConfigDocumentStore.clearActiveDocument()
         QuizConfigDocumentStore.clearCloudDocuments()
         _status.value = QuizDocSyncStatus(state = STATE_BOUND_PENDING_LOCAL)
+        TvLog.i(TAG, "onBindingConfirmed cleared active document")
     }
 
     /** 解绑：清除云端缓存与 active，恢复本机文档执行；本机 QCD 原样保留。 */
     fun onUnbound() {
         synchronized(lock) {
             retryAttempt = 0
+            resetLearnerWaitLocked()
             cancelRetryLocked()
             lastRequestAt = 0L
         }
+        syncing = false
         QuizConfigDocumentStore.clearSyncStates()
         QuizConfigDocumentStore.clearActiveDocument()
         QuizConfigDocumentStore.clearCloudDocuments()
         _status.value = QuizDocSyncStatus(state = STATE_UNBOUND)
+        TvLog.i(TAG, "onUnbound cleared active document")
     }
 
     /** 单次同步。并发调用串行化；不抛异常，失败通过 [QuizDocSyncStatus] 返回。 */
-    suspend fun syncNow(): QuizDocSyncStatus = syncMutex.withLock {
+    suspend fun syncNow(): QuizDocSyncStatus {
+        val queuedAtNs = System.nanoTime()
+        return syncMutex.withLock {
+            val cloud = PolicyRuntime.state.value
+            if (!cloud.bound || cloud.deviceNo.isBlank()) {
+                ensureCacheSchema(bound = false)
+                return@withLock publish(QuizDocSyncStatus(state = STATE_UNBOUND))
+            }
+            val waitedMs = (System.nanoTime() - queuedAtNs) / 1_000_000L
+            val startedNs = System.nanoTime()
+            TvLog.i(
+                TAG,
+                "sync begin wait=${waitedMs}ms member=${cloud.cloudActiveMemberId}",
+            )
+            syncing = true
+            // Make the route panel and the quiz page show progress immediately: the active
+            // document was just cleared, so levels are temporarily absent.
+            QuizRuntime.refresh()
+            var result: QuizDocSyncStatus? = null
+            try {
+                result = syncNowLocked()
+            } finally {
+                // Keep "syncing" through the short learner-readiness backoff; otherwise the UI
+                // falls back to "a parent has not configured the quiz" between attempts.
+                syncing = learnerRetryPending
+                QuizRuntime.refresh()
+                TvLog.i(
+                    TAG,
+                    "sync end state=${result?.state ?: "THREW"} " +
+                        "error=${result?.lastError} " +
+                        "elapsed=${(System.nanoTime() - startedNs) / 1_000_000L}ms",
+                )
+            }
+            result ?: _status.value
+        }
+    }
+
+    private suspend fun syncNowLocked(): QuizDocSyncStatus {
         val cloud = PolicyRuntime.state.value
         if (!cloud.bound || cloud.deviceNo.isBlank()) {
+            ensureCacheSchema(bound = false)
             return publish(QuizDocSyncStatus(state = STATE_UNBOUND))
         }
+        if (!ensureCacheSchema(bound = true)) return _status.value
 
         // 跟随果园当前用户（device_list.active_member_id）：用户切换后必须重新解析 QB 孩子，
         // 否则 QB 上次的选择会继续生效，把上一个孩子的题库下发给新用户。
         val activeMemberId = cloud.cloudActiveMemberId
+        var stageNs = System.nanoTime()
         val selection = CloudLevelsClient.resolveForMember(activeMemberId)
+                TvLog.i(
+            TAG,
+            "stage learners member=$activeMemberId result=${selection.javaClass.simpleName} " +
+                "detail=${(selection as? CloudLevelsResult.Rejected)?.message ?: "-"} " +
+                "elapsed=${(System.nanoTime() - stageNs) / 1_000_000L}ms",
+        )
         val selected = when (selection) {
             is CloudLevelsResult.Ok -> selection.bundle
             is CloudLevelsResult.Unauthorized -> return fail(
@@ -138,13 +229,7 @@ object QuizConfigDocumentSync {
                 null,
             )
             is CloudLevelsResult.Retryable -> return offline("QB_LEARNERS", null)
-            is CloudLevelsResult.Rejected -> return fail(
-                STATE_BOUND_NO_LEARNER,
-                // 只透传自己的稳定状态码；QB 拒绝的 message 可能带 HTTP/API 细节，不进状态。
-                selection.message.takeIf { it == "NO_LEARNER_FOR_MEMBER" }
-                    ?: "NO_SELECTED_LEARNER",
-                null,
-            )
+            is CloudLevelsResult.Rejected -> return waitForLearner(activeMemberId, selection.message)
             is CloudLevelsResult.Invalid -> return fail(
                 STATE_INVALID_DOCUMENT,
                 "QB_LEARNER_INVALID",
@@ -157,7 +242,14 @@ object QuizConfigDocumentSync {
         val previous = QuizConfigDocumentStore.cloudDocument(learnerId)
 
         val conditionalEtag = previous?.takeIf { it.rulesPart != null }?.rulesHttpEtag
+        stageNs = System.nanoTime()
         val rulesResult = CloudQuizRulesClient.fetch(memberId, conditionalEtag)
+                TvLog.i(
+            TAG,
+            "stage rules member=$memberId conditional=${conditionalEtag != null} " +
+                "result=${rulesResult.javaClass.simpleName} " +
+                "elapsed=${(System.nanoTime() - stageNs) / 1_000_000L}ms",
+        )
         val rulesJson: JSONObject
         var rulesHttpEtag: String? = null
         when (rulesResult) {
@@ -178,11 +270,22 @@ object QuizConfigDocumentSync {
                 learnerId,
             )
             is CloudRulesResult.Retryable -> return offline("RULES", learnerId)
-            is CloudRulesResult.Rejected -> return fail(
-                STATE_INVALID_DOCUMENT,
-                "RULES_REJECTED",
-                learnerId,
-            )
+            is CloudRulesResult.Rejected -> {
+                // A 422 is the capability gate refusing this document. The old active
+                // document must stop executing: it is exactly what the backend rejected.
+                if (rulesResult.apiCode == 422) {
+                    clearActiveForRejection()
+                }
+                return fail(
+                    if (rulesResult.apiCode == 422) STATE_UNSUPPORTED else STATE_INVALID_DOCUMENT,
+                    rulesResult.reason ?: "RULES_REJECTED",
+                    learnerId,
+                    message = rulesResult.message,
+                    field = rulesResult.field,
+                    requested = rulesResult.requested,
+                    max = rulesResult.max,
+                )
+            }
             is CloudRulesResult.Invalid -> return fail(
                 STATE_INVALID_DOCUMENT,
                 "RULES_INVALID",
@@ -190,7 +293,13 @@ object QuizConfigDocumentSync {
             )
         }
 
+        stageNs = System.nanoTime()
         val levelsResult = CloudLevelsClient.fetch(learnerId)
+                TvLog.i(
+            TAG,
+            "stage levels learner=$learnerId result=${levelsResult.javaClass.simpleName} " +
+                "elapsed=${(System.nanoTime() - stageNs) / 1_000_000L}ms",
+        )
         val levels = when (levelsResult) {
             is CloudLevelsResult.Ok -> levelsResult.bundle
             is CloudLevelsResult.Unauthorized -> return fail(
@@ -222,11 +331,19 @@ object QuizConfigDocumentSync {
                 "ASSEMBLE_INVALID",
                 learnerId,
             )
-            is QuizConfigDocumentAssembler.Result.Unsupported -> return fail(
-                STATE_UNSUPPORTED,
-                "CAPABILITY",
-                learnerId,
-            )
+            is QuizConfigDocumentAssembler.Result.Unsupported -> {
+                clearActiveForRejection()
+                val issue = assembled.issues.firstOrNull()
+                return fail(
+                    STATE_UNSUPPORTED,
+                    issue?.code ?: "CAPABILITY",
+                    learnerId,
+                    message = capabilityMessage(issue),
+                    field = issue?.field,
+                    requested = issue?.requested,
+                    max = issue?.max,
+                )
+            }
         }
 
         val now = System.currentTimeMillis()
@@ -252,7 +369,7 @@ object QuizConfigDocumentSync {
                         return fail(STATE_STORAGE, "STORE_ACTIVE", learnerId, previous)
                     }
                     QuizRuntime.refresh()
-                    Log.i(
+                    TvLog.i(
                         TAG,
                         "activated cached cloud quiz document: learner=$learnerId " +
                             "revision=${candidate.document.revision} " +
@@ -260,9 +377,13 @@ object QuizConfigDocumentSync {
                     )
                 } else {
                     // 关卡可用题数/打卡状态每天都变；刷新云信封但不改 active 文档。
+                    // The refreshed envelope is what the lock-screen preflight reads
+                    // (activeCloudDocument matches by id+revision, which did not change),
+                    // so the runtime must re-read it or the quiz row keeps a stale reason.
                     if (!QuizConfigDocumentStore.saveCloudDocument(learnerId, candidate)) {
                         return fail(STATE_STORAGE, "STORE_CLOUD", learnerId)
                     }
+                    QuizRuntime.refresh()
                 }
                 publish(
                     QuizDocSyncStatus(
@@ -283,13 +404,13 @@ object QuizConfigDocumentSync {
                         return fail(STATE_STORAGE, "STORE_ACTIVE", learnerId, previous)
                     }
                     QuizRuntime.refresh()
-                    Log.i(
+                    TvLog.i(
                         TAG,
                         "activated cached cloud quiz document after member switch: " +
                             "learner=$learnerId revision=${previous.document.revision}",
                     )
                 } else {
-                    Log.i(
+                    TvLog.i(
                         TAG,
                         "ignored older cloud revision ${candidate.document.revision} " +
                             "< ${previous?.document?.revision}",
@@ -302,13 +423,15 @@ object QuizConfigDocumentSync {
                 "REVISION_REUSE",
                 learnerId,
                 previous,
+                message = "云端答题规则已变化但版本没有更新，请家长在 App 里重新保存一次；" +
+                    "若仍失败请升级电视端",
             )
             RevisionDecision.Apply -> {
                 if (!QuizConfigDocumentStore.activateCloud(learnerId, candidate)) {
                     return fail(STATE_STORAGE, "STORE_ACTIVE", learnerId, previous)
                 }
                 QuizRuntime.refresh()
-                Log.i(
+                TvLog.i(
                     TAG,
                     "activated cloud quiz document: learner=$learnerId " +
                         "revision=${candidate.document.revision} " +
@@ -327,11 +450,56 @@ object QuizConfigDocumentSync {
         }
     }
 
+    /**
+     * The QB learner list can lag the binding by a moment. Keep a bounded, fast retry so the
+     * first document appears as soon as the mapping exists; only report "no child" after it
+     * still says so over the full retry window.
+     */
+    private fun waitForLearner(memberId: Long?, message: String): QuizDocSyncStatus {
+        // Only expose our own stable codes; QB rejection details stay in the debug log.
+        val code = if (message == "NO_LEARNER_FOR_MEMBER") {
+            "NO_LEARNER_FOR_MEMBER"
+        } else {
+            "NO_SELECTED_LEARNER"
+        }
+        val attempt: Int
+        synchronized(lock) {
+            if (!learnerWait || learnerWaitMemberId != memberId) {
+                learnerWait = true
+                learnerAttempt = 0
+                learnerWaitMemberId = memberId
+            }
+            attempt = learnerAttempt
+        }
+        if (attempt >= LEARNER_RETRY_DELAYS_MS.size) {
+            synchronized(lock) { resetLearnerWaitLocked() }
+            return fail(STATE_BOUND_NO_LEARNER, code, null)
+        }
+        val status = publish(
+            QuizDocSyncStatus(
+                state = STATE_BOUND_NO_LEARNER,
+                lastError = "WAITING_FOR_LEARNER",
+            ),
+        )
+        if (scheduleRetry(LEARNER_RETRY_DELAYS_MS[attempt])) {
+            synchronized(lock) { learnerAttempt++ }
+        }
+        return status
+    }
+
+    private fun resetLearnerWaitLocked() {
+        learnerWait = false
+        learnerAttempt = 0
+        learnerWaitMemberId = null
+    }
+
     private fun offline(code: String, learnerId: Long?): QuizDocSyncStatus {
         val previous = learnerId?.let { QuizConfigDocumentStore.cloudDocument(it) }
         val status = statusOf(STATE_BOUND_OFFLINE, previous, learnerId).copy(
             lastError = code,
         )
+        synchronized(lock) { resetLearnerWaitLocked() }
+        TvLog.w(TAG, "offline code=$code learner=$learnerId retryAttempt=$retryAttempt")
         scheduleRetry()
         return publish(status)
     }
@@ -341,9 +509,23 @@ object QuizConfigDocumentSync {
         code: String,
         learnerId: Long?,
         previous: CloudQuizDocument? = null,
+        message: String? = null,
+        field: String? = null,
+        requested: Int? = null,
+        max: Int? = null,
     ): QuizDocSyncStatus {
         val cached = previous ?: learnerId?.let { QuizConfigDocumentStore.cloudDocument(it) }
-        return publish(statusOf(state, cached, learnerId).copy(lastError = code))
+        synchronized(lock) { resetLearnerWaitLocked() }
+        TvLog.w(TAG, "fail state=$state code=$code learner=$learnerId")
+        return publish(
+            statusOf(state, cached, learnerId).copy(
+                lastError = code,
+                lastErrorMessage = message,
+                errorField = field,
+                requested = requested,
+                max = max,
+            ),
+        )
     }
 
     private fun statusOf(
@@ -356,13 +538,97 @@ object QuizConfigDocumentSync {
         revision = cached?.document?.revision,
         levelsEtag = cached?.document?.levelsEtag,
         syncedAt = cached?.fetchedAt,
+        activeSource = QuizConfigDocumentStore.activeCloudDocument()?.let { "CLOUD" },
     )
 
+    /**
+     * A capability rejection invalidates whatever is currently executable. Clearing the
+     * active pointer makes the runtime fail closed until a compatible document syncs,
+     * instead of silently keeping the document the backend just refused.
+     */
+    private fun clearActiveForRejection() {
+        if (!QuizConfigDocumentStore.clearActiveDocument()) {
+            TvLog.e(TAG, "failed to clear the rejected cloud quiz document")
+            return
+        }
+        QuizRuntime.refresh()
+    }
+
+    private fun capabilityMessage(issue: com.planyourtv.policy.quiz.QuizDocIssue?): String {
+        if (issue == null) return "电视端不支持这份答题配置，请家长在 App 中调整或升级电视端"
+        return when (issue.code) {
+            "QUESTION_COUNT_EXCEEDS_CAPABILITY" ->
+                if (issue.requested != null && issue.max != null) {
+                    "本轮 ${issue.requested} 道题超过电视端上限 ${issue.max} 道，" +
+                        "请家长降低每轮题数后重试，或升级电视端"
+                } else {
+                    "本轮题数超过电视端上限，请家长降低每轮题数后重试，或升级电视端"
+                }
+            "TIME_LIMIT_OVER_MAX", "LEVEL_LIMIT_20", "UNSUPPORTED_FILL", "UNSUPPORTED_PINYIN" ->
+                "电视端不支持这份答题配置（${issue.field}），请家长在 App 中调整或升级电视端"
+            else -> "电视端不支持这份答题配置，请家长在 App 中调整或升级电视端"
+        }
+    }
+
+    /** Startup hook: reset the cloud cache epoch before any collector reads quiz state. */
+    fun ensureCacheSchemaAtStartup() {
+        ensureCacheSchema(PolicyRuntime.state.value.bound)
+    }
+
+    /** Runs the one-time cache epoch reset; false means storage failed and sync must not start. */
+    private fun ensureCacheSchema(bound: Boolean): Boolean {
+        when (QuizConfigDocumentStore.ensureCacheSchema(bound)) {
+            QuizDocCacheSchemaResult.Ok -> return true
+            QuizDocCacheSchemaResult.StorageFailure -> {
+                TvLog.e(TAG, "cloud quiz cache reset failed: bound=$bound")
+                publish(
+                    QuizDocSyncStatus(
+                        state = STATE_STORAGE,
+                        lastError = "CACHE_SCHEMA_RESET_FAILED",
+                        lastErrorMessage = "电视缓存清理失败，请重启电视后重试",
+                    ),
+                )
+                return false
+            }
+        }
+    }
+
+    /**
+     * 手机 / 后端可读的同步快照；未绑定时返回 null（不上报过期状态）。
+     * 只含状态码、人话原因和请求/上限，不含文档内容或服务器堆栈。
+     */
+    fun qcdSyncReport(): JSONObject? {
+        val status = _status.value
+        if (status.state == STATE_UNBOUND) return null
+        return JSONObject()
+            .put("state", status.state)
+            .put("learnerId", status.learnerId ?: JSONObject.NULL)
+            .put("revision", status.revision ?: JSONObject.NULL)
+            .put("activeSource", status.activeSource ?: JSONObject.NULL)
+            .put("syncedAt", status.syncedAt ?: JSONObject.NULL)
+            .put("lastError", status.lastError ?: JSONObject.NULL)
+            .put("lastErrorMessage", status.lastErrorMessage ?: JSONObject.NULL)
+            .put("errorField", status.errorField ?: JSONObject.NULL)
+            .put("requested", status.requested ?: JSONObject.NULL)
+            .put("max", status.max ?: JSONObject.NULL)
+            .put(
+                "cacheSchemaVersion",
+                QuizConfigDocumentStore.cacheSchemaVersion() ?: JSONObject.NULL,
+            )
+    }
+
     private fun publish(status: QuizDocSyncStatus): QuizDocSyncStatus {
+        if (_status.value != status) {
+            TvLog.i(
+                TAG,
+                "status ${status.state} error=${status.lastError} learner=${status.learnerId}",
+            )
+        }
         // 一次成功同步后重新计退避；否则下一次断网会直接跳到最后几档（最长 10 分钟）。
         if (status.state == STATE_BOUND_SYNCED) {
             synchronized(lock) {
                 retryAttempt = 0
+                resetLearnerWaitLocked()
                 cancelRetryLocked()
             }
         }
@@ -377,28 +643,53 @@ object QuizConfigDocumentSync {
                     lastError = status.lastError,
                     baseRevision = status.revision,
                     lastSyncAt = status.syncedAt,
+                    lastErrorMessage = status.lastErrorMessage,
+                    errorField = status.errorField,
+                    requested = status.requested,
+                    max = status.max,
+                    cacheSchemaVersion = QuizConfigDocumentStore.cacheSchemaVersion(),
+                    activeSource = status.activeSource,
                 ),
             )
         }
         return status
     }
 
-    private fun scheduleRetry() {
+    private fun scheduleRetry(delayMs: Long? = null): Boolean {
         synchronized(lock) {
-            if (retryJob?.isActive == true) return
-            val attempt = retryAttempt
-            val wait = RETRY_DELAYS_MS[attempt.coerceAtMost(RETRY_DELAYS_MS.lastIndex)]
-            retryAttempt = attempt + 1
+            if (retryJob?.isActive == true) return false
+            val attempt: Int
+            val wait: Long
+            if (delayMs != null) {
+                attempt = learnerAttempt
+                wait = delayMs
+                learnerRetryPending = true
+            } else {
+                attempt = retryAttempt
+                wait = RETRY_DELAYS_MS[attempt.coerceAtMost(RETRY_DELAYS_MS.lastIndex)]
+                retryAttempt = attempt + 1
+            }
+            val kind = if (delayMs != null) "learner" else "network"
+            TvLog.i(TAG, "retry scheduled in ${wait}ms kind=$kind attempt=$attempt")
             retryJob = scope.launch {
                 delay(wait)
+                synchronized(lock) {
+                    // This job has fired; stop counting it as a pending retry so a failed
+                    // attempt can schedule the next one from inside syncNow().
+                    retryJob = null
+                    learnerRetryPending = false
+                }
+                TvLog.i(TAG, "retry firing kind=$kind attempt=$attempt")
                 syncNow()
             }
+            return true
         }
     }
 
     private fun cancelRetryLocked() {
         retryJob?.cancel()
         retryJob = null
+        learnerRetryPending = false
     }
 
     /**
@@ -459,7 +750,7 @@ internal sealed interface RevisionDecision {
     data object Reuse : RevisionDecision
 }
 
-/** 同步状态快照：只含状态码/版本/时间，不含文档内容或服务器错误细节。 */
+/** 同步状态快照：只含状态码/版本/时间/人话原因，不含文档内容或服务器堆栈。 */
 data class QuizDocSyncStatus(
     val state: String,
     val learnerId: Long? = null,
@@ -467,4 +758,9 @@ data class QuizDocSyncStatus(
     val levelsEtag: String? = null,
     val syncedAt: Long? = null,
     val lastError: String? = null,
+    val lastErrorMessage: String? = null,
+    val errorField: String? = null,
+    val requested: Int? = null,
+    val max: Int? = null,
+    val activeSource: String? = null,
 )

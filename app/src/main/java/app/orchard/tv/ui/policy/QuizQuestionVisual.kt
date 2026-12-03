@@ -86,3 +86,20 @@ internal fun quizVisualWidth(item: QuizItem, height: Dp, maxWidth: Dp = 380.dp):
     val ratio = rich.width.toFloat() / rich.height.toFloat()
     return (height * ratio).coerceIn(160.dp, maxWidth)
 }
+
+/**
+ * PHONE-SEAM: a portrait phone stacks the figure at the full content width instead of
+ * beside the options, so the height follows the figure's own aspect ratio. The band keeps
+ * a very tall or very wide picture from eating the whole page; TV never calls this.
+ */
+internal fun phoneVisualHeight(
+    item: QuizItem,
+    width: Dp,
+    minHeight: Dp = 120.dp,
+    maxHeight: Dp = 240.dp,
+): Dp {
+    val rich = item.visual?.rich ?: return minHeight
+    val ratio = rich.width.toFloat() / rich.height.toFloat()
+    if (ratio <= 0f) return minHeight
+    return (width / ratio).coerceIn(minHeight, maxHeight)
+}

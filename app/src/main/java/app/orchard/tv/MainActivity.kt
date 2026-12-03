@@ -1,5 +1,6 @@
 package app.orchard.tv
 
+import android.Manifest
 import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -68,8 +69,10 @@ import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.StandIn
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.rewritesLauncher
+import app.orchard.tv.guard.GuardForegroundService
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.guard.HomeGuardService
+import app.orchard.tv.guard.KeepAlive
 import app.orchard.tv.ui.control.GuardStatusPrompt
 import app.orchard.tv.ui.home.FilmAfterInput
 import app.orchard.tv.ui.home.HomeScreen
@@ -199,6 +202,12 @@ class MainActivity : ComponentActivity() {
     private var realStarted = false
 
     /**
+     * One request per process. A denial is not asked again on every return to Home; the status
+     * page keeps the row and its settings jump.
+     */
+    private var notificationPermissionAsked = false
+
+    /**
      * Where the firmware ships its own FallbackHome (not one of AOSP's), leaves the locked boot to
      * it: Aerial only comes back once the user is unlocked, by the guard or the boot receiver.
      * Redmi Projector 4 and 5 Pro (ASU mt5873, Android 13, com.asu.settings.FallbackHome) stayed
@@ -233,14 +242,14 @@ class MainActivity : ComponentActivity() {
         DiagLog.catchCrashes()
         if (!GuardSetup.isUserUnlocked(this)) {
             super.onCreate(null)
-            if (handOverToFirmwareFallbackHome()) return
+            if (!ProductTraits.isPhone && handOverToFirmwareFallbackHome()) return
             hideSystemBars()
             showLocked()
             return
         }
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && reopenAsHome()) return
-        WhaleyBoot.turnOffPowerLight(this)
+        if (!ProductTraits.isPhone && savedInstanceState == null && reopenAsHome()) return
+        if (!ProductTraits.isPhone) WhaleyBoot.turnOffPowerLight(this)
         startReal(savedInstanceState)
     }
 
@@ -294,7 +303,7 @@ class MainActivity : ComponentActivity() {
         // restore, and this is the boot's first real start.
         val fresh = savedInstanceState == null
         FontWarmup.start(this)
-        val uhd = UhdCanvas.scale(this)
+        val uhd = if (ProductTraits.isPhone) 1f else UhdCanvas.scale(this)
         Wallpapers.init(this)
         // A receiver may have started the wallpapers with the app's size; Home's window is the one.
         Wallpapers.fitScreen(this)
@@ -309,7 +318,10 @@ class MainActivity : ComponentActivity() {
         Restricted.init(this)
         KidsWatch.start(this)
         // After the settings: the artwork's size follows the number of apps a row.
-        TileArtFactory.useCanvasDensity(canvasDensity(resources.displayMetrics) * uhd)
+        TileArtFactory.useCanvasDensity(
+            if (ProductTraits.isPhone) resources.displayMetrics.density
+            else canvasDensity(resources.displayMetrics) * uhd,
+        )
         Sounds.init(this)
         val reducedMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
@@ -330,7 +342,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
-        if (DiagLog.modeSwitch(this)) preferSmoothestRefreshRate() else DiagLog.i("refresh rate left as it is (mode_switch off)")
+        if (!ProductTraits.isPhone && DiagLog.modeSwitch(this)) preferSmoothestRefreshRate() else DiagLog.i("refresh rate left as it is (mode_switch off)")
         if (DiagLog.softLayer(this) && uhd == 1f) window.decorView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         FrameStats.attach(window)
         logWindow()
@@ -341,8 +353,11 @@ class MainActivity : ComponentActivity() {
             // TVs ship at different densities for the same 1080p panel (Xiaomi 320dpi, TCL 240dpi),
             // which would make the same layout bigger on one and smaller on the other. Aerial is
             // designed on a 960×540 canvas, so it scales that canvas to whatever the panel is.
+            // PHONE-SEAM: a phone runs at system density; the 960×540 TV canvas would make
+            // every fixed dp (panels, margins) tiny. TV keeps its canvas exactly.
             val canvas = Density(
-                density = canvasDensity(resources.displayMetrics),
+                density = if (ProductTraits.isPhone) LocalDensity.current.density
+                else canvasDensity(resources.displayMetrics),
                 fontScale = LocalDensity.current.fontScale,
             )
             val policyState = PolicyModeCoordinator.state.collectAsState().value
@@ -407,7 +422,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (Build.VERSION.SDK_INT >= 29 && uhd > 1f) {
+        if (!ProductTraits.isPhone && Build.VERSION.SDK_INT >= 29 && uhd > 1f) {
             setContentView(UhdCanvas.host(this, ComposeView(this).apply { setContent(home) }, uhd))
         } else {
             setContent(content = home)
@@ -429,7 +444,7 @@ class MainActivity : ComponentActivity() {
         )
         // Whaley: a device switched on over HDMI-CEC takes the TV while Home is in front and the
         // owner turned it on (WhaleyCecSwitch); the setting changes in Control Center take effect at once.
-        if (WhaleyBoot.isWhaley(this)) lifecycleScope.launch {
+        if (!ProductTraits.isPhone && WhaleyBoot.isWhaley(this)) lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 try {
                     snapshotFlow { AerialSettings.cecSwitch }.collect { on ->
@@ -466,9 +481,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // PHONE-SEAM: a phone keeps the platform's decor-fits behavior. MagicOS (Honor NDL-W09)
+        // treats an app that turns decor-fits off as fullscreen and auto-hides the 3-button
+        // navigation keys; with decor-fits on, the keys stay visible and the system reserves
+        // their band. Only the cutout band is widened, so a notched phone does not leave a black
+        // strip above the wallpaper once the status bar is hidden. The TV branch below is
+        // unchanged: the desktop still runs edge-to-edge with every system bar hidden.
+        if (ProductTraits.isPhone) {
+            if (Build.VERSION.SDK_INT >= 28) {
+                val attrs = window.attributes
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = attrs
+            }
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+        }
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
+            if (ProductTraits.isPhone) {
+                hide(WindowInsetsCompat.Type.statusBars())
+            } else {
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
@@ -807,10 +841,23 @@ class MainActivity : ComponentActivity() {
     private val studyLaunchHandler = Handler(Looper.getMainLooper())
     private var studyLaunchCheck: Runnable? = null
 
-    private val showScreensaver = Runnable { if (vm.resumed) startScreensaver(asked = false) }
+    private val showScreensaver = Runnable {
+        // PHONE-SEAM: the phone shell has no TV screensaver. An idle Home still re-arms the
+        // lock exactly as a screensaver start does on a TV, so a parent who walked away does
+        // not leave the parent settings open.
+        if (ProductTraits.isPhone) {
+            if (vm.resumed) {
+                AerialSettings.relock()
+                Restricted.rearm()
+            }
+            return@Runnable
+        }
+        if (vm.resumed) startScreensaver(asked = false)
+    }
 
     /** The Dolby Vision screensaver's start, fetched to disk while Home is still up (AerialStart.prepareAhead). */
     private val prepareScreensaver = Runnable {
+        if (ProductTraits.isPhone) return@Runnable
         if (vm.resumed && !vm.screensaverVisible) lifecycleScope.launch { AerialStart.prepareAhead(this@MainActivity, SAVER_AHEAD_MS) }
     }
 
@@ -829,6 +876,9 @@ class MainActivity : ComponentActivity() {
      * starts nothing on the timer, and Back starts the firmware's.
      */
     private fun startScreensaver(asked: Boolean) {
+        // PHONE-SEAM: a phone sleeps on the system's own timer; Aerial's screensaver, the
+        // "System" hand-off, standby and the keep-screen-on hold are all TV presentation.
+        if (ProductTraits.isPhone) return
         AerialSettings.relock()
         // A parent who left Kids mode has walked away.
         Restricted.rearm()
@@ -861,7 +911,9 @@ class MainActivity : ComponentActivity() {
         }
         DiagLog.i("screensaver starts (${Wallpapers.screensaver})")
         vm.screensaverVisible = true
-        SelfCompile.onScreensaver { vm.screensaverVisible }
+        // PHONE-SEAM: the phone updates through PackageInstaller; a same-version recompile would
+        // only fight it. Explicit ConfigReceiver runs stay available for testing.
+        if (!ProductTraits.isPhone) SelfCompile.onScreensaver { vm.screensaverVisible }
         // Holding the screen on keeps the firmware's screensaver from starting over ours. After a
         // long stretch, let go so the TV's own power policy can still turn the panel off. Not
         // where the screen never goes off: letting go only handed it to the firmware's
@@ -937,6 +989,9 @@ class MainActivity : ComponentActivity() {
             idleHandler.postDelayed(showScreensaver, idle)
             if (idle > SAVER_AHEAD_MS) idleHandler.postDelayed(prepareScreensaver, idle - SAVER_AHEAD_MS)
         }
+        // PHONE-SEAM: keeping the screen on exists to hold off a TV's own ad screensaver; on a
+        // phone it would stop the system from ever sleeping. The phone shell applies none of it.
+        if (ProductTraits.isPhone) return
         // Not with "System": the firmware's screensaver is wanted then, and holding the screen on
         // held it off (Xiaomi's starts on its own timer, screen_saver_timeout).
         val keepOn = Wallpapers.screensaver != ScreensaverMode.System &&
@@ -1102,19 +1157,49 @@ class MainActivity : ComponentActivity() {
         startWork()
     }
 
+    /**
+     * Android 13+ hides a foreground service's notification until the user allows it. Ask once
+     * while the shell is in front; a device owner already granted it silently in
+     * [GuardForegroundService.ensureStarted], so this only runs where a person has to answer.
+     */
+    private fun maybeAskNotificationPermission() {
+        if (!ProductTraits.isPhone || notificationPermissionAsked) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (KeepAlive.notificationsGranted(this)) return
+        if (KeepAlive.grantNotificationsAsOwner(this)) return
+        notificationPermissionAsked = true
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_NOTIFICATIONS) return
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        DiagLog.i("notification permission ${if (granted) "granted" else "denied"}")
+        // The anchor started before the grant, so its notification may not have been posted.
+        if (granted) GuardForegroundService.refresh(this)
+    }
+
     /** What onStart does once the user is unlocked; also run by a start that was locked before. */
     private fun startWork() {
         DiagLog.i("onStart")
         // Product policy is loaded before Home's list is arranged. No policy installed
         // leaves Aerial's original allow-all behavior untouched.
         PolicyProduct.install(this)
-        SelfCompile.onHomeStarted(this)
+        if (!ProductTraits.isPhone) SelfCompile.onHomeStarted(this)
         // The phone and computer page, at any time the TV is on (only once unlocked: its token is
         // in credential-protected storage).
         lifecycleScope.launch(Dispatchers.IO) { PhoneServer.listen(this@MainActivity) }
         GuardSetup.ensureEnabled(this)
+        // The phone shell's keep-alive anchor (a no-op on TV flavors).
+        GuardForegroundService.ensureStarted(this)
         idleHandler.postDelayed({ GuardSetup.rebindIfStalled(this) }, 5_000)
         vm.refreshGuardHealth()
+        maybeAskNotificationPermission()
         vm.reloadIfPackagesChanged()
         ContextCompat.registerReceiver(
             this, packageReceiver,
@@ -1194,7 +1279,7 @@ class MainActivity : ComponentActivity() {
         clearExternalLaunchEvidence()
         // Where a screen-on broadcast was missed: the screen's own state.
         vm.screenOff = getSystemService<PowerManager>()?.isInteractive == false
-        CecSwitch.register(this)
+        if (!ProductTraits.isPhone) CecSwitch.register(this)
         if (!minuteReceiverOn) {
             // TIME_TICK is a protected system broadcast; it is only delivered to registered receivers.
             ContextCompat.registerReceiver(this, minuteReceiver, IntentFilter(Intent.ACTION_TIME_TICK), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -1217,7 +1302,7 @@ class MainActivity : ComponentActivity() {
         if (!resumedInProcess) {
             resumedInProcess = true
             val age = if (Build.VERSION.SDK_INT >= 24) SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime() else -1L
-            if (BootOpen.dueAfterColdWake(this, age)) openBootSource("first in front after a cold wake")
+            if (!ProductTraits.isPhone && BootOpen.dueAfterColdWake(this, age)) openBootSource("first in front after a cold wake")
         }
         // Back in front by any route (Home was handled in onNewIntent, which runs first; Back from
         // the app lands here directly), so the next Home press is a Home-on-Home again. Not for an
@@ -1242,7 +1327,7 @@ class MainActivity : ComponentActivity() {
                 }
             }, FALLBACK_FOCUS_MS)
         }
-        GuardSetup.rebindForJmgoKeys(this)
+        if (!ProductTraits.isPhone) GuardSetup.rebindForJmgoKeys(this)
     }
 
     override fun onPause() {
@@ -1284,7 +1369,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (locked) return
         DiagLog.i("onStop")
-        SelfCompile.onHomeStopped()
+        if (!ProductTraits.isPhone) SelfCompile.onHomeStopped()
         // Out of sight after all: no bounce to wait out (homeBounce).
         idleHandler.removeCallbacks(endHomeBounce)
         vm.homeBounce = false
@@ -1389,7 +1474,9 @@ class MainActivity : ComponentActivity() {
             pendingExternalLaunch = null
             return
         }
-        val options = bounds?.asFocusedTile()?.let {
+        // PHONE-SEAM: phone icons do not zoom when focused, so the launch starts from their
+        // rest bounds; TV keeps starting from the focused size.
+        val options = (if (ProductTraits.isPhone) bounds else bounds?.asFocusedTile())?.let {
             ActivityOptions.makeScaleUpAnimation(
                 window.decorView, it.left.toInt(), it.top.toInt(), it.width.toInt(), it.height.toInt(),
             ).toBundle().apply {
@@ -1547,6 +1634,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** requestPermissions code for POST_NOTIFICATIONS, phone shell only. */
+        private const val REQUEST_NOTIFICATIONS = 0x0B01
+
         /** How long the film waits for Aerial to come back from Home's bounce (MFTR0: 120-290 ms). */
         private const val HOME_BOUNCE_MS = 500L
 

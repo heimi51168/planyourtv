@@ -1,44 +1,53 @@
 package app.orchard.tv.ui.policy.lockdesktop
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.apps.FOLDER_KEY_PREFIX
 import app.orchard.tv.settings.AerialSettings
-import app.orchard.tv.ui.home.AppTile
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.home.FolderView
+import app.orchard.tv.ui.home.homeGridColumns
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.home.PlatePadH
 import app.orchard.tv.ui.home.PlatePadV
 import app.orchard.tv.ui.home.gridGap
 import app.orchard.tv.ui.home.restTileWidth
-import app.orchard.tv.ui.theme.LocalReducedMotion
-import kotlin.math.roundToInt
 
 /**
  * The lock desktop's shared left edge: the clock, the estimate band, the dock row and its hint all
- * start on this margin, which is Aerial's own grid margin.
+ * start on this margin, which is Aerial's own grid margin. PHONE-SEAM: the phone shell keeps the
+ * same margin as its Home grid instead (32dp on phones, 40dp on tablets); TV stays at Aerial's
+ * 56dp. Read it only inside composition: the phone margin follows the window width.
  */
-internal val LockDesktopStart = 56.dp
+internal val LockDesktopStart: Dp
+    @Composable get() = lockDesktopStartAtWindow()
+
+/** [LockDesktopStart] for the window in front, callable from non-composable geometry. */
+@Composable
+internal fun lockDesktopStartAtWindow(): Dp =
+    if (ProductTraits.isPhone) PhoneLayout.gridMargin(phoneWindowSize().first) else 56.dp
 
 /** Home's shelf constants (HomeScreen.GridMetrics), for the lock screen's dock row. */
 private val LockDockScreenW = 960.dp
@@ -72,6 +81,8 @@ internal data class LockDockMetrics(
     val pitchY: Dp,
     val restY: Dp,
     val collapse: Dp,
+    /** The screen height these numbers were laid out for; TV's 540dp unless on a phone. */
+    val screenH: Dp = LockDockScreenH,
 ) {
     /** The plate's bottom, or the top row's bottom when Home draws no plate. */
     val shelfBottom: Dp
@@ -97,7 +108,7 @@ internal data class LockDockMetrics(
     fun scrollFor(row: Int): Dp {
         if (row <= 0) return 0.dp
         val wanted = top + pitchY * row - restY
-        val bottom = top + pitchY * rows + 36.dp - LockDockScreenH
+        val bottom = top + pitchY * rows + 36.dp - screenH
         return minOf(wanted, maxOf(bottom, top + pitchY - restY))
     }
 
@@ -107,24 +118,35 @@ internal data class LockDockMetrics(
 /**
  * Aerial's desktop geometry for the lock's dock row and the grid below it, on the 960×540 dp
  * canvas. The same `peekNextRow`, `homePlate` and `homeColumns` settings move both screens.
+ *
+ * PHONE-SEAM: the phone shell passes its real window size so the row is laid out on the screen
+ * it actually has; the defaults keep every TV call exactly as it was.
  */
-internal fun lockDockMetrics(columns: Int, tiles: Int): LockDockMetrics {
+internal fun lockDockMetrics(
+    columns: Int,
+    tiles: Int,
+    screenW: Dp = LockDockScreenW,
+    screenH: Dp = LockDockScreenH,
+    start: Dp = 56.dp,
+): LockDockMetrics {
     val cols = columns.coerceAtLeast(1)
     val count = tiles.coerceAtLeast(0)
     val rows = ((count + cols - 1) / cols).coerceAtLeast(1)
-    val tileW = restTileWidth(LockDockScreenW, cols)
-    val tileH = tileW * 9f / 16f
-    val gap = gridGap(cols)
+    // PHONE-SEAM: square icons and Home's row pitch on the phone; TV's 16:9 tiles otherwise.
+    val phone = ProductTraits.isPhone
+    val tileW = restTileWidth(screenW, cols)
+    val tileH = if (phone) tileW else tileW * 9f / 16f
+    val gap = gridGap(cols, screenW)
     val pitchX = tileW + gap
-    val pitchY = tileH + LockDockRowNameRoom
+    val pitchY = if (phone) PhoneLayout.rowPitch(tileH, screenW) else tileH + LockDockRowNameRoom
     val plateOn = AerialSettings.homePlate
     val peek = AerialSettings.peekNextRow
     val top = when {
-        peek -> LockDockScreenH - pitchY - LockDockPeekClearance
-        plateOn -> LockDockScreenH - tileH - (LockDockPlateMarginBottom + PlatePadV)
-        else -> LockDockScreenH - tileH - 70.dp
+        peek -> screenH - pitchY - LockDockPeekClearance
+        plateOn -> screenH - tileH - (LockDockPlateMarginBottom + PlatePadV)
+        else -> screenH - tileH - 70.dp
     }
-    val restY = maxOf(LockDockScreenH * 0.37f, LockDockRowAboveTop + pitchY)
+    val restY = maxOf(screenH * 0.37f, LockDockRowAboveTop + pitchY)
     val collapse = (top - restY).coerceAtLeast(pitchY / 2)
     val rowWidth = tileW * cols + gap * (cols - 1).coerceAtLeast(0)
     return LockDockMetrics(
@@ -134,7 +156,7 @@ internal fun lockDockMetrics(columns: Int, tiles: Int): LockDockMetrics {
         tileW = tileW,
         tileH = tileH,
         gap = gap,
-        left = LockDesktopStart,
+        left = start,
         top = top,
         rowWidth = rowWidth,
         plateOn = plateOn,
@@ -143,8 +165,26 @@ internal fun lockDockMetrics(columns: Int, tiles: Int): LockDockMetrics {
         pitchY = pitchY,
         restY = restY,
         collapse = collapse,
+        screenH = screenH,
     )
 }
+
+/**
+ * [lockDockMetrics] for the window actually in front: the TV canvas on a TV build, the real
+ * window on the phone shell. Both the dock and the plate behind it ask here, so they always agree.
+ */
+@Composable
+internal fun lockDockMetricsAtWindow(columns: Int, tiles: Int): LockDockMetrics =
+    if (ProductTraits.isPhone) {
+        val (width, height) = phoneWindowSize()
+        // PHONE-SEAM: the dock and the rows under it stop above the system navigation bar (the
+        // 3-button keys are always visible there; gesture navigation only takes a thin strip),
+        // while the wallpaper keeps the whole window. TV hides its bars and keeps its canvas.
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        lockDockMetrics(columns, tiles, width, height - navBottom, lockDesktopStartAtWindow())
+    } else {
+        lockDockMetrics(columns, tiles)
+    }
 
 /**
  * Shared by the dock, the backdrop's plate and the identity above it: the grid's scroll and the
@@ -155,65 +195,62 @@ internal fun lockDockMetrics(columns: Int, tiles: Int): LockDockMetrics {
 internal class LockDockState {
     val scroll = Animatable(0f)
     var focusedIndex by mutableStateOf<Int?>(null)
+
+    /** Bumped after a move or merge so the tiles re-read the child desktop's store. */
+    var layoutRevision by mutableIntStateOf(0)
+
+    /** The folder whose overlay is open, by store key (`folder:<id>`); null when none is. */
+    var openFolderId by mutableStateOf<String?>(null)
+
+    /** The store key of the icon the TV's move mode has picked up; null when not moving. */
+    var movingKey by mutableStateOf<String?>(null)
+
+    /** The folder the moving icon came out of, by store key; null when it came from the desktop. */
+    var movingFromFolderId by mutableStateOf<String?>(null)
+
+    /** A tile to take focus once the next arrangement is composed, by store key. */
+    var pendingFocusKey by mutableStateOf<String?>(null)
+
+    // PHONE-SEAM: the finger drag, ported from Home's phone grid. [dragKey] is the AppTile key
+    // of the icon under the finger (a LockDockItem key from the desktop, a child's package name
+    // from inside a folder), [dragPos] its content offset as it follows the finger, and
+    // [mergeHover] the index of the tile a release would fold it into.
+    var dragKey by mutableStateOf<String?>(null)
+    var dragFrom by mutableIntStateOf(-1)
+    var dragBounds by mutableStateOf<Rect?>(null)
+    var dragLive by mutableStateOf(false)
+    var dragPos by mutableStateOf(Offset.Zero)
+    var dragGrab by mutableStateOf(Offset.Zero)
+    var mergeHover by mutableIntStateOf(-1)
+    var dragFolderId by mutableStateOf<String?>(null)
+    var dragGhost by mutableStateOf<AppEntry?>(null)
+    var folderCardBounds by mutableStateOf(Rect.Zero)
+
+    val moving: Boolean get() = movingKey != null
+    val folderOpen: Boolean get() = openFolderId != null
+    val dragging: Boolean get() = dragKey != null
 }
 
 @Composable
 internal fun rememberLockDockState(): LockDockState = remember { LockDockState() }
 
-/** One position in the dock: a fixed action card, a quiz trigger, a study app or an unlimited app. */
-private sealed interface DockTile {
-    val key: String
-    val app: AppEntry
-    val enabled: Boolean
-
-    data class Action(val slot: LockDockSlot, override val app: AppEntry) : DockTile {
-        override val key: String get() = "action:${slot.id.name}"
-        override val enabled: Boolean get() = slot.enabled
-    }
-
-    /**
-     * A configured entertainment app. It is the quiz entry, not a launch shortcut: selecting it
-     * opens the challenge, and the host never starts [app] from the lock desktop.
-     */
-    data class Gateway(
-        override val app: AppEntry,
-        override val enabled: Boolean,
-    ) : DockTile {
-        override val key: String get() = "gateway:${app.packageName}"
-    }
-
-    data class StudyApp(override val app: AppEntry) : DockTile {
-        override val key: String get() = "app:${app.packageName}"
-        override val enabled: Boolean get() = true
-    }
-
-    /** A parent-configured app with no timer. Selecting it launches it directly. */
-    data class UnlimitedApp(override val app: AppEntry) : DockTile {
-        override val key: String get() = "unlimited:${app.packageName}"
-        override val enabled: Boolean get() = true
-    }
-}
-
 /**
- * The lock screen's action row and the grid under it, in Aerial's own desktop grammar. Geometry,
- * focus zoom, press bounce, ring, shadow and sounds all come from [AppTile]; this file only places
- * the tiles and forwards the host's focus and click callbacks.
+ * The lock screen's action row and the grid under it, in Aerial's own desktop grammar. The fixed
+ * actions come first; then the policy apps, arranged by the child desktop's own store
+ * ([LockDockLayoutStore]) in folders and order the parent or child set by moving icons. The first
+ * row sits where the dock always sat, on its glass plate; what does not fit continues in the rows
+ * below. With [AerialSettings.peekNextRow] the second row shows its top edge under the plate, and
+ * moving down scrolls the grid up exactly as Home does. [LockDockTiles] draws the tiles for both
+ * this dock and the phone shell.
  *
- * The fixed actions come first, then the entertainment apps that open the quiz, then the parent's
- * study apps and finally the unlimited apps, [LockDockMetrics.columns] a row. The first row sits
- * where the dock always sat, on its
- * glass plate; what does not fit continues in the rows below. With [AerialSettings.peekNextRow] the
- * second row shows its top edge under the plate, and moving down scrolls the grid up exactly as
- * Home does. Focus moves through the rows by AppTile's own focus search; [LockDockState.scroll]
- * only follows which row holds focus.
+ * Holding OK on an app or folder picks it up, as Home's move mode does; the D-pad then walks the
+ * tiles that can take it (the fixed actions leave focus search), a short OK drops it there and a
+ * held OK folds it into the tile it is on. Back puts it back. A folder opens its overlay with OK;
+ * holding one of its children picks that child up for moving out.
  */
 @Composable
 internal fun LockDesktopDock(
-    slots: List<LockDockSlot>,
-    gatewayApps: List<AppEntry>,
-    gatewayEnabled: Boolean,
-    studyApps: List<AppEntry>,
-    unlimitedApps: List<AppEntry>,
+    data: LockDockData,
     onFocused: (LockDockId) -> Unit,
     onSelect: (LockDockId) -> Unit,
     onGatewayAppFocused: (AppEntry) -> Unit,
@@ -232,128 +269,202 @@ internal fun LockDesktopDock(
     showNames: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    if (slots.isEmpty() && gatewayApps.isEmpty() && studyApps.isEmpty() &&
-        unlimitedApps.isEmpty()
-    ) {
-        return
-    }
     val context = LocalContext.current
-    val columns = AerialSettings.homeColumns
-    val metrics = lockDockMetrics(
-        columns,
-        slots.size + gatewayApps.size + studyApps.size + unlimitedApps.size,
-    )
+    val store = data.store
+    val items = data.items
+    if (items.isEmpty()) return
+
+    // The open folder, while it is still one of the desktop's tiles.
+    val openFolder = state.openFolderId?.let { key -> items.firstOrNull { it.key == key } as? LockDockItem.FolderItem }
+    // A folder can lose its last visible child (or the policy its last app) while it is open.
+    LaunchedEffect(state.openFolderId, openFolder) {
+        if (state.openFolderId != null && openFolder == null) state.openFolderId = null
+    }
+
+    val metrics = lockDockMetricsAtWindow(homeGridColumns(), items.size)
     // Actions and apps share one grid; keying by tile keeps its focus and press state when an
     // action card appears, disappears, or the app lists are edited.
-    val tiles = remember(slots, gatewayApps, gatewayEnabled, studyApps, unlimitedApps, context) {
-        slots.map { DockTile.Action(it, LockDockArt.entry(context, it)) } +
-            gatewayApps.map { DockTile.Gateway(it, gatewayEnabled) } +
-            studyApps.map { DockTile.StudyApp(it) } +
-            unlimitedApps.map { DockTile.UnlimitedApp(it) }
+    val requesters = remember(items.map { it.key }) {
+        items.associate { it.key to FocusRequester() }
     }
-    val requesters = remember(tiles.map { it.key }) {
-        tiles.associate { it.key to FocusRequester() }
-    }
-    val firstEnabledKey = tiles.firstOrNull { it.enabled }?.key
+    val movingItemKey = state.movingKey?.let { key -> items.firstOrNull { it.storeKey == key }?.key }
 
-    val density = LocalDensity.current
-    val reducedMotion = LocalReducedMotion.current
-    val rowEnd = tiles.lastIndex
-    val collapsePx = with(density) { metrics.collapse.toPx() }
-
-    // The row the scroll follows. Only a row change recomposes the dock; moves within a row only
-    // update the stored index. Focusing the status badge above the grid (resetFocus) returns to
-    // the shelf, as Up on Home does.
-    val targetRow by remember(metrics, resetFocus) {
-        derivedStateOf {
-            if (resetFocus) return@derivedStateOf 0
-            val index = state.focusedIndex ?: return@derivedStateOf 0
-            if (index !in 0 until metrics.tileCount) return@derivedStateOf 0
-            index / columns
-        }
+    // The first enabled tile and START are wired to the host's own requesters, as they always
+    // were; everything else uses its own from the map. Focus must be asked of the one attached.
+    val firstEnabledKey = items.firstOrNull { it.enabled }?.key
+    fun requesterFor(item: LockDockItem): FocusRequester = when {
+        item.key == firstEnabledKey -> firstFocus
+        item is LockDockItem.Action && item.slot.id == LockDockId.START -> startFocus
+        else -> requesters.getValue(item.key)
     }
-    val maxScrollPx = with(density) { metrics.maxScroll.toPx() }.coerceAtLeast(0f)
-    val targetPx = with(density) { metrics.scrollFor(targetRow).toPx() }
-    LaunchedEffect(targetPx, maxScrollPx) {
-        state.scroll.updateBounds(0f, maxScrollPx)
-        if (reducedMotion) {
-            state.scroll.snapTo(targetPx)
+
+    // After a move or a merge, the tile it touched takes focus once the new order is composed.
+    LaunchedEffect(items, state.pendingFocusKey) {
+        val key = state.pendingFocusKey ?: return@LaunchedEffect
+        val tile = items.firstOrNull { it.storeKey == key }
+        withFrameNanos { }
+        if (tile != null) runCatching { requesterFor(tile).requestFocus() }
+        state.pendingFocusKey = null
+    }
+
+    /** Ends a move without arranging anything: the icon goes back where it was. */
+    fun cancelMove() {
+        val source = state.movingKey
+        val from = state.movingFromFolderId
+        state.movingKey = null
+        state.movingFromFolderId = null
+        if (from != null) {
+            // Back into the folder it came out of; FolderView reopens on the icon it remembers.
+            state.openFolderId = from
         } else {
-            // Home's own scroll: a quick second press retargets the spring mid-flight.
-            state.scroll.animateTo(targetPx, spring(dampingRatio = 1f, stiffness = 280f))
+            state.pendingFocusKey = source
         }
     }
 
-    // One full-canvas layer for the grid, scrolled as Home's own content is. Tiles keep their
-    // grid slots and the whole layer moves, so focus search and the scroll travel together.
-    Box(
-        modifier
-            .fillMaxSize()
-            .offset { IntOffset(0, -state.scroll.value.roundToInt()) },
-    ) {
-        tiles.forEachIndexed { index, tile ->
-            key(tile.key) {
-                val (x, y) = metrics.slot(index)
-                val slot = with(density) { IntOffset(x.roundToPx(), y.roundToPx()) }
-                val requester = when {
-                    tile.key == firstEnabledKey -> firstFocus
-                    tile is DockTile.Action && tile.slot.id == LockDockId.START -> startFocus
-                    else -> requesters.getValue(tile.key)
-                }
-                AppTile(
-                    app = tile.app,
-                    width = metrics.tileW,
-                    height = metrics.tileH,
-                    focusRequester = requester,
-                    enabled = tile.enabled && interactive,
-                    moving = false,
-                    // Disabled action cards already use the supplied gray artwork; dimming again
-                    // would double-gray the picture. Real app icons have no gray variant, so the
-                    // quiz triggers dim themselves while the quiz cannot be opened.
-                    opacity = {
-                        if (tile is DockTile.Gateway && !tile.enabled) 0.35f else 1f
-                    },
-                    onFocused = {
-                        state.focusedIndex = index
-                        when (tile) {
-                            is DockTile.Action -> onFocused(tile.slot.id)
-                            is DockTile.Gateway -> onGatewayAppFocused(tile.app)
-                            is DockTile.StudyApp -> onStudyAppFocused(tile.app)
-                            is DockTile.UnlimitedApp -> onUnlimitedAppFocused(tile.app)
-                        }
-                    },
-                    onClick = { bounds ->
-                        when (tile) {
-                            is DockTile.Action -> onSelect(tile.slot.id)
-                            is DockTile.Gateway -> onGatewayAppSelected(tile.app)
-                            is DockTile.StudyApp -> onStudyAppSelected(tile.app, bounds)
-                            is DockTile.UnlimitedApp -> onUnlimitedAppSelected(tile.app, bounds)
-                        }
-                    },
-                    onLongPress = {},
-                    modifier = Modifier
-                        .offset { slot }
-                        .then(
-                            if (index >= metrics.hiddenFrom) {
-                                // Rows below the shelf stay out of sight until the grid scrolls
-                                // to them, as Home's do. No offscreen buffer: it would clip the
-                                // focus frame to the tile.
-                                Modifier.graphicsLayer {
-                                    alpha = (state.scroll.value / collapsePx * 2.5f)
-                                        .coerceIn(0f, 1f)
-                                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    // Fixed action cards are whole pictures whose names are already in the art.
-                    showName = showNames && tile !is DockTile.Action,
-                    // The dock row sits on the plate; its name must not step down past the frame.
-                    nameOnPlate = metrics.plateOn && index < metrics.columns,
-                    rowEnd = index % columns == columns - 1 || index == rowEnd,
-                )
-            }
+    /** Picks up [item] for the move mode, unless it is a fixed action or cannot be touched. */
+    fun startMove(item: LockDockItem) {
+        val key = item.storeKey ?: return
+        if (!item.enabled || !interactive) return
+        state.movingKey = key
+        state.movingFromFolderId = null
+        state.openFolderId = null
+    }
+
+    /** Picks up a folder's child: the tile behind is where the move sets out from. */
+    fun startMoveOut(child: LockDockApp, folderKey: String) {
+        state.openFolderId = null
+        state.movingKey = child.app.packageName
+        state.movingFromFolderId = folderKey
+        state.pendingFocusKey = folderKey
+    }
+
+    fun folderName(target: AppEntry): String = lockDockFolderName(context, store, target)
+
+    /**
+     * Drops the moving icon on [item]: a short OK moves it to the target's slot, a held OK folds
+     * the two into a folder (or into the target folder). Folders never nest; the fixed actions
+     * never reach here. Every path is the same store call the phone's finger drag makes.
+     */
+    fun drop(item: LockDockItem, merge: Boolean) {
+        val source = state.movingKey ?: return
+        if (!interactive) return
+        val result = store.applyDrop(source, state.movingFromFolderId, item, merge, ::folderName)
+        // Dropped on the icon itself, or back on the folder it came out of: nothing to arrange.
+        if (result == null) {
+            cancelMove()
+            return
+        }
+        if (result.changed) {
+            state.movingKey = null
+            state.movingFromFolderId = null
+            state.pendingFocusKey =
+                result.madeFolderId?.let { FOLDER_KEY_PREFIX + it } ?: result.targetKey
+            state.layoutRevision++
+        } else {
+            cancelMove()
         }
     }
+
+    fun launchChild(child: LockDockApp, bounds: Rect?) {
+        when (child.category) {
+            LockDockCategory.GATEWAY -> onGatewayAppSelected(child.app)
+            LockDockCategory.STUDY -> onStudyAppSelected(child.app, bounds)
+            LockDockCategory.UNLIMITED -> onUnlimitedAppSelected(child.app, bounds)
+        }
+    }
+
+    if (state.moving) BackHandler { cancelMove() }
+
+    // The desktop leaving composition (a PIN, the timer sheet or the quiz replaces it) must not
+    // come back mid-move or with a folder open.
+    DisposableEffect(Unit) {
+        onDispose {
+            state.movingKey = null
+            state.movingFromFolderId = null
+            state.openFolderId = null
+            state.pendingFocusKey = null
+        }
+    }
+
+    LockDockTiles(
+        items = items,
+        metrics = metrics,
+        state = state,
+        requesters = requesters,
+        firstFocus = firstFocus,
+        startFocus = startFocus,
+        resetFocus = resetFocus,
+        // The folder's overlay owns the keys while it is open, as Home's does.
+        interactive = interactive && openFolder == null,
+        showNames = showNames,
+        moving = state.moving,
+        movingKey = movingItemKey,
+        onFocused = { item ->
+            // Walking the grid while moving must not move the policy's own focus markers.
+            if (!state.moving) {
+                when (item) {
+                    is LockDockItem.Action -> onFocused(item.slot.id)
+                    is LockDockItem.App -> when (item.category) {
+                        LockDockCategory.GATEWAY -> onGatewayAppFocused(item.app)
+                        LockDockCategory.STUDY -> onStudyAppFocused(item.app)
+                        LockDockCategory.UNLIMITED -> onUnlimitedAppFocused(item.app)
+                    }
+                    is LockDockItem.FolderItem -> Unit
+                }
+            }
+        },
+        onClick = { item, bounds ->
+            if (state.moving) {
+                drop(item, merge = false)
+            } else {
+                when (item) {
+                    is LockDockItem.Action -> onSelect(item.slot.id)
+                    is LockDockItem.App -> when (item.category) {
+                        LockDockCategory.GATEWAY -> onGatewayAppSelected(item.app)
+                        LockDockCategory.STUDY -> onStudyAppSelected(item.app, bounds)
+                        LockDockCategory.UNLIMITED -> onUnlimitedAppSelected(item.app, bounds)
+                    }
+                    is LockDockItem.FolderItem -> state.openFolderId = item.folder.key
+                }
+            }
+        },
+        onLongPress = { item, _ ->
+            if (state.moving) drop(item, merge = true) else startMove(item)
+        },
+        modifier = modifier,
+    )
+
+    // Kept composed through its exit animation, as Home keeps it; before any folder is opened it
+    // draws nothing.
+    FolderView(
+        name = openFolder?.folder?.name,
+        apps = openFolder?.children?.map { it.app }.orEmpty(),
+        visible = openFolder != null,
+        enabled = openFolder != null && interactive && !state.moving,
+        tileW = metrics.tileW,
+        tileH = metrics.tileH,
+        gap = metrics.gap,
+        columns = metrics.columns,
+        margin = metrics.left,
+        onLaunch = { app, bounds ->
+            val folder = openFolder
+            val child = folder?.children?.firstOrNull { it.app.packageName == app.packageName }
+            if (child != null && child.enabled) {
+                state.openFolderId = null
+                launchChild(child, bounds)
+            }
+        },
+        onLongPress = { app, _ ->
+            val folder = openFolder
+            val child = folder?.children?.firstOrNull { it.app.packageName == app.packageName }
+            if (folder != null && child != null && child.enabled && interactive) {
+                startMoveOut(child, folder.folder.key)
+            }
+        },
+        onDismiss = {
+            val key = state.openFolderId
+            state.openFolderId = null
+            state.pendingFocusKey = key
+        },
+    )
 }

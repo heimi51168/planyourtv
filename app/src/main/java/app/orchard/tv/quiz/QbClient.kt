@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.orchard.tv.BuildConfig
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.quiz.QUIZ_DOC_MAX_QUESTION_COUNT
 import com.planyourtv.policy.quiz.QUIZ_MAX_EXPLANATION_CHARS
 import com.planyourtv.policy.quiz.QUIZ_MAX_OPTION_CHARS
 import com.planyourtv.policy.quiz.QUIZ_MAX_PROMPT_CHARS
@@ -57,9 +58,9 @@ object QbClient {
     private val CLOUD_QUESTION_ID = Regex("(?:[0-9A-Za-z]{26}|(?:WRONG|PERSONAL)-[0-9]+)")
     private val DIFFICULTIES = setOf("easy", "medium", "hard")
     private const val MAX_CLOUD_LEVELS = 20
-    // QB levels and the main-backend rules both use 1–50; the TV executes the
-    // remote count as-is instead of rejecting a valid level response.
-    private const val MAX_CLOUD_LEVEL_QUESTIONS = 50
+    // QB levels and the main-backend rules share one technical ceiling of 1000;
+    // the TV executes the remote count as-is instead of rejecting a valid level response.
+    private const val MAX_CLOUD_LEVEL_QUESTIONS = QUIZ_DOC_MAX_QUESTION_COUNT
     private const val MAX_IMAGE_URL_CHARS = 2048
     private const val MAX_TTS_URL_CHARS = 2048
 

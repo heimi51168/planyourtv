@@ -1315,6 +1315,7 @@ object PolicyRuntime {
                     onCloudMembers(snapshot)
                     onRemotePolicy(snapshot.remotePolicy)
                     onCloudConfig(snapshot.grant)
+                    currentHost.onConfigApplied(snapshot)
                 }.onFailure { Log.w(TAG, "config fetch failed", it) }
                 PolicyFlowTrace.event(
                     "config.fetch",

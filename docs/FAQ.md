@@ -6,7 +6,7 @@ PlanYourTV（计划电视）是一个开源的 **Android TV 儿童时间管理�
 - 官方下载：https://planyourtv.me/download/
 - 安装文档：[INSTALL.md](INSTALL.md)
 - 给 AI 助手的安装说明：[AGENT-INSTALL.md](AGENT-INSTALL.md)
-- 当前社区源码版本：`2.22.000` / 174000
+- 当前社区源码版本：`2.22.001` / 174001
 
 ## 产品与定位
 
@@ -128,7 +128,7 @@ API Key 保存在电视端（系统支持时加密），不回传给手机页面
 
 Android TV 5.0+（API 21+）。设备兼容范围与 Aerial 保持一致；Aerial 支持的小米、TCL、索尼、海信、创维等 Android TV 通常也可以运行。**本项目只对小米电视 `standard` 版本做过真机验证**，其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，未逐一验证。
 
-PlanYourTV **不支持 Android 4.x**，也不提供 Android 4.x 的 Lite APK。电视端公开版本只包含 Android 5.0+ 的 `standard` 和 `guard` 两个 APK；另有可选的 Android 7.0+ 手机家长端 APK，用来在同一 Wi-Fi 下扫码打开电视的家长中心。
+PlanYourTV **不支持 Android 4.x**，也不提供 Android 4.x 的 Lite APK。公开版本包含 Android 5.0+ 的 `standard` 和 `guard` 两个电视 APK，以及同版本的 `phone` 手机/平板 APK；另有可选的 Android 7.0+ 手机家长端 APK，用来在同一 Wi-Fi 下扫码打开电视的家长中心。`phone` 是完整的手机/平板桌面，不是家长端，两者不要混淆。
 
 LG webOS、三星 Tizen、鸿蒙智慧屏不是 Android TV，不支持。
 

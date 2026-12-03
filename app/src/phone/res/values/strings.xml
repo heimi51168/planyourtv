@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PHONE-SEAM: phone flavor overrides for text that says "TV" or names remote keys.
+  TV strings live in src/main/res and stay untouched; resource merging gives the
+  phone flavor these versions and leaves standard/guard exactly as before.
+  Add a key here only when the screen is reachable on a touch phone.
+-->
+<resources>
+    <string name="policy_setup_body">Choose a 6-digit device admin password for this device. It belongs to the device, not to a family member. Default local rules apply until you change them.</string>
+    <string name="policy_v6_off_body">Tap the switch to turn on. Set local rules or bind a phone. Local quizzes use Bing speech by default and send quiz text to Bing.</string>
+    <string name="policy_v6_switch_off_confirm">Tap again to turn off</string>
+    <string name="policy_v6_local_note">After binding remote management, rules on this device become read-only. Remote management is a commercial service; activate it in Youxiaobei Orchard on your phone.</string>
+    <string name="policy_v6_consent_local_body">Works without internet: rules, unlocks and quizzes all run on this device.</string>
+    <string name="policy_v6_consent_point_bind">After binding: child mode is configured from the phone and settings on this device become read-only; local rules are kept.</string>
+    <string name="policy_v6_consent_point_password">After binding, you can set or change the device admin password in Youxiaobei Orchard; the new password is sent to this device. The device does not upload its local password.</string>
+    <string name="policy_v6_consent_point_unbind">After unbinding: child mode turns off automatically (this device is temporarily unrestricted); local rules are kept and can be re-enabled anytime.</string>
+    <string name="policy_v6_consent_privacy">After binding, the device number, model and OS version, app version, launchable app list and icons, usage time and quiz records are synced to the cloud for phone-side management and records; local rules stay on this device and are not uploaded. See the Privacy Policy.</string>
+    <string name="policy_v6_consent_checkbox">I have read the notice above and agree to the User Agreement and Privacy Policy, and confirm I am authorized to manage this device.</string>
+    <string name="policy_v6_bind_note">After binding, rules on this device and the device admin password entry are read-only; local mode is unavailable while bound. Unbinding turns off child mode; local rules stay and must be re-enabled manually. Activate it in Youxiaobei Orchard.</string>
+    <string name="policy_v6_migrate_body">Rules are configured on the phone; rules on this device will become read-only.</string>
+    <string name="policy_v6_wait_apply">Waiting for this device</string>
+    <string name="policy_v6_wait_apply_body">Phone settings changed. This device will apply them when it is online; it still uses the previous settings.</string>
+    <string name="policy_v6_wait_config_body">This device is still protected by its current rules. Retry when the network is available.</string>
+    <string name="policy_v6_remove_confirm">Tap again to remove this window</string>
+    <string name="policy_parent_bind_tv">Bind this device</string>
+    <string name="policy_parent_pin_to_disable">Enter the device admin password to turn off child mode. The device will no longer be restricted.</string>
+    <string name="policy_parent_custom_schedule_hint">Custom day groups are edited on the phone web page. Only the rest interval and pause limit stay here.</string>
+    <string name="policy_parent_arm_end_session">Tap again to end; Back to cancel</string>
+    <string name="policy_parent_apps_hint">Tap to select or clear. Back closes.</string>
+    <string name="policy_recovery_not_set">No recovery code is set on this device. Reset the device admin password from the parent center.</string>
+    <string name="policy_subject_single_hint">There is one member on this device. Add children from the phone parent center; the device only runs the current member\'s settings.</string>
+    <string name="policy_route_busy">The device is busy right now</string>
+    <string name="policy_fruit_ok">Tap to exchange and start</string>
+    <string name="policy_quiz_scan_body">Scan the code, enter the device admin password, and send questions to this device. This page cannot unlock the device.</string>
+    <string name="policy_quiz_offline">The device is not on the local network, so the QR code is unavailable.</string>
+    <string name="policy_quiz_bank_blocked_body">This device could not read its local quiz settings. Scan the code and save the quiz settings again from the phone page.</string>
+    <string name="policy_quiz_running_body">Finish the round on this device. The web page is read-only until it ends.</string>
+    <string name="policy_quiz_reason_storage">the device could not save the state</string>
+    <string name="policy_quiz_extra_title_reached">You can use it now</string>
+    <string name="policy_quiz_extra_gate_line">Unlock time threshold %1$s</string>
+    <string name="policy_parent_web_hint">Scan shows nothing? Keep the scanning phone and this device on the same Wi-Fi and disable guest network / AP isolation.</string>
+    <string name="policy_parent_web_offline">This device is not on a network</string>
+    <string name="policy_parent_web_action_restart">Restart this device</string>
+    <string name="kids_block_no_guard">Home Guard is not on for this device: Home shows only the apps picked, but apps opened another way cannot be kept away.</string>
+    <string name="kids_hint">A Home with only the apps you pick and nothing to rearrange. Leaving it takes the device admin password; it comes back by itself when another app opens.</string>
+    <string name="kids_lock_late">Time Is Over</string>
+    <string name="kids_lock_late_sub">This device is available from %1$s to %2$s.</string>
+    <string name="kids_latest_hint">No device use before %s or from this time on. Any times can be set on the phone page.</string>
+    <string name="unavailable">Not available on this device</string>
+    <string name="cc_update_current">This phone has PlanYourTV %s.</string>
+    <string name="cc_update_scan">Open the official update page to see how to update.</string>
+    <string name="cc_update_scan_else">Cannot install? Open the official update page for other ways to update.</string>
+    <string name="cc_update_storage_permission">This phone needs storage access to save the update. Allow the file permission request, then choose Download and Install again.</string>
+    <string name="cc_update_failed_blocked">This phone does not let apps install other apps. Allow installs for PlanYourTV in system settings, then try again.</string>
+    <string name="cc_update_failed_signature">The PlanYourTV on this phone is signed differently from the official one, so it cannot be updated over.</string>
+</resources>

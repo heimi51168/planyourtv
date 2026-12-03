@@ -33,6 +33,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import app.orchard.tv.MainActivity
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.dream.AerialDream
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.BootOpen
@@ -660,6 +661,9 @@ class HomeGuardService : AccessibilityService() {
         if (!unlockPending) return
         unlockPending = false
         handler.removeCallbacks(unlockPoll)
+        // Skipped at bind time because the guard may have connected before unlock; the product
+        // state lives in credential-encrypted storage. Install before anything below reads it.
+        PolicyProduct.install(this@HomeGuardService)
         // Before unlock only Direct Boot aware launchers resolve, and only Direct Boot aware
         // activities are found: PatchWall's home screen was cached as missing while locked, so
         // FIRMWARE_HOMES_WITHOUT_FILTER lost it until Aerial restarted (MiTV-MOOQ0, Android 11).
@@ -1136,8 +1140,11 @@ class HomeGuardService : AccessibilityService() {
         instance = this
         connectedAt = SystemClock.elapsedRealtime()
         // Product policy is loaded here as well as in MainActivity: the guard can
-        // be rebound after a kill without MainActivity being started first.
-        PolicyProduct.install(this)
+        // be rebound after a kill without MainActivity being started first. It reads
+        // credential-encrypted storage, so a guard bound before unlock must wait. Doing it here
+        // anyway crashed twice at boot and the system deferred the service's restart by 30 min
+        // (Honor NDL-W09, Android 16, 2026-12-02); onUserUnlocked installs it instead.
+        if (GuardSetup.isUserUnlocked(this)) PolicyProduct.install(this)
         PolicyRuntime.attachHost(policyHost)
         PolicyCountdownOverlay.attach(this, isAerialResumed())
         startLockWatch()
@@ -1914,6 +1921,11 @@ class HomeGuardService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        // PHONE-SEAM: the phone shell filters no key at all. Everything below exists for TV
+        // remotes — volume keys as firmware panels, Home scan codes mislabelled by TV key
+        // layouts — while on a phone every hardware key belongs to the system. The guard still
+        // brings the home back from window and usage changes, which is what the phone needs.
+        if (ProductTraits.isPhone) return false
         keySeen = true
         if (!GuardSetup.isUserUnlocked(this)) return false
         if (event.keyCode in VOLUME_KEYS) {

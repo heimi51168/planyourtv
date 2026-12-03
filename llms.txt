@@ -9,7 +9,8 @@
 - 包名：com.planyourtv.tv
 - 当前社区源码版本：以 https://planyourtv.me/download/version.txt 为准（官方下载地址始终提供最新版本）
 - 系统要求：Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root
-- 设备兼容：与 Aerial 上游保持一致；本项目只对小米电视 standard 版本做过真机验证。电视端公开版本只包含 standard 和 guard 两个 APK，Android 4.x 不再提供版本
+- 设备兼容：与 Aerial 上游保持一致；本项目只对小米电视 standard 版本做过真机验证。公开版本包含 standard 和 guard 两个电视 APK，以及同版本的 phone 手机/平板 APK；Android 4.x 不再提供版本
+- 手机/平板版：包名 com.planyourtv.phone，完整 PlanYourTV 桌面，Android 5.0+，触摸优先、支持旋转和桌面拖拽；独立签名，与电视版同版本发布，不是手机家长端
 - 手机家长端（可选）：独立 APK，要求 Android 7.0+；用手机浏览器下载安装，扫码打开电视家长中心。它不是电视 APK，不要装到电视上
 - 数据：本地优先，不需要账号；本地模式不依赖服务器
 - 界面语言：简体中文、英语、俄语、乌克兰语、哈萨克语
@@ -19,6 +20,7 @@
 - 官方下载：https://planyourtv.me/download/
 - 标准版 APK：https://planyourtv.me/download/planyourtv-standard.apk
 - guard 版 APK：https://planyourtv.me/download/planyourtv-guard.apk
+- 手机/平板版 APK（同版本，Android 5.0+）：https://planyourtv.me/download/planyourtv-phone.apk
 - 手机家长端 APK（可选，Android 7.0+）：https://planyourtv.me/download/planyourtv-parent.apk
 
 ## 核心功能
@@ -36,7 +38,7 @@
 - 题库与错题管理：未使用、已回答、本轮中、答对、答错、旧记录、过期题目；去重、容量管理、批量清理、错题本。
 - 家长控制：六位 PIN、一次性恢复码、临时解锁、同一 Wi-Fi 下手机上的完整家长设置页，以及可临时退出/回到儿童模式、结束计时或开始单次计时的手机「控制」页；电视端保留儿童模式开关、状态和扫码入口。切换自动/手动模式前需要弹窗确认。
 - 更新与信号源：支持静默安装的电视可在手机家长页开启后台自动更新；控制中心可以配置显示的信号源、HDMI-CEC 自动切换和开机信号源。
-- 桌面体验：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源、Home Guard、standard/guard 两种构建；儿童模式有独立的大时钟锁屏、状态胶囊、今日规则信息带和底部学习 Dock，并与家长模式使用不同的壁纸。本地壁纸视频不限制时长、数量和总大小（单文件 128 MB），儿童模式可播放声音（默认开启，需视频含可解码音轨）。
+- 桌面体验：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源、Home Guard、standard/guard/phone 三种构建；儿童模式有独立的大时钟锁屏、状态胶囊、今日规则信息带和底部学习 Dock，并与家长模式使用不同的壁纸。本地壁纸视频不限制时长、数量和总大小（单文件 128 MB），儿童模式可播放声音（默认开启，需视频含可解码音轨）。
 - 远程管理：官方托管的商业服务，社区构建默认关闭并隐藏；服务端和托管版手机端源码不在本仓库，本地功能不依赖它。绑定不上传本地规则和设备管理员密码。
 
 ## 安装

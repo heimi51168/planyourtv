@@ -46,6 +46,13 @@ sealed interface QuizDocSaveResult {
     data object Storage : QuizDocSaveResult
 }
 
+/** Outcome of the one-time cloud-cache reset after an APK upgrade. */
+sealed interface QuizDocCacheSchemaResult {
+    data object Ok : QuizDocCacheSchemaResult
+
+    data object StorageFailure : QuizDocCacheSchemaResult
+}
+
 /**
  * 一份云端孩子级 QCD 及同步元数据。
  *
@@ -74,14 +81,30 @@ data class ActiveCloudQuizDocument(
     val cloud: CloudQuizDocument,
 )
 
-/** 绑定态的云端同步状态；只存放状态码，不存放文档内容或服务器内部信息。 */
+/**
+ * 绑定态的云端同步状态；只存放状态码、人话原因与请求/上限，不存放文档内容。
+ * [lastErrorMessage] 来自主后端的用户可见文案，禁止写入堆栈/类名/路径。
+ */
 data class QuizDocSyncState(
     val state: String,
     val pendingMutationId: String? = null,
     val baseRevision: Long? = null,
     val lastError: String? = null,
     val lastSyncAt: Long? = null,
+    val lastErrorMessage: String? = null,
+    val errorField: String? = null,
+    val requested: Int? = null,
+    val max: Int? = null,
+    val cacheSchemaVersion: Int? = null,
+    val activeSource: String? = null,
 )
+
+/** Reads a nullable Int field; malformed values are treated as absent, never defaulted. */
+private fun JSONObject.optionalInt(name: String): Int? = when (val value = opt(name)) {
+    null, JSONObject.NULL -> null
+    is Number -> value.toInt()
+    else -> value.toString().trim().toIntOrNull()
+}
 
 /**
  * The single owner of the local quiz configuration document.
@@ -93,6 +116,14 @@ data class QuizDocSyncState(
  * a corrupt write behave like a valid but different configuration.
  */
 object QuizConfigDocumentStore {
+    /**
+     * 2026-12-03: cloud QCD cache epoch. Bump whenever the cached cloud envelope
+     * contract changes; an older value forces a full cloud re-sync before the
+     * first bound answer round. The local document format is versioned inside
+     * the QCD itself and is not covered by this epoch.
+     */
+    const val CACHE_SCHEMA_VERSION = 2
+
     private val core = QuizConfigDocumentCore(
         encrypt = QuizCrypto::encrypt,
         decrypt = QuizCrypto::decrypt,
@@ -168,6 +199,19 @@ object QuizConfigDocumentStore {
     /** 先写云缓存，再原子切换 active；任一步失败都不改变当前执行文档。 */
     fun activateCloud(learnerId: Long, cloud: CloudQuizDocument): Boolean =
         core.activateCloud(learnerId, cloud)
+
+    /**
+     * One-time cache epoch check. A missing/older schema drops every cloud QCD
+     * envelope and sync state for the current member scope, and clears the
+     * cloud active pointer while bound. The local QCD is never removed: it is
+     * still validated by the normal document reader and stays available for
+     * unbound execution. A storage failure leaves the epoch unwritten so the
+     * next start retries instead of pretending the reset succeeded.
+     */
+    fun ensureCacheSchema(bound: Boolean): QuizDocCacheSchemaResult =
+        core.ensureCacheSchema(bound)
+
+    fun cacheSchemaVersion(): Int? = core.cacheSchemaVersion()
 
     fun clearActiveDocument(): Boolean = core.clearActiveDocument()
 
@@ -466,6 +510,42 @@ internal class QuizConfigDocumentCore(
         ok
     }
 
+    fun ensureCacheSchema(bound: Boolean): QuizDocCacheSchemaResult = synchronized(lock) {
+        if (!TvStore.isReady) return QuizDocCacheSchemaResult.StorageFailure
+        val schemaKey = key(KEY_CACHE_SCHEMA)
+        val current = TvStore.getString(schemaKey)?.trim()?.toIntOrNull()
+        if (current != null && current >= QuizConfigDocumentStore.CACHE_SCHEMA_VERSION) {
+            return QuizDocCacheSchemaResult.Ok
+        }
+        Log.i(
+            TAG,
+            "resetting cloud quiz cache: schema=${current ?: 1} " +
+                "target=${QuizConfigDocumentStore.CACHE_SCHEMA_VERSION} bound=$bound",
+        )
+        // Old cloud envelopes and sync results describe a contract this build no longer
+        // reads. They are dropped wholesale — no legacy envelope adapter.
+        if (!clearCloudDocuments()) return QuizDocCacheSchemaResult.StorageFailure
+        if (!clearSyncStates()) return QuizDocCacheSchemaResult.StorageFailure
+        // Bound execution must wait for a fresh cloud sync; an old active document would
+        // otherwise keep running after the upgrade. Unbound keeps its local document.
+        if (bound && !clearActiveDocument()) {
+            return QuizDocCacheSchemaResult.StorageFailure
+        }
+        if (!TvStore.putStringDurable(
+                schemaKey,
+                QuizConfigDocumentStore.CACHE_SCHEMA_VERSION.toString(),
+            )
+        ) {
+            return QuizDocCacheSchemaResult.StorageFailure
+        }
+        QuizDocCacheSchemaResult.Ok
+    }
+
+    fun cacheSchemaVersion(): Int? = synchronized(lock) {
+        if (!TvStore.isReady) return null
+        TvStore.getString(key(KEY_CACHE_SCHEMA))?.trim()?.toIntOrNull()
+    }
+
     fun syncState(learnerId: Long): QuizDocSyncState? = synchronized(lock) {
         if (!TvStore.isReady || learnerId <= 0L) return null
         val raw = TvStore.getString(syncKey(learnerId)) ?: return null
@@ -486,6 +566,13 @@ internal class QuizConfigDocumentCore(
                 } else {
                     null
                 },
+                lastErrorMessage = json.optString("lastErrorMessage", "")
+                    .trim().ifEmpty { null },
+                errorField = json.optString("errorField", "").trim().ifEmpty { null },
+                requested = json.optionalInt("requested"),
+                max = json.optionalInt("max"),
+                cacheSchemaVersion = json.optionalInt("cacheSchemaVersion"),
+                activeSource = json.optString("activeSource", "").trim().ifEmpty { null },
             )
         } catch (error: Exception) {
             Log.e(TAG, "sync state is corrupt: learner=$learnerId", error)
@@ -504,6 +591,12 @@ internal class QuizConfigDocumentCore(
                 .put("baseRevision", state.baseRevision ?: JSONObject.NULL)
                 .put("lastError", state.lastError ?: JSONObject.NULL)
                 .put("lastSyncAt", state.lastSyncAt ?: JSONObject.NULL)
+                .put("lastErrorMessage", state.lastErrorMessage ?: JSONObject.NULL)
+                .put("errorField", state.errorField ?: JSONObject.NULL)
+                .put("requested", state.requested ?: JSONObject.NULL)
+                .put("max", state.max ?: JSONObject.NULL)
+                .put("cacheSchemaVersion", state.cacheSchemaVersion ?: JSONObject.NULL)
+                .put("activeSource", state.activeSource ?: JSONObject.NULL)
             TvStore.putStringDurable(syncKey(learnerId), json.toString())
         }
 
@@ -921,6 +1014,7 @@ internal class QuizConfigDocumentCore(
         private const val KEY_SYNC_INDEX = "quiz.doc.sync.index"
         private const val KEY_SYNC_PREFIX = "quiz.doc.sync."
         private const val KEY_INSTALL_ID = "quiz.doc.installId"
+        private const val KEY_CACHE_SCHEMA = "quiz.doc.cache.schema"
         private const val KEY_MIGRATED = "quiz.feedbackVoiceHoldMigrated.v1"
         private const val KEY_UNREADABLE = "quiz.doc.unreadable.v1"
         private const val MAX_DIAGNOSTIC_ERRORS = 8

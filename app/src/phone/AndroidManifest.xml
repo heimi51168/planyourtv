@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- PHONE-SEAM keep-alive: a phone kills a plain background process. The foreground service
+         keeps the guard at foreground priority; the special-use type is the one that matches a
+         parental-control anchor with no media, location or call work. TV flavors never declare
+         these permissions or the service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Asked on the status page; the app never requests it as a dialog. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <application
+        android:theme="@style/Theme.Aerial.Phone"
+        tools:replace="android:theme">
+        <!-- PHONE-SEAM: the phone shell reuses the TV MainActivity and Compose UI. It is
+             touch-first and follows the user's rotation (phones stay portrait unless the user
+             rotates; tablets rotate into landscape); the manifest overlay only changes platform
+             facts and adds the HOME entry so the phone can be set as the default launcher. TV
+             flavors are untouched because this file lives in src/phone. -->
+        <activity
+            android:name="app.orchard.tv.MainActivity"
+            android:screenOrientation="fullUser"
+            android:windowSoftInputMode="adjustResize"
+            tools:replace="android:screenOrientation,android:windowSoftInputMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="app.orchard.tv.guard.GuardForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="parental_control_desktop_guard" />
+        </service>
+    </application>
+</manifest>

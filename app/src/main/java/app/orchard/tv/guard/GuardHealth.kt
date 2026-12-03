@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import app.orchard.tv.ProductTraits
+import app.orchard.tv.phone.nav.PhoneNavigation
+import app.orchard.tv.phone.nav.PhoneNavigationState
 
 /**
  * Whether Home can come back after standby or a restart. Read-only: the status page and the
@@ -36,16 +39,57 @@ data class GuardHealth(
     val usageAccess: Boolean?,
     /** Overlay permission, for the policy countdown window. Null when unreadable. */
     val overlay: Boolean?,
+    /**
+     * PHONE-SEAM: whether [selfHeal] counts. TVs receive WRITE_SECURE_SETTINGS from the install
+     * script; a phone has no ADB at install, and its recovery relies on the vendor autostart
+     * page instead. The dimension is not applicable there, so it is not counted as a failure.
+     */
+    val selfHealApplicable: Boolean = true,
+    /**
+     * PHONE-SEAM: POST_NOTIFICATIONS, required from Android 13 to show the foreground anchor's
+     * notification. Null on TV flavors, where no such service exists.
+     */
+    val notifications: Boolean? = null,
+    /**
+     * PHONE-SEAM: the system may keep the process under battery restrictions. Null on TV
+     * flavors, which have no comparable switch.
+     */
+    val batteryExempt: Boolean? = null,
+    /**
+     * PHONE-SEAM: the foreground anchor is alive in this process. Null on TV flavors. A phone
+     * without it loses the guard when the process is swiped away.
+     */
+    val foregroundService: Boolean? = null,
+    /**
+     * PHONE-SEAM: the system navigation in effect. Null on TV flavors. The install script is the
+     * only writer (ADB); this is what the system reports now, so the status page can send a parent
+     * to the manual switch when the write did not take. An unreadable value stays UNKNOWN and is
+     * never counted as virtual buttons.
+     */
+    val navigation: PhoneNavigationState? = null,
 ) {
     /** Home is either the default launcher or covered by the running guard. */
     val homeReady: Boolean get() = homeDefault == true || guardRunning
 
     /** Failures that stop the guard from bringing Home back now, or after the system resets it. */
-    val coreIssues: Int get() = listOf(!homeReady, !guardRunning, !selfHeal).count { it }
+    val coreIssues: Int get() =
+        listOf(
+            !homeReady,
+            !guardRunning,
+            selfHealApplicable && !selfHeal,
+            foregroundService == false,
+        ).count { it }
 
     /** Failures that do not stop the guard now but make later recovery less reliable. */
     val warningIssues: Int get() =
-        listOf(revival == false, usageAccess == false, overlay == false).count { it }
+        listOf(
+            revival == false,
+            usageAccess == false,
+            overlay == false,
+            notifications == false,
+            batteryExempt == false,
+            navigation?.threeButton == false,
+        ).count { it }
 
     val issues: Int get() = coreIssues + warningIssues
 
@@ -53,7 +97,9 @@ data class GuardHealth(
 
     /** Every required item was read and is on. Unknown states are never green. */
     val healthy: Boolean get() =
-        !coreBroken && revival == true && usageAccess == true && overlay != false
+        !coreBroken && revival == true && usageAccess == true && overlay != false &&
+            notifications != false && batteryExempt != false &&
+            (navigation == null || navigation.threeButton == true)
 
     companion object {
         fun read(context: Context): GuardHealth {
@@ -90,6 +136,7 @@ data class GuardHealth(
                 runCatching { Settings.canDrawOverlays(context) }.getOrNull()
             }
 
+            val phone = ProductTraits.isPhone
             return GuardHealth(
                 homeDefault = homeDefault,
                 accessibilityOn = accessibilityOn,
@@ -99,6 +146,11 @@ data class GuardHealth(
                 revival = revival,
                 usageAccess = usageAccess,
                 overlay = overlay,
+                selfHealApplicable = !phone,
+                notifications = if (phone) KeepAlive.notificationsGranted(context) else null,
+                batteryExempt = if (phone) KeepAlive.batteryExempt(context) else null,
+                foregroundService = if (phone) GuardForegroundService.isRunning() else null,
+                navigation = if (phone) PhoneNavigation.read(context) else null,
             )
         }
 
@@ -114,6 +166,35 @@ data class GuardHealth(
                 context,
                 Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+            )
+
+        /** This app's notification page (Android 13+ gates the foreground notification there). */
+        fun notificationSettingsIntent(context: Context): Intent? {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            } else {
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                )
+            }
+            return resolvable(context, intent)
+        }
+
+        /**
+         * The system's own exemption dialog. It is the documented route to the battery whitelist
+         * on every phone that has the permission; vendor battery pages are only a different UI
+         * for the same state and are not opened here.
+         */
+        fun batterySettingsIntent(context: Context): Intent? =
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) null
+            else resolvable(
+                context,
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     Uri.parse("package:${context.packageName}"),
                 ),
             )

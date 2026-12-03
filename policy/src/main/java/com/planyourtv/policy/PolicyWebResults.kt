@@ -10,6 +10,11 @@ sealed interface SwitchResult {
     data object PendingMustBeCanceled : SwitchResult
     data class CloudSettlementFailed(val message: String) : SwitchResult
     data object NotReady : SwitchResult
+    /**
+     * A bound TV executes the family's cloud configuration only. LOCAL stays available after
+     * the family is unbound (NONE, i.e. child mode off, remains selectable while bound).
+     */
+    data object ModeLockedWhileBound : SwitchResult
 }
 
 /** Why the web page may or may not offer its temporary unlock action. */

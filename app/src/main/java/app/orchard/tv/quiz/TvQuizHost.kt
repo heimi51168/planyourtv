@@ -13,4 +13,6 @@ object TvQuizHost : QuizHost {
     override fun mode(): PolicyMode = PolicyModeCoordinator.mode
 
     override fun parentPageInUse(): Boolean = QuizAccess.hasActiveSession()
+
+    override fun cloudQuizSyncing(): Boolean = QuizConfigDocumentSync.syncing
 }

@@ -210,7 +210,11 @@ object ParentCenterActions {
                     // (device status, source/system entries, aerial) and no media center, so
                     // the shared page hides those cards instead of offering dead entries.
                     .put("canViewTvSurfaces", host.tvDesktopSurfacesSupported())
+                    .put("deviceKind", host.deviceKind())
                     .put("canUsePersonalize", host.mediaSupported())
+                    // A shell without an app-update channel hides the software-update row
+                    // instead of offering a check that can only fail.
+                    .put("canViewUpdates", host.updatesSupported())
                     .put("canEndSession", localSessionActive)
                     .put("canSetupPin", false)
                     // Family profiles are local identity, not a policy template. They follow the
@@ -645,6 +649,7 @@ object ParentCenterActions {
         is SwitchResult.CloudSettlementFailed ->
             error("CLOUD_SETTLEMENT_FAILED")
         SwitchResult.NotReady -> error("NOT_READY")
+        SwitchResult.ModeLockedWhileBound -> error("BOUND_CLOUD_ONLY")
     }
 
     /** First-run PIN setup without switching the guard on. */

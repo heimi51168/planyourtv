@@ -26,8 +26,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -156,61 +158,72 @@ fun PolicyRecoveryScreen(onCancel: () -> Unit, onDone: () -> Unit) {
         PolicyParentBackdrop()
         // The recovery flow shares the Aerial frosted backdrop and glass card with the parent
         // center, so a parent who lands here does not drop back into the old dark gradient.
-        Column(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .liquidGlass(26.dp)
-                .padding(horizontal = 32.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText(
-                stringResource(
-                    when (step) {
-                        0 -> R.string.policy_parent_recovery
-                        1, 2 -> R.string.policy_parent_recovery_new
-                        else -> R.string.policy_recovery_done_title
-                    },
-                ),
-                style = Type.LargeTitle,
-                modifier = Modifier.widthIn(max = 480.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            BasicText(
-                when (step) {
-                    0 -> stringResource(R.string.policy_parent_recovery_hint)
-                    3 -> stringResource(R.string.policy_recovery_done_body)
-                    else -> stringResource(R.string.policy_setup_recovery_body)
-                },
-                style = Type.Caption.copy(textAlign = TextAlign.Center),
-                modifier = Modifier.widthIn(max = 460.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            if (step == 3) {
-                LockButton(
-                    label = stringResource(R.string.policy_recovery_done),
-                    onClick = onDone,
-                    width = 240.dp,
-                    primary = true,
-                )
-            } else {
-                PolicyPinDots(
-                    enteredLength = entered.length,
-                    length = if (step == 0) RECOVERY_CODE_LENGTH else RECOVERY_PIN_LENGTH,
+        Box {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .liquidGlass(26.dp)
+                    .padding(horizontal = 32.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BasicText(
+                    stringResource(
+                        when (step) {
+                            0 -> R.string.policy_parent_recovery
+                            1, 2 -> R.string.policy_parent_recovery_new
+                            else -> R.string.policy_recovery_done_title
+                        },
+                    ),
+                    style = Type.LargeTitle,
+                    modifier = Modifier.widthIn(max = 480.dp),
                 )
                 Spacer(Modifier.height(6.dp))
                 BasicText(
-                    error?.let { stringResource(it) } ?: " ",
-                    style = Type.Caption.copy(color = Palette.Red),
+                    when (step) {
+                        0 -> stringResource(R.string.policy_parent_recovery_hint)
+                        3 -> stringResource(R.string.policy_recovery_done_body)
+                        else -> stringResource(R.string.policy_setup_recovery_body)
+                    },
+                    style = Type.Caption.copy(textAlign = TextAlign.Center),
+                    modifier = Modifier.widthIn(max = 460.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                // Back sits in the slot left of 0 so the bottom row fills all three columns
-                // instead of leaving a gap that pushes 0 and delete under the wrong digits.
-                PolicyDigitPad(
-                    onDigit = ::type,
-                    onErase = ::erase,
-                    firstFocus = firstFocus,
-                    leftKeyLabel = stringResource(R.string.policy_back),
-                    onLeftKey = onCancel,
+                Spacer(Modifier.height(12.dp))
+                if (step == 3) {
+                    LockButton(
+                        label = stringResource(R.string.policy_recovery_done),
+                        onClick = onDone,
+                        width = 240.dp,
+                        primary = true,
+                    )
+                } else {
+                    PolicyPinDots(
+                        enteredLength = entered.length,
+                        length = if (step == 0) RECOVERY_CODE_LENGTH else RECOVERY_PIN_LENGTH,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    BasicText(
+                        error?.let { stringResource(it) } ?: " ",
+                        style = Type.Caption.copy(color = Palette.Red),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    // Back sits in the slot left of 0 so the bottom row fills all three columns
+                    // instead of leaving a gap that pushes 0 and delete under the wrong digits.
+                    PolicyDigitPad(
+                        onDigit = ::type,
+                        onErase = ::erase,
+                        firstFocus = firstFocus,
+                        leftKeyLabel = stringResource(R.string.policy_back),
+                        onLeftKey = onCancel,
+                    )
+                }
+            }
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = true,
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
                 )
             }
         }

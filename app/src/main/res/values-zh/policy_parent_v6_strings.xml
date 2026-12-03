@@ -33,6 +33,7 @@
     <string name="policy_v6_edit_hint">左右调整 · OK/返回完成</string>
     <string name="policy_v6_nav_hint">上下选择 · OK 调整 · 左键返回</string>
     <string name="policy_v6_rail_hint">上下选择 · OK 确认 · → 进入</string>
+    <string name="policy_v6_rail_hint_touch">点按开关切换，点按行进入</string>
     <string name="policy_v6_save_failed">保存失败，请重试</string>
     <string name="policy_v6_readonly_hint">只读。请在手机端修改规则。</string>
 

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,9 +79,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.phoneWindowSize
 import com.planyourtv.runtime.PolicyInstalledApps
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
@@ -175,12 +180,60 @@ private fun UnlockTargetIcon(target: AppEntry?) {
     }
 }
 
+/**
+ * Server-projected membership badge (tier label + remaining time). Rendered verbatim: the TV
+ * never maps tier keys or formats membership copy. Empty strings hide the lines.
+ */
+@Composable
+private fun MembershipBadge(
+    tierLabel: String,
+    remainingText: String,
+    modifier: Modifier = Modifier,
+) {
+    if (tierLabel.isEmpty() && remainingText.isEmpty()) return
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+    ) {
+        if (tierLabel.isNotEmpty()) {
+            BasicText(
+                tierLabel,
+                style = Type.Caption.copy(
+                    color = Palette.Orange,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (remainingText.isNotEmpty()) {
+            Spacer(Modifier.height(1.dp))
+            BasicText(
+                remainingText,
+                style = Type.Caption.copy(
+                    color = Palette.Orange,
+                    fontSize = 10.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun PolicyUnlockChoiceOverlay(
     target: AppEntry?,
     plan: UnlockRoutePlan,
     studyApps: List<AppEntry>,
     quizFeatureAvailable: Boolean,
+    /**
+     * Cloud preflight for the quiz route, already mapped to human copy. The row shows it in
+     * orange and becomes non-focusable, so the child reads the reason on the card instead of
+     * opening the quiz page only to find it closed.
+     */
+    quizBlockMessage: String? = null,
     studyMinutes: Int,
     fruitBalanceHundredths: Long,
     fruitRateMinutes: Int,
@@ -244,7 +297,7 @@ internal fun PolicyUnlockChoiceOverlay(
     // can never start from here.
     val studyApplicable = target != null
     val quizEnabled = !entitlementBlocked && !windowBlocked && quiz.available &&
-        quizFeatureAvailable
+        quizFeatureAvailable && quizBlockMessage == null
     val studyEnabled = !entitlementBlocked && !windowBlocked && study.available &&
         studyApplicable && studyApps.isNotEmpty()
     val directEnabled = !entitlementBlocked && !windowBlocked && direct.available
@@ -320,7 +373,10 @@ internal fun PolicyUnlockChoiceOverlay(
     val quizNotice = if (!quizEnabled && !entitlementBlocked && !windowBlocked &&
         !(restBlocked && quiz.reason == UnlockRouteReason.RESTING)
     ) {
-        if (quiz.available) {
+        // The cloud preflight is what the quiz page would say on entry, so it wins over the
+        // generic "unavailable" copy. Local rule reasons stay authoritative when no cloud
+        // gate applies (e.g. daily count exhausted in local mode).
+        quizBlockMessage ?: if (quiz.available) {
             stringResource(R.string.policy_route_quiz_unavailable)
         } else {
             unlockRouteReasonText(quiz.reason)
@@ -470,6 +526,12 @@ internal fun PolicyUnlockChoiceOverlay(
                     .fillMaxWidth()
                     .padding(16.dp),
             ) {
+                // The entitlement block is the server's own wording for the current plan.
+                // It stays beside the title so a long study list cannot push it below the
+                // fold; the same orange as the footer keeps the two entitlement surfaces
+                // visually linked whether or not the gate is open.
+                val tierLabel = membershipTierLabel.trim()
+                val remainingText = membershipRemainingText.trim()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -483,44 +545,28 @@ internal fun PolicyUnlockChoiceOverlay(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    // The entitlement block is the server's own wording for the current plan.
-                    // It stays beside the title so a long study list cannot push it below the
-                    // fold; the same orange as the footer keeps the two entitlement surfaces
-                    // visually linked whether or not the gate is open.
-                    val tierLabel = membershipTierLabel.trim()
-                    val remainingText = membershipRemainingText.trim()
-                    if (tierLabel.isNotEmpty() || remainingText.isNotEmpty()) {
-                        Spacer(Modifier.width(8.dp))
-                        Column(
-                            modifier = Modifier.widthIn(max = 160.dp),
-                            horizontalAlignment = Alignment.End,
-                        ) {
-                            if (tierLabel.isNotEmpty()) {
-                                BasicText(
-                                    tierLabel,
-                                    style = Type.Caption.copy(
-                                        color = Palette.Orange,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (remainingText.isNotEmpty()) {
-                                Spacer(Modifier.height(1.dp))
-                                BasicText(
-                                    remainingText,
-                                    style = Type.Caption.copy(
-                                        color = Palette.Orange,
-                                        fontSize = 10.sp,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
+                    if (ProductTraits.isPhone) {
+                        // PHONE-SEAM: a touch user gets the shared top-right close anchor on
+                        // the card's first row. It runs the overlay's own Back path, exactly
+                        // like a tap on the dimmed scrim behind the card.
+                        Spacer(Modifier.width(6.dp))
+                        PhoneCloseButton(enabled = true, onClick = onBack)
+                    } else {
+                        MembershipBadge(
+                            tierLabel = tierLabel,
+                            remainingText = remainingText,
+                            modifier = Modifier.widthIn(max = 160.dp).padding(start = 8.dp),
+                        )
                     }
+                }
+                if (ProductTraits.isPhone) {
+                    // Beside the close anchor the badge squeezed the title on a narrow card,
+                    // so it moves to its own line under the title (still right-aligned).
+                    MembershipBadge(
+                        tierLabel = tierLabel,
+                        remainingText = remainingText,
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
                 Column(
@@ -781,6 +827,7 @@ internal fun PolicyFruitExchangeOverlay(
     LaunchedEffect(maxFruits) {
         selected = selected.coerceIn(1, limit)
     }
+    val phone = ProductTraits.isPhone
     val focus = remember { FocusRequester() }
     var wheelFocused by remember { mutableStateOf(false) }
     val canExchange = maxFruits >= 1
@@ -940,8 +987,22 @@ internal fun PolicyFruitExchangeOverlay(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         for (offset in -2..2) {
+                            val item = selected + offset
                             Box(
-                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .then(
+                                        // PHONE-SEAM: a touch screen taps a visible row to
+                                        // move the wheel there; TV keeps the D-pad keys.
+                                        if (phone) {
+                                            Modifier.clickable(
+                                                enabled = item in 1..limit && !submitting,
+                                            ) { selected = item }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (offset == 0) {
@@ -957,7 +1018,6 @@ internal fun PolicyFruitExchangeOverlay(
                                             ),
                                     )
                                 }
-                                val item = selected + offset
                                 if (item in 1..limit) {
                                     BasicText(
                                         stringResource(R.string.policy_fruit_count, item),
@@ -1049,34 +1109,81 @@ internal fun PolicyFruitExchangeOverlay(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(
-                        stringResource(
-                            if (submitting) {
-                                R.string.policy_fruit_submitting_hint
-                            } else {
-                                R.string.policy_fruit_ok
+                if (phone) {
+                    // PHONE-SEAM: no OK/Back keys exist on a touch screen, so the same two
+                    // actions become buttons. TV keeps its key hints.
+                    val buttonWidth =
+                        (minOf(460.dp, phoneWindowSize().first) - 22.dp * 2 - 12.dp) / 2
+                    Row(
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LockButton(
+                            label = stringResource(
+                                if (submitting) {
+                                    R.string.policy_fruit_submitting_hint
+                                } else {
+                                    R.string.policy_fruit_confirm
+                                },
+                            ),
+                            onClick = {
+                                if (canExchange && !submitting) onExchange(selected)
                             },
-                        ),
-                        style = Type.Caption.copy(
-                            color = if (submitting) {
-                                Palette.SecondaryLabel
-                            } else {
-                                Palette.Label
-                            },
-                        ),
-                        maxLines = 1,
-                    )
-                    BasicText(
-                        stringResource(R.string.policy_fruit_cancel),
-                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                        maxLines = 1,
-                    )
+                            width = buttonWidth,
+                            primary = true,
+                            enabled = canExchange && !submitting,
+                        )
+                        LockButton(
+                            label = stringResource(R.string.policy_fruit_cancel),
+                            onClick = onBack,
+                            width = buttonWidth,
+                            enabled = !submitting,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicText(
+                            stringResource(
+                                if (submitting) {
+                                    R.string.policy_fruit_submitting_hint
+                                } else {
+                                    R.string.policy_fruit_ok
+                                },
+                            ),
+                            style = Type.Caption.copy(
+                                color = if (submitting) {
+                                    Palette.SecondaryLabel
+                                } else {
+                                    Palette.Label
+                                },
+                            ),
+                            maxLines = 1,
+                        )
+                        BasicText(
+                            stringResource(R.string.policy_fruit_cancel),
+                            style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                            maxLines = 1,
+                        )
+                    }
                 }
+            }
+            // PHONE-SEAM: the wheel's close anchor, on the card's top-right corner. The dimmed
+            // backdrop already closes this sheet on a tap and stays tappable while the orchard
+            // processes an exchange, so the button mirrors that path exactly rather than the
+            // Cancel button's submitting guard.
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = true,
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
+                )
             }
         }
     }
@@ -1766,9 +1873,18 @@ private fun FocusExitPrompt(
     ) {
         PolicyParentBackdrop()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        // PHONE-SEAM: the TV card is a fixed 640dp plate. A phone takes the window width,
+        // and the two answers stack because they cannot sit side by side on it.
+        val phone = ProductTraits.isPhone
         Column(
             modifier = Modifier
-                .width(640.dp)
+                .width(
+                    if (phone) {
+                        phoneWindowSize().first - PhoneLayout.sheetMargin * 2
+                    } else {
+                        640.dp
+                    },
+                )
                 .liquidGlass(StudyEarnCorner)
                 .padding(horizontal = 36.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1788,23 +1904,46 @@ private fun FocusExitPrompt(
                 modifier = Modifier.widthIn(max = 540.dp),
             )
             Spacer(Modifier.height(22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                LockButton(
-                    label = stringResource(R.string.policy_focus_study_continue),
-                    onClick = onCancel,
-                    width = 180.dp,
-                    focusRequester = cancelFocus,
-                    primary = true,
-                    onKey = linearDpadFocus(previous = confirmFocus, next = confirmFocus),
-                )
-                LockButton(
-                    label = stringResource(R.string.policy_focus_study_exit_confirm),
-                    onClick = onConfirm,
-                    width = 168.dp,
-                    accent = true,
-                    focusRequester = confirmFocus,
-                    onKey = linearDpadFocus(previous = cancelFocus, next = cancelFocus),
-                )
+            if (phone) {
+                // PHONE-SEAM: 180dp + 168dp side by side overflow a phone card; stack them.
+                val width = phoneWindowSize().first - PhoneLayout.sheetMargin * 2 - 36.dp * 2
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LockButton(
+                        label = stringResource(R.string.policy_focus_study_continue),
+                        onClick = onCancel,
+                        width = width,
+                        focusRequester = cancelFocus,
+                        primary = true,
+                        onKey = linearDpadFocus(previous = confirmFocus, next = confirmFocus),
+                    )
+                    LockButton(
+                        label = stringResource(R.string.policy_focus_study_exit_confirm),
+                        onClick = onConfirm,
+                        width = width,
+                        accent = true,
+                        focusRequester = confirmFocus,
+                        onKey = linearDpadFocus(previous = cancelFocus, next = cancelFocus),
+                    )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    LockButton(
+                        label = stringResource(R.string.policy_focus_study_continue),
+                        onClick = onCancel,
+                        width = 180.dp,
+                        focusRequester = cancelFocus,
+                        primary = true,
+                        onKey = linearDpadFocus(previous = confirmFocus, next = confirmFocus),
+                    )
+                    LockButton(
+                        label = stringResource(R.string.policy_focus_study_exit_confirm),
+                        onClick = onConfirm,
+                        width = 168.dp,
+                        accent = true,
+                        focusRequester = confirmFocus,
+                        onKey = linearDpadFocus(previous = cancelFocus, next = cancelFocus),
+                    )
+                }
             }
         }
     }

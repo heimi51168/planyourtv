@@ -16,9 +16,14 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.policy.PolicyPanelRefresh
 import app.orchard.tv.policy.PolicyProduct
 import androidx.compose.ui.semantics.contentDescription
@@ -104,7 +110,9 @@ import com.planyourtv.runtime.LockLaunchPermit
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.media.PolicyMediaKind
+import app.orchard.tv.quiz.QuizConfigDocumentSync
 import com.planyourtv.quiz.QuizRuntime
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.components.liquidGlass
@@ -112,17 +120,21 @@ import app.orchard.tv.ui.home.CornerClock
 import app.orchard.tv.ui.home.LocalStatusPillTrailing
 import app.orchard.tv.ui.home.ShelfClock
 import app.orchard.tv.ui.home.StatusPill
+import app.orchard.tv.ui.home.homeGridColumns
 import app.orchard.tv.ui.home.rememberNow
 import app.orchard.tv.ui.home.timeText
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.policy.lockdesktop.LockDesktopBackdrop
 import app.orchard.tv.ui.policy.lockdesktop.LockDesktopDock
 import app.orchard.tv.ui.policy.lockdesktop.LockDesktopStart
 import app.orchard.tv.ui.policy.lockdesktop.PolicyLockFilm
 import app.orchard.tv.ui.policy.lockdesktop.LockGuardPanel
-import app.orchard.tv.ui.policy.lockdesktop.lockDockMetrics
+import app.orchard.tv.ui.policy.lockdesktop.lockDockMetricsAtWindow
 import app.orchard.tv.ui.policy.lockdesktop.rememberLockDockState
 import app.orchard.tv.ui.policy.lockdesktop.LockDockId
 import app.orchard.tv.ui.policy.lockdesktop.LockDockSlot
+import app.orchard.tv.ui.policy.lockdesktop.PhoneLockDesktop
+import app.orchard.tv.ui.policy.lockdesktop.rememberLockDockData
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.LocalReducedMotion
@@ -151,6 +163,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -250,8 +263,12 @@ private val LockWheelHeight = 240.dp
 private val LockWheelPillWidth = 240.dp
 private val LockWheelPillHeight = 48.dp
 
-/** What the PIN is proving. A manual start must verify only; it must not begin an override. */
-private enum class PinPurpose { UNLOCK, MANUAL_START }
+/**
+ * What the PIN is proving. A manual start must verify only; it must not begin an override.
+ * EXIT_CHILD_MODE is the phone's temporary exit from the guard panel; it asks for the PIN in a
+ * small modal instead of the lock screen's full-width pad (TV keeps UNLOCK's pad).
+ */
+private enum class PinPurpose { UNLOCK, MANUAL_START, EXIT_CHILD_MODE }
 
 /** The main-menu action whose hint sits under the action list. */
 private enum class LockAction { STUDY, QUIZ, MANUAL, CONFIRM_START, PARENT_UNLOCK }
@@ -811,6 +828,11 @@ private fun PolicyLockScreen(
     // remains the only permission boundary. LOCAL mode never sees this field.
     val entitlementBlocked = hostedRuleGuard && state.hostedDeviceControlAllowed == false
     val routePlan = state.unlockRoutePlan?.takeIf { localUnlockRoutes }
+    // Cloud preflight shared with the quiz setup face (check-in gate, document sync, levels).
+    // It is null in local mode: those gates only exist for the hosted quiz. The row uses it to
+    // refuse the route with the exact copy the quiz page would show on entry.
+    val quizPreflightBlock =
+        if (hostedRuleGuard) quizCloudEntryBlockMessage(quizState) else null
     // The hosted fruit card reads the orchard's live account, not a LOCAL ledger. Pull it when
     // the lock screen appears in hosted mode and whenever the active child changes; a failure
     // keeps the previous cache instead of blanking the card.
@@ -1018,7 +1040,13 @@ private fun PolicyLockScreen(
         }
     }
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { QuizRuntime.refresh() }
+        withContext(Dispatchers.IO) {
+            QuizRuntime.refresh()
+            // Check-in/level status ride in the QCD envelope, so the lock screen needs a
+            // refreshed envelope for the quiz row to be honest. Throttled internally; an
+            // unbound TV performs no request.
+            QuizConfigDocumentSync.requestSync()
+        }
     }
     LaunchedEffect(error) {
         if (error != null) {
@@ -1328,6 +1356,10 @@ private fun PolicyLockScreen(
         // attach or failed, retry now so a later recomposition can offer the row instead of
         // leaving the wheel unreachable for the whole stay on the card.
         if (hostedRuleGuard) PolicyModeCoordinator.refreshHostedFruitFacts()
+        // The quiz row is preflighted from the cloud envelope (check-in + level status).
+        // Opening the card is the last chance to refresh it before the child reads the row;
+        // the sync is throttled and an unbound TV performs no request.
+        if (hostedRuleGuard) QuizConfigDocumentSync.requestSync()
         // Stop the rotation in the same input frame, before the overlay's first composition.
         onChoiceOpenChanged(true)
         unlockChoiceMode = true
@@ -1566,7 +1598,9 @@ private fun PolicyLockScreen(
             val sole = visible.singleOrNull()
             if (sole != null && sole.available) {
                 when (sole.route) {
-                    UnlockRoute.QUIZ -> if (quizFeatureVisible) {
+                    // A blocked cloud preflight must not auto-start into the quiz page: fall
+                    // through to the choice card so the row carries the reason first.
+                    UnlockRoute.QUIZ -> if (quizFeatureVisible && quizPreflightBlock == null) {
                         PolicyFlowTrace.event(
                             "quiz.entry.app",
                             "package" to app.packageName,
@@ -1636,7 +1670,9 @@ private fun PolicyLockScreen(
             val sole = visible.singleOrNull()
             if (sole != null && sole.available) {
                 when (sole.route) {
-                    UnlockRoute.QUIZ -> if (quizFeatureVisible) {
+                    // A blocked cloud preflight must not auto-start into the quiz page: fall
+                    // through to the choice card so the row carries the reason first.
+                    UnlockRoute.QUIZ -> if (quizFeatureVisible && quizPreflightBlock == null) {
                         QuizLaunchTarget.armInputs()
                         PolicyFlowTrace.event(
                             "quiz.entry.inputs",
@@ -1673,12 +1709,16 @@ private fun PolicyLockScreen(
         quizMode = true
     }
 
+    // The desktop's transient states live up here: the remote-refresh guard needs to know when a
+    // folder, a finger drag or the TV's move mode owns BACK.
+    val dockState = rememberLockDockState()
     // A remote switch must not inject BACK into a flow that BACK would dismiss; PolicyPanelRefresh
     // wakes the panel with BACK only when the lock screen's normal sheet is showing.
     SideEffect {
         PolicyPanelRefresh.setOverlayOpen(
             recoveryMode || quizMode || unlockChoiceMode || fruitMode ||
-                promptMessage != null || durationMode || pinMode || guardPanelOpen,
+                promptMessage != null || durationMode || pinMode || guardPanelOpen ||
+                dockState.folderOpen || dockState.dragging || dockState.moving,
         )
     }
     DisposableEffect(Unit) {
@@ -1754,6 +1794,9 @@ private fun PolicyLockScreen(
     val userName = state.userName.ifBlank { defaultChild }
     val errorText = error?.let { stringResource(it) }
     val actionText = actionMessage?.let { stringResource(it) } ?: directMessageText
+    // The line under the dock while an icon is picked up. The child desktop has no app menu, so
+    // this one line carries the whole gesture: arrows choose, OK moves, a held OK makes a folder.
+    val moveHint = stringResource(R.string.policy_lock_move_hint)
     val cloudNeedsGrant = state.mode == PolicyMode.CLOUD && state.cloudNeedsGrant
     val title = stringResource(
         when {
@@ -1865,7 +1908,10 @@ private fun PolicyLockScreen(
                 enabled = (!desktopMenu || !dockFocusActive) &&
                     !unlockChoiceMode &&
                     !fruitMode &&
-                    !subjectSheetOpen,
+                    !subjectSheetOpen &&
+                    !dockState.folderOpen &&
+                    !dockState.dragging &&
+                    !dockState.moving,
             )
             .onPreviewKeyEvent { event ->
                 // The sheet itself holds focus while idle so no action is pre-selected.
@@ -1874,6 +1920,7 @@ private fun PolicyLockScreen(
                 // own D-pad keys.
                 if (!pinMode && !durationMode && !guardPanelOpen && !dockFocusActive &&
                     !unlockChoiceMode && !fruitMode && !subjectSheetOpen &&
+                    !dockState.folderOpen && !dockState.dragging && !dockState.moving &&
                     event.type == KeyEventType.KeyDown &&
                     event.nativeKeyEvent.repeatCount == 0
                 ) {
@@ -2113,13 +2160,23 @@ private fun PolicyLockScreen(
                     (if (startIsFirst) firstActionFocus else startFocus).requestFocus()
                 }
             }
+            // The tiles both shells draw: the fixed actions first, then the child desktop's own
+            // arrangement of the policy apps. The phone arranges it by finger, the TV by remote;
+            // both read and write the one store (prefs "policy_child_desktop"), so the desktop
+            // looks the same on either shell.
+            val dockData = rememberLockDockData(
+                slots = slots,
+                gatewayApps = gatewayApps,
+                gatewayEnabled = gatewayEnabled,
+                studyApps = studyApps,
+                unlimitedApps = unlimitedApps,
+                revision = dockState.layoutRevision,
+            )
             // One set of numbers places the dock, the grid below it and its plate. They come from
             // Aerial's one-row shelf, so the same peek, plate and column settings move both the
-            // desktop and this screen.
-            val dockTileCount = slots.size + gatewayApps.size + studyApps.size +
-                unlimitedApps.size
-            val dockMetrics = lockDockMetrics(AerialSettings.homeColumns, dockTileCount)
-            val dockState = rememberLockDockState()
+            // desktop and this screen. The count is the arrangement's, folder tiles included.
+            val dockTileCount = dockData.items.size
+            val dockMetrics = lockDockMetricsAtWindow(homeGridColumns(), dockTileCount)
             val dockCollapsePx = with(LocalDensity.current) { dockMetrics.collapse.toPx() }
             // Down in the rows the clock and its info band have scrolled away; the pill carries
             // the time then, as Home's does.
@@ -2137,62 +2194,91 @@ private fun PolicyLockScreen(
                     index in 0 until dockMetrics.tileCount && index >= dockMetrics.columns
                 }
             }
-            LockDesktopBackdrop(
-                dockSlots = dockTileCount,
-                cover = { lockFilmCover.value },
-                scroll = { dockState.scroll.value },
-                collapse = dockCollapsePx,
-                policyDefault = true,
-                policyImage = childWallpaper?.image,
-                policyFrosted = childWallpaper?.frosted,
-            )
-            LockDesktopIdentity(
-                state = state,
-                vm = vm,
-                hosted = hosted,
-                resumeTick = resumeTick,
-                minutes = minutes,
-                showPending = state.sessionState == SessionState.PENDING,
-                // The panel covers the pill; hiding it keeps the glass free of the glyphs
-                // underneath and keeps focus from falling back to it. The face is not under the
-                // panel, so it stays drawn and only leaves focus search with the pill. The
-                // member sheet does the same for both.
-                statusInteractive = !guardPanelOpen,
-                statusFocus = guardFocus,
-                statusDownFocus = firstActionFocus,
-                onStatusClick = { guardPanelOpen = true },
-                onStatusFocused = { actionFocused(LockAction.PARENT_UNLOCK, it) },
-                onSubjectFocused = { subjectFocused = it },
-                showTime = gridFocused,
-                scroll = { dockState.scroll.value },
-                collapsePx = dockCollapsePx,
-                subjectSheetOpen = subjectSheetOpen,
-                onSubjectSheetOpen = { subjectSheetOpen = true },
-            )
-            LockDesktopDock(
-                slots = slots,
-                gatewayApps = gatewayApps,
-                gatewayEnabled = gatewayEnabled,
-                studyApps = studyApps,
-                unlimitedApps = unlimitedApps,
-                onFocused = { id ->
+            // PHONE-SEAM: a finger scrolls the desktop's rows from anywhere on it, as it
+            // scrolls Home's grid. The drag sits on a layer around the whole desktop, not on the
+            // dock alone: the dock is drawn over the clock, the face and the status pill, and a
+            // full-window pointer node there would take their taps.
+            val reducedMotion = LocalReducedMotion.current
+            val dockDecay = rememberSplineBasedDecay<Float>()
+            val dockDrag = rememberDraggableState { delta ->
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    dockState.scroll.snapTo(dockState.scroll.value - delta)
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .draggable(
+                        dockDrag,
+                        Orientation.Vertical,
+                        // Only the desktop's own surface scrolls under the finger: a sheet or
+                        // the guard panel owns the screen while it is up.
+                        enabled = ProductTraits.isPhone && !pinMode && !durationMode &&
+                            !quizMode && !recoveryMode && !unlockChoiceMode && !fruitMode &&
+                            !guardPanelOpen && !subjectSheetOpen &&
+                            // The desktop's own gestures own the finger: a picked-up icon is the
+                            // drag, and an open folder's card must not scroll the grid behind it.
+                            !dockState.dragging && !dockState.folderOpen && !dockState.moving,
+                        onDragStopped = { velocity ->
+                            if (!reducedMotion) dockState.scroll.animateDecay(-velocity, dockDecay)
+                        },
+                    ),
+            ) {
+                LockDesktopBackdrop(
+                    dockSlots = dockTileCount,
+                    cover = { lockFilmCover.value },
+                    scroll = { dockState.scroll.value },
+                    collapse = dockCollapsePx,
+                    policyDefault = true,
+                    policyImage = childWallpaper?.image,
+                    policyFrosted = childWallpaper?.frosted,
+                )
+                LockDesktopIdentity(
+                    state = state,
+                    vm = vm,
+                    hosted = hosted,
+                    resumeTick = resumeTick,
+                    minutes = minutes,
+                    showPending = state.sessionState == SessionState.PENDING,
+                    // The panel covers the pill; hiding it keeps the glass free of the glyphs
+                    // underneath and keeps focus from falling back to it. The face is not under the
+                    // panel, so it stays drawn and only leaves focus search with the pill. The
+                    // member sheet does the same for both.
+                    statusInteractive = !guardPanelOpen && !dockState.moving &&
+                        !dockState.folderOpen && !dockState.dragging,
+                    statusFocus = guardFocus,
+                    statusDownFocus = firstActionFocus,
+                    onStatusClick = { guardPanelOpen = true },
+                    onStatusFocused = { actionFocused(LockAction.PARENT_UNLOCK, it) },
+                    onSubjectFocused = { subjectFocused = it },
+                    showTime = gridFocused,
+                    scroll = { dockState.scroll.value },
+                    collapsePx = dockCollapsePx,
+                    subjectSheetOpen = subjectSheetOpen,
+                    onSubjectSheetOpen = { subjectSheetOpen = true },
+                )
+                val dockOnFocused: (LockDockId) -> Unit = { id ->
                     val action = when (id) {
                         LockDockId.QUIZ -> LockAction.QUIZ
                         LockDockId.START -> startAction
                         LockDockId.PARENT -> LockAction.PARENT_UNLOCK
                     }
                     actionFocused(action, true)
-                },
-                onSelect = { id ->
+                }
+                val dockOnSelect: (LockDockId) -> Unit = { id ->
                     when (id) {
                         LockDockId.QUIZ -> {
                             focusedAction = null
                             quizTarget = null
                             QuizLaunchTarget.clear()
-                            if (entitlementBlocked) {
-                                blockedByMembership(null)
-                            } else {
-                                quizMode = true
+                            when {
+                                entitlementBlocked -> blockedByMembership(null)
+                                // The dock tile stays enabled while the local plan allows it;
+                                // a cloud refusal opens the choice card so the quiz row can
+                                // explain itself before the quiz page is entered.
+                                quizPreflightBlock != null && routePlan != null ->
+                                    openUnlockChoice(null, "unlock.choice.dock")
+                                else -> quizMode = true
                             }
                         }
                         LockDockId.START -> {
@@ -2228,33 +2314,65 @@ private fun PolicyLockScreen(
                             pinMode = true
                         }
                     }
-                },
-                onGatewayAppFocused = ::gatewayAppFocused,
-                onGatewayAppSelected = ::openGatewayApp,
-                onStudyAppFocused = ::studyAppFocused,
-                onStudyAppSelected = ::openStudyApp,
-                onUnlimitedAppFocused = ::unlimitedAppFocused,
-                onUnlimitedAppSelected = ::openUnlimitedApp,
-                firstFocus = firstActionFocus,
-                startFocus = startFocus,
-                state = dockState,
-                // Focusing the status badge or the face returns to the shelf, as Up on Home does.
-                resetFocus = pillFocused || subjectFocused,
-                // The fruit wheel is modal: keep every desktop tile out of focus search so a
-                // missed focus request cannot hand the D-pad back to the grid behind it.
-                interactive = !subjectSheetOpen && !fruitMode,
-                // The tiles name themselves now. An action message owns the line under the dock,
-                // so names step aside while it is showing instead of overlapping it.
-                showNames = actionText == null,
-                modifier = Modifier
-                    .align(Alignment.TopStart),
-            )
-            // Only an action message remains under the dock. It starts on the same left edge as
-            // the dock's first tile and the clock, just under the dock's glass, and never takes
-            // part in the row's layout, so a longer message cannot move the dock.
-            if (actionText != null) {
+                }
+                if (ProductTraits.isPhone) {
+                    // The phone shell arranges the same tiles by finger: hold to pick up, drop on
+                    // a tile to fold a folder, carry a folder's app out onto the desktop.
+                    PhoneLockDesktop(
+                        data = dockData,
+                        state = dockState,
+                        onFocused = dockOnFocused,
+                        onSelect = dockOnSelect,
+                        onGatewayAppFocused = ::gatewayAppFocused,
+                        onGatewayAppSelected = ::openGatewayApp,
+                        onStudyAppFocused = ::studyAppFocused,
+                        onStudyAppSelected = ::openStudyApp,
+                        onUnlimitedAppFocused = ::unlimitedAppFocused,
+                        onUnlimitedAppSelected = ::openUnlimitedApp,
+                        interactive = !subjectSheetOpen && !fruitMode,
+                        showNames = actionText == null && !dockState.moving,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                } else {
+                    LockDesktopDock(
+                        data = dockData,
+                        onFocused = dockOnFocused,
+                        onSelect = dockOnSelect,
+                        onGatewayAppFocused = ::gatewayAppFocused,
+                        onGatewayAppSelected = ::openGatewayApp,
+                        onStudyAppFocused = ::studyAppFocused,
+                        onStudyAppSelected = ::openStudyApp,
+                        onUnlimitedAppFocused = ::unlimitedAppFocused,
+                        onUnlimitedAppSelected = ::openUnlimitedApp,
+                        firstFocus = firstActionFocus,
+                        startFocus = startFocus,
+                        state = dockState,
+                        // Focusing the status badge or the face returns to the shelf, as Up on Home does.
+                        resetFocus = pillFocused || subjectFocused,
+                        // The fruit wheel is modal: keep every desktop tile out of focus search so a
+                        // missed focus request cannot hand the D-pad back to the grid behind it.
+                        interactive = !subjectSheetOpen && !fruitMode,
+                        // The tiles name themselves now. An action message or the move hint owns
+                        // the line under the dock, so names step aside instead of overlapping it.
+                        showNames = actionText == null && !dockState.moving,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+            }
+            // Only one line remains under the dock: the action message, or the move hint while an
+            // icon is picked up. It starts on the same left edge as the dock's first tile and the
+            // clock, just under the dock's glass, and never takes part in the row's layout, so a
+            // longer message cannot move the dock.
+            // While a folder is open or an icon is dragged by finger, the shelf line steps aside:
+            // it is not part of that gesture and would sit under the card or the ghost.
+            val hintText = when {
+                dockState.moving -> moveHint
+                dockState.folderOpen || dockState.dragging -> null
+                else -> actionText
+            }
+            if (hintText != null) {
                 BasicText(
-                    actionText,
+                    hintText,
                     style = LockCaptionText.copy(
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
@@ -2266,7 +2384,15 @@ private fun PolicyLockScreen(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset(x = LockDesktopStart, y = dockMetrics.hintTop)
-                        .width(848.dp)
+                        // PHONE-SEAM: the TV message box is as wide as its shelf; the phone
+                        // keeps the same two margins instead of running past the window.
+                        .width(
+                            if (ProductTraits.isPhone) {
+                                phoneWindowSize().first - LockDesktopStart * 2
+                            } else {
+                                848.dp
+                            },
+                        )
                         // It belongs to the shelf: down in the rows it fades away with the clock.
                         .graphicsLayer {
                             alpha = 1f - (dockState.scroll.value / dockCollapsePx * 1.6f)
@@ -2288,7 +2414,11 @@ private fun PolicyLockScreen(
                 onExitChildMode = {
                     guardPanelOpen = false
                     focusedAction = null
-                    pinPurpose = PinPurpose.UNLOCK
+                    pinPurpose = if (ProductTraits.isPhone) {
+                        PinPurpose.EXIT_CHILD_MODE
+                    } else {
+                        PinPurpose.UNLOCK
+                    }
                     entered = ""
                     error = null
                     pinMode = true
@@ -2312,6 +2442,7 @@ private fun PolicyLockScreen(
                     plan = choicePlan,
                     studyApps = choiceStudyApps,
                     quizFeatureAvailable = quizFeatureVisible,
+                    quizBlockMessage = quizPreflightBlock,
                     studyMinutes = state.studyEarnStudyMinutes,
                     fruitBalanceHundredths = state.fruitAvailableFruitHundredths,
                     fruitRateMinutes = state.fruitExchangeRateMinutesPerFruit,
@@ -2357,16 +2488,22 @@ private fun PolicyLockScreen(
                         null
                     },
                     onQuiz = {
-                        if (entitlementBlocked) {
-                            blockedByMembership(choiceTarget)
-                        } else {
-                            unlockChoiceMode = false
-                            unlockChoiceTarget = null
-                            unlockChoiceMessage = null
-                            // Settlement only carries a package, so the input target is armed here.
-                            if (choiceTarget == null) QuizLaunchTarget.armInputs()
-                            quizTarget = choiceTarget
-                            quizMode = true
+                        when {
+                            entitlementBlocked -> blockedByMembership(choiceTarget)
+                            // The row is already non-focusable while the cloud gate is closed;
+                            // this only covers a gate that changed between composition and
+                            // press. Same reason, never the quiz page.
+                            quizPreflightBlock != null ->
+                                directMessageText = quizPreflightBlock
+                            else -> {
+                                unlockChoiceMode = false
+                                unlockChoiceTarget = null
+                                unlockChoiceMessage = null
+                                // Settlement only carries a package, so the input target is armed here.
+                                if (choiceTarget == null) QuizLaunchTarget.armInputs()
+                                quizTarget = choiceTarget
+                                quizMode = true
+                            }
                         }
                     },
                     onStudy = { studyApp ->
@@ -2489,38 +2626,94 @@ private fun PolicyLockScreen(
                 showPending = state.sessionState == SessionState.PENDING,
                 showDetails = false,
             )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 56.dp)
-                    .width(360.dp)
-                    .graphicsLayer { alpha = if (verifying) 0.55f else 1f },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                LockOverlayPanel(
-                    durationMode = durationMode,
-                    pinMode = pinMode,
-                    pinPurpose = pinPurpose,
-                    selectedMinutes = selectedMinutes,
-                    pendingMinutes = pendingMinutes,
-                    entered = entered,
-                    errorText = errorText,
-                    onStep = { up -> selectedMinutes = stepManualDuration(selectedMinutes, up) },
-                    onDurationConfirm = {
-                        pendingMinutes = selectedMinutes
-                        pinPurpose = PinPurpose.MANUAL_START
-                        entered = ""
-                        error = null
-                        durationMode = false
-                        pinMode = true
-                    },
+            // PHONE-SEAM: the temporary exit asks for the admin PIN in the same small glass
+            // modal as the parent center's prompts. The lock screen's own pad fills the window
+            // and sits on the clock, which reads as a broken full-screen overlay on a phone.
+            val phoneExitPin = ProductTraits.isPhone && pinMode &&
+                pinPurpose == PinPurpose.EXIT_CHILD_MODE
+            if (phoneExitPin) {
+                PolicyExitChildModePinDialog(
+                    enteredLength = entered.length,
+                    errorRes = error,
+                    busy = verifying,
                     onDigit = ::type,
                     onErase = ::erase,
-                    onClosePinPad = ::closePinPad,
                     onRecovery = { recoveryMode = true },
-                    durationFocus = durationFocus,
-                    firstKeyFocus = firstKeyFocus,
+                    onDismiss = ::closePinPad,
                 )
+            } else {
+                // PHONE-SEAM: the TV pins the 360dp panel to the right of a 960dp canvas. A phone
+                // has no such room, so the same panel takes the window and centres vertically; TV
+                // keeps the right-side placement exactly.
+                val phoneOverlay = ProductTraits.isPhone
+                Column(
+                    modifier = if (phoneOverlay) {
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp)
+                            .graphicsLayer { alpha = if (verifying) 0.55f else 1f }
+                    } else {
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 56.dp)
+                            .width(360.dp)
+                            .graphicsLayer { alpha = if (verifying) 0.55f else 1f }
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = if (phoneOverlay) Arrangement.Center else Arrangement.Top,
+                ) {
+                    LockOverlayPanel(
+                        durationMode = durationMode,
+                        pinMode = pinMode,
+                        pinPurpose = pinPurpose,
+                        selectedMinutes = selectedMinutes,
+                        pendingMinutes = pendingMinutes,
+                        entered = entered,
+                        errorText = errorText,
+                        onStep = { up -> selectedMinutes = stepManualDuration(selectedMinutes, up) },
+                        onSetMinutes = { value -> selectedMinutes = value },
+                        onCancelDuration = {
+                            pendingMinutes = null
+                            durationMode = false
+                        },
+                        onDurationConfirm = {
+                            pendingMinutes = selectedMinutes
+                            pinPurpose = PinPurpose.MANUAL_START
+                            entered = ""
+                            error = null
+                            durationMode = false
+                            pinMode = true
+                        },
+                        onDigit = ::type,
+                        onErase = ::erase,
+                        onClosePinPad = ::closePinPad,
+                        onRecovery = { recoveryMode = true },
+                        durationFocus = durationFocus,
+                        firstKeyFocus = firstKeyFocus,
+                    )
+                }
+                // PHONE-SEAM: the PIN pad and the duration wheel float over the wallpaper with no
+                // dimmed area to tap, so touch gets the same top-right anchor as every other phone
+                // surface. It runs the pad's own close path (or the wheel's cancel), unchanged.
+                if (phoneOverlay && (pinMode || durationMode)) {
+                    PhoneCloseButton(
+                        enabled = !verifying,
+                        onClick = {
+                            if (durationMode) {
+                                pendingMinutes = null
+                                durationMode = false
+                            } else {
+                                closePinPad()
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            // Below the persistent local-guard badge that owns the very
+                            // top-right corner of the desktop wallpaper; overlapping it made
+                            // the two circles read as one broken control.
+                            .padding(top = 64.dp, end = 16.dp),
+                    )
+                }
             }
         } else {
         // The whole screen is Aerial's glass, edge to edge, so the frost stays visible instead of
@@ -2628,6 +2821,11 @@ private fun PolicyLockScreen(
                         entered = entered,
                         errorText = errorText,
                         onStep = { up -> selectedMinutes = stepManualDuration(selectedMinutes, up) },
+                        onSetMinutes = { value -> selectedMinutes = value },
+                        onCancelDuration = {
+                            pendingMinutes = null
+                            durationMode = false
+                        },
                         onDurationConfirm = {
                             pendingMinutes = selectedMinutes
                             pinPurpose = PinPurpose.MANUAL_START
@@ -2912,6 +3110,9 @@ private fun LockOverlayPanel(
     onRecovery: () -> Unit,
     durationFocus: FocusRequester,
     firstKeyFocus: FocusRequester,
+    /** PHONE-SEAM: direct wheel selection and Cancel for touch screens; TV leaves both null. */
+    onSetMinutes: ((Int) -> Unit)? = null,
+    onCancelDuration: (() -> Unit)? = null,
 ) {
     when {
         durationMode -> ManualDurationPicker(
@@ -2919,6 +3120,8 @@ private fun LockOverlayPanel(
             onStep = onStep,
             onConfirm = onDurationConfirm,
             focusRequester = durationFocus,
+            onSetMinutes = onSetMinutes,
+            onCancel = onCancelDuration,
         )
         pinMode -> {
             BasicText(
@@ -3006,6 +3209,12 @@ private fun ManualDurationPicker(
     onStep: (up: Boolean) -> Unit,
     onConfirm: () -> Unit,
     focusRequester: FocusRequester,
+    /**
+     * PHONE-SEAM: a touch screen taps a visible row or the chevrons directly and confirms with
+     * its own buttons; the TV keeps keys only and passes null.
+     */
+    onSetMinutes: ((Int) -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val selectedLabel = stringResource(R.string.policy_parent_minutes, minutes)
@@ -3032,7 +3241,14 @@ private fun ManualDurationPicker(
     )
     Spacer(Modifier.height(4.dp))
     BasicText(
-        stringResource(R.string.policy_manual_duration_hint),
+        // PHONE-SEAM: the touch hint names the arrows and the confirm button instead of keys.
+        stringResource(
+            if (ProductTraits.isPhone) {
+                R.string.policy_manual_duration_hint_touch
+            } else {
+                R.string.policy_manual_duration_hint
+            },
+        ),
         style = LockCaptionText.copy(
             color = Palette.SecondaryLabel,
             textAlign = TextAlign.Center,
@@ -3068,7 +3284,20 @@ private fun ManualDurationPicker(
             .focusable(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        DurationChevron(up = true, enabled = canGoUp)
+        // PHONE-SEAM: on a touch screen the arrows are the step control, so they get a
+        // finger-sized target and act on tap. TV keeps the decorative glyph and its keys.
+        if (ProductTraits.isPhone) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(enabled = canGoUp) { onStep(true) },
+                contentAlignment = Alignment.Center,
+            ) {
+                DurationChevron(up = true, enabled = canGoUp)
+            }
+        } else {
+            DurationChevron(up = true, enabled = canGoUp)
+        }
         Spacer(Modifier.height(2.dp))
         Box(
             modifier = Modifier.fillMaxWidth().height(LockWheelHeight),
@@ -3103,11 +3332,25 @@ private fun ManualDurationPicker(
             ) { value ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     for (offset in -2..2) {
+                        val item = value + offset * MANUAL_DURATION_STEP_MINUTES
+                        // PHONE-SEAM: the visible neighbour rows are already on screen; tapping
+                        // one selects it. TV passes no setter and keeps the wheel key-only.
+                        val setter = onSetMinutes
+                        val selectable = ProductTraits.isPhone && setter != null && offset != 0 &&
+                            item in MANUAL_DURATION_MIN_MINUTES..MANUAL_DURATION_MAX_MINUTES
                         Box(
-                            modifier = Modifier.fillMaxWidth().height(LockWheelRowHeight),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(LockWheelRowHeight)
+                                .then(
+                                    if (selectable) {
+                                        Modifier.clickable { setter(item) }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val item = value + offset * MANUAL_DURATION_STEP_MINUTES
                             if (item in MANUAL_DURATION_MIN_MINUTES..MANUAL_DURATION_MAX_MINUTES) {
                                 BasicText(
                                     stringResource(R.string.policy_parent_minutes, item),
@@ -3129,24 +3372,65 @@ private fun ManualDurationPicker(
             }
         }
         Spacer(Modifier.height(2.dp))
-        DurationChevron(up = false, enabled = canGoDown)
+        if (ProductTraits.isPhone) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable(enabled = canGoDown) { onStep(false) },
+                contentAlignment = Alignment.Center,
+            ) {
+                DurationChevron(up = false, enabled = canGoDown)
+            }
+        } else {
+            DurationChevron(up = false, enabled = canGoDown)
+        }
     }
     Spacer(Modifier.height(8.dp))
-    Row(
-        modifier = Modifier.width(360.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    if (ProductTraits.isPhone) {
+        // PHONE-SEAM: the remote's OK/Back are gone, so the wheel carries real Cancel and
+        // Confirm buttons; TV keeps its two caption labels exactly as before.
+        Row(
+            modifier = Modifier.widthIn(max = 360.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            onCancel?.let {
+                LockActionButton(
+                    label = stringResource(R.string.policy_back),
+                    onClick = it,
+                    width = 120.dp,
+                )
+            }
+            LockActionButton(
+                label = stringResource(R.string.policy_manual_duration_confirm),
+                onClick = onConfirm,
+                width = 170.dp,
+                primary = true,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
         BasicText(
             rangeText,
             style = LockCaptionText.copy(color = Palette.SecondaryLabel),
             maxLines = 1,
         )
-        BasicText(
-            stringResource(R.string.policy_manual_duration_cancel),
-            style = LockCaptionText.copy(color = Palette.SecondaryLabel),
-            maxLines = 1,
-        )
+    } else {
+        Row(
+            modifier = Modifier.width(360.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                rangeText,
+                style = LockCaptionText.copy(color = Palette.SecondaryLabel),
+                maxLines = 1,
+            )
+            BasicText(
+                stringResource(R.string.policy_manual_duration_cancel),
+                style = LockCaptionText.copy(color = Palette.SecondaryLabel),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -3290,7 +3574,9 @@ private fun LockClockIdentity(
  * the right side stays wallpaper. 600 dp leaves room for the longest translations, and the
  * paired last detail row keeps the block clear of a four-column dock plate.
  */
-private val LockDesktopColumnStart = LockDesktopStart
+// PHONE-SEAM: the phone's margin follows its window width, so this cannot be a plain constant.
+private val LockDesktopColumnStart: Dp
+    @Composable get() = LockDesktopStart
 private val LockDesktopColumnWidth = 600.dp
 private val LockDesktopDetailPairGap = 16.dp
 private val LockDesktopDetailPairWidth = 292.dp
@@ -4360,6 +4646,10 @@ private fun lockFooterText(
             stringResource(R.string.policy_lock_quiz_blocked_footer)
         quizState.bankState == "paused" ->
             stringResource(R.string.policy_lock_quiz_paused_footer)
+        // Only replace the empty footer; cached levels keep their normal ready copy while a
+        // background refresh runs.
+        quizState.cloudQuizSyncing ->
+            stringResource(R.string.policy_lock_quiz_syncing_footer)
         quizState.bankState != "ready" -> stringResource(R.string.policy_lock_quiz_empty_footer)
         quizState.source == QuizSource.CLOUD -> stringResource(R.string.policy_lock_quiz_remote_footer)
         else -> stringResource(R.string.policy_lock_quiz_local_footer)
@@ -4618,26 +4908,37 @@ private fun PolicyLockPrompt(message: Int, onDismiss: () -> Unit) {
     ) {
         PolicyParentBackdrop()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-        Column(
-            modifier = Modifier
-                .widthIn(max = 660.dp)
-                .liquidGlass(LockStageCorner)
-                .padding(horizontal = 36.dp, vertical = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText(
-                stringResource(message),
-                style = LockBodyText.copy(textAlign = TextAlign.Center),
-                modifier = Modifier.widthIn(max = 560.dp),
-            )
-            Spacer(Modifier.height(18.dp))
-            LockActionButton(
-                label = stringResource(R.string.policy_back),
-                onClick = onDismiss,
-                width = 200.dp,
-                primary = true,
-                focusRequester = focus,
-            )
+        Box {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 660.dp)
+                    .liquidGlass(LockStageCorner)
+                    .padding(horizontal = 36.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BasicText(
+                    stringResource(message),
+                    style = LockBodyText.copy(textAlign = TextAlign.Center),
+                    modifier = Modifier.widthIn(max = 560.dp),
+                )
+                Spacer(Modifier.height(18.dp))
+                LockActionButton(
+                    label = stringResource(R.string.policy_back),
+                    onClick = onDismiss,
+                    width = 200.dp,
+                    primary = true,
+                    focusRequester = focus,
+                )
+            }
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = true,
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
+                )
+            }
         }
     }
 }

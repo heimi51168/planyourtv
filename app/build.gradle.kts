@@ -168,7 +168,7 @@ android {
         // Raise productRevision for each product release; never reuse or decrease it.
         val aerialVersionName = "2.22"
         val aerialVersionCode = 174
-        val productRevision = 0
+        val productRevision = 1
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"
@@ -193,6 +193,9 @@ android {
         buildConfigField("String", "TV_MQTT_CLIENT_PREFIX", buildConfigString(tvMqttClientPrefix))
         buildConfigField("boolean", "OFFICIAL_BUILD", tvOfficialBuild.toString())
         buildConfigField("String", "APP_RECORD_NUMBER", buildConfigString(tvAppRecordNumber))
+        // PHONE-SEAM: the phone flavor reuses the TV Compose UI under a separate identity; every
+        // TV path must keep the exact behaviour it has when this is false.
+        buildConfigField("boolean", "PHONE_SHELL", "false")
     }
 
     // A call newer than minSdk fails the release build (lintVital runs with assembleRelease):
@@ -211,6 +214,13 @@ android {
         create("guard") {
             dimension = "home"
             versionNameSuffix = "-guard"
+        }
+        // PHONE-SEAM: phone / tablet shell. Same Compose UI and policy wiring as the TV app,
+        // portrait touch-first manifest (src/phone) and a separate installable identity.
+        create("phone") {
+            dimension = "home"
+            applicationId = "com.planyourtv.phone"
+            buildConfigField("boolean", "PHONE_SHELL", "true")
         }
     }
 
@@ -235,6 +245,40 @@ android {
                 keyPassword = p.getProperty("keyPassword")
             }
         }
+    }
+
+    // PHONE-SEAM: the phone shell has its own release identity (feasibility §3.8): a leaked TV
+    // key must not make phone upgrades untrusted, and vice versa. The official material is
+    // committed to this private repo under signing/phone/ and restored into local/ by
+    // tools/restore_phone_signing.sh (build_local_network.sh does it automatically for the phone
+    // flavor). Without local/phone-signing.properties the phone release falls back to the debug
+    // key and must not be distributed; build_local_network.sh rejects that in pro. The
+    // providers.fileContents() read keeps the configuration cache honest when the file appears
+    // or changes in a warm remote workspace. Only the phone flavor is switched; standard and
+    // guard keep the aerial/debug release key above. The override is applied per variant in
+    // androidComponents (onVariants): the release build type pins aerial/debug, and a
+    // flavor-level signingConfig loses to the build type, so only ApplicationVariant
+    // .signingConfig.setConfig() actually swaps the key for phoneRelease.
+    val phoneSigningFile = providers.fileContents(
+        rootProject.layout.projectDirectory.file("local/phone-signing.properties"),
+    ).asText
+    val phoneSigningValues = Properties().apply {
+        runCatching { phoneSigningFile.orNull?.let { load(StringReader(it)) } }
+    }
+    val phoneSigningStore = phoneSigningValues.getProperty("storeFile")
+    signingConfigs {
+        if (phoneSigningStore != null) {
+            create("phone") {
+                storeFile = rootProject.file("local/$phoneSigningStore")
+                storePassword = phoneSigningValues.getProperty("storePassword")
+                keyAlias = phoneSigningValues.getProperty("keyAlias")
+                keyPassword = phoneSigningValues.getProperty("keyPassword")
+            }
+        }
+    }
+    // Kept as documentation of intent; the effective override happens in onVariants below.
+    signingConfigs.findByName("phone")?.let {
+        productFlavors.getByName("phone").signingConfig = it
     }
 
     buildTypes {
@@ -285,6 +329,9 @@ dependencies {
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
+    // Android's org.json is a stub on the JVM unit-test classpath. The phone vendor catalog
+    // tests parse the shipped table in plain JVM tests, so use the reference implementation.
+    testImplementation("org.json:json:20231013")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // Compose 1.9.5, the last release that runs on Android 5.0 (1.10 raised minSdk to 23).
     val composeBom = platform("androidx.compose:compose-bom:2025.11.01")
@@ -353,6 +400,15 @@ abstract class DexMetadataAssets : DefaultTask() {
 
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
+        // PHONE-SEAM: phoneRelease signs with the phone key even though the release build type
+        // pins aerial/debug (build-type signing wins over flavor signing). setConfig() is the
+        // supported variant API for overriding the key per variant; standard/guard are
+        // untouched and keep the TV key.
+        if (variant.flavorName == "phone") {
+            android.signingConfigs.findByName("phone")?.let { config ->
+                variant.signingConfig.setConfig(config)
+            }
+        }
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val task = tasks.register<DexMetadataAssets>("${variant.name}DexMetadataAssets") {
             dependsOn("compile${name}ArtProfile")
@@ -361,5 +417,35 @@ androidComponents {
             versionCode.set(variant.outputs.single().versionCode.map { it ?: 0 })
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, DexMetadataAssets::outputDir)
+    }
+}
+
+// The phone shell is a companion install, so it must stay small: the budget is 12 MiB
+// (measured 11.0 MiB with R8). Failing the build beats silently shipping an oversized APK.
+// Dev fast builds skip R8 and are bulkier by design; they are iteration artifacts, not
+// release candidates, so the gate only guards the minified release pipeline.
+tasks.matching { it.name == "assemblePhoneRelease" }.configureEach {
+    if (!tvFastDev) {
+        // Capture plain values (not script properties) so the action stays serializable
+        // under the configuration cache.
+        val apkDir = layout.buildDirectory.dir("outputs/apk/phone/release").get().asFile
+        val limitBytes = 12L * 1024 * 1024
+        doLast {
+            val apks = apkDir
+                .listFiles { file -> file.isFile && file.extension == "apk" }
+                .orEmpty()
+            if (apks.isEmpty()) {
+                throw GradleException("No phone release APK was produced in $apkDir")
+            }
+            apks.forEach { apk ->
+                if (apk.length() > limitBytes) {
+                    throw GradleException(
+                        "Phone release APK ${apk.name} is ${apk.length()} bytes; " +
+                            "the budget is $limitBytes bytes (12 MiB)",
+                    )
+                }
+                logger.lifecycle("Phone release APK ${apk.name} is ${apk.length()} bytes (budget $limitBytes)")
+            }
+        }
     }
 }

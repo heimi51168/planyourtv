@@ -1,9 +1,9 @@
 # Build from source
 
 The project is a standard Gradle Android build. It produces an Android TV app for Android 5.0
-(API 21) and newer. Public TV releases contain only the `standard` and `guard` flavors; Android 4.x
-and the former Lite APK are no longer supported or published. The optional phone shell in `parent/`
-is a separate app with its own release.
+(API 21) and newer. Public releases contain the `standard` and `guard` TV flavors plus a `phone`
+flavor for phones/tablets; Android 4.x and the former Lite APK are no longer supported or
+published. The optional parent shell in `parent/` is a separate app with its own release.
 
 ## Requirements
 
@@ -47,6 +47,7 @@ Release, for installation on a TV:
 ```bash
 ./gradlew :app:assembleStandardRelease
 ./gradlew :app:assembleGuardRelease
+./gradlew :app:assemblePhoneRelease
 ```
 
 Outputs:
@@ -54,20 +55,34 @@ Outputs:
 ```text
 app/build/outputs/apk/standard/release/app-standard-release.apk
 app/build/outputs/apk/guard/release/app-guard-release.apk
+app/build/outputs/apk/phone/release/app-phone-release.apk
 ```
 
 The `standard` and `guard` flavors contain the same code. `standard` declares a home activity.
 `guard` omits that declaration for firmware that refuses to install a third-party launcher and
-takes over Home through accessibility instead. See [INSTALL.md](INSTALL.md).
+takes over Home through accessibility instead. `phone` reuses the same desktop for phones and
+tablets, under the separate package `com.planyourtv.phone`. See [INSTALL.md](INSTALL.md).
 
 Release builds enable R8 shrinking and resource shrinking and run Android lint's fatal API checks.
 A debug build is noticeably slower on television hardware; use a release build for any real test.
 
-## Phone shell (optional)
+## Phone/tablet flavor and parent shell
 
-`parent/` is a separate application that opens the TV's local Parent Center page on an Android
-phone (Android 7.0 / API 24 and newer). It is a browser shell and a separate app, not a TV flavor.
-When published, it is an optional additional asset in the same release as the TV APKs:
+The `phone` flavor is the full PlanYourTV desktop for phones and tablets (Android 5.0 / API 21 and
+newer), packaged as `com.planyourtv.phone` with its own release key. The optional `parent/`
+application is different: it is a browser shell that opens the TV's local Parent Center page on
+an Android 7.0 / API 24+ phone. When published, both are optional additional assets in the same
+release as the TV APKs.
+
+```bash
+./gradlew :app:assemblePhoneRelease
+```
+
+Output:
+
+```text
+app/build/outputs/apk/phone/release/app-phone-release.apk
+```
 
 ```bash
 ./gradlew :parent:assembleDebug
@@ -82,16 +97,20 @@ parent/build/outputs/apk/debug/parent-debug.apk
 parent/build/outputs/apk/release/parent-release.apk
 ```
 
-The parent release build reads `local/parent-signing.properties`, separate from the TV app's
-`local/signing.properties`. Without it, a local release build falls back to the debug key and is not
-suitable for distribution. Official builds must use a stable parent-only key. The official optional
-build is served from `https://planyourtv.me/download/planyourtv-parent.apk`; see
+The `phone` release reads `local/phone-signing.properties`; the parent release reads
+`local/parent-signing.properties`. Both are separate from the TV app's `local/signing.properties`.
+Without the matching file, a local release build falls back to the debug key and is not suitable
+for distribution. Official builds must use stable, per-package keys. The official phone/tablet
+build is served from `https://planyourtv.me/download/planyourtv-phone.apk`; the optional parent
+build is served from `https://planyourtv.me/download/planyourtv-parent.apk`. See
 [PARENT-APP.md](PARENT-APP.md) for pairing, supported browser behavior, and limitations.
 
 ## Signing
 
-The TV app's release build reads `local/signing.properties` when it exists. The optional parent app
-uses its own `local/parent-signing.properties`; see [PARENT-APP.md](PARENT-APP.md).
+The TV app's release build reads `local/signing.properties` when it exists. The `phone` flavor
+reads its own `local/phone-signing.properties`, and the optional parent app uses
+`local/parent-signing.properties`; see [PARENT-APP.md](PARENT-APP.md). All three keys are
+separate, so one package cannot update over another.
 
 ```properties
 storeFile=planyourtv-release.jks
@@ -133,7 +152,7 @@ The version follows the Aerial base version:
 
 - `versionCode = Aerial versionCode * 1000 + productRevision`
 - `versionName = "<Aerial version>.<productRevision padded to 3>"`
-- The community baseline is `2.22.000` / `174000`, based on Aerial 2.22 / 174.
+- The community baseline is `2.22.001` / `174001`, based on Aerial 2.22 / 174.
 
 When rebasing on a newer Aerial release, update the Aerial version in `app/build.gradle.kts` and
 reset the revision to 0. For each later product release, increase the revision by one. Never reuse

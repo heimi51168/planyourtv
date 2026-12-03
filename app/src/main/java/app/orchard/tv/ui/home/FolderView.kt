@@ -62,6 +62,10 @@ fun FolderView(
     tileH: Dp,
     gap: Dp,
     columns: Int,
+    /** Side padding; Home passes its own margin so a phone folder keeps the same row width. */
+    margin: Dp = 56.dp,
+    /** PHONE-SEAM: name every app under its icon, as on the phone home. */
+    nameAlways: Boolean = false,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onLongPress: (AppEntry, Rect?) -> Unit,
     onDismiss: () -> Unit,
@@ -134,7 +138,7 @@ fun FolderView(
                     .onPlaced { window = it }
                     .verticalScroll(scroll)
                     // Room around the grid for a focused tile's zoom and its name.
-                    .padding(start = 56.dp, end = 56.dp, top = 56.dp, bottom = 48.dp),
+                    .padding(start = margin, end = margin, top = 56.dp, bottom = 48.dp),
             ) {
                 BasicText(
                     shownName, style = Type.LargeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -160,6 +164,7 @@ fun FolderView(
                                 // While an app moves, a tap opens nothing (OK ends the move on Home's keys).
                                 onClick = { bounds -> if (movingKey == null) onLaunch(app, bounds) },
                                 onLongPress = { bounds -> if (movingKey == null) { menuKey = app.key; onLongPress(app, bounds) } },
+                                nameAlways = nameAlways,
                             )
                         }
                     }

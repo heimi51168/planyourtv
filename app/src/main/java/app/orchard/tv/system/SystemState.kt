@@ -20,6 +20,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.guard.HomeGuardService
 
@@ -377,7 +378,12 @@ object SystemProbe {
     fun guardSettingsIntent(context: Context): Intent? = resolvable(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
     fun homeSettingsIntent(context: Context): Intent? =
-        if (BuildConfig.FLAVOR == "standard") resolvable(context, Intent(Settings.ACTION_HOME_SETTINGS)) else null
+        // PHONE-SEAM: the phone flavor is a Home too, so the same picker matters there.
+        if (BuildConfig.FLAVOR == "standard" || ProductTraits.isPhone) {
+            resolvable(context, Intent(Settings.ACTION_HOME_SETTINGS))
+        } else {
+            null
+        }
 
     fun revivalSettingsIntent(context: Context): Intent? =
         resolvable(context, Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))

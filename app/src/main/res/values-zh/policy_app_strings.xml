@@ -22,6 +22,8 @@
     <string name="policy_manual_pin_note">输入设备管理员密码后立即开始本次 %1$d 分钟使用。</string>
     <string name="policy_manual_choose_duration">选择本次时长</string>
     <string name="policy_manual_duration_hint">上下键调整，每次 5 分钟；按 OK 输入设备管理员密码，通过后立即开始并计入今日已用。</string>
+    <string name="policy_manual_duration_hint_touch">点按上下箭头调整，每次 5 分钟；点「确认」输入设备管理员密码，通过后立即开始并计入今日已用。</string>
+    <string name="policy_manual_duration_confirm">确认</string>
     <string name="policy_manual_duration_range">范围 %1$d–%2$d 分钟</string>
     <string name="policy_manual_duration_min">最少 %1$d 分钟</string>
     <string name="policy_manual_duration_max">最多 %1$d 分钟</string>
@@ -44,6 +46,7 @@
     <string name="policy_quiz_source_cloud">题目来源：云端题库</string>
     <string name="policy_quiz_scope_label">选择关卡</string>
     <string name="policy_quiz_level_hint">按上下键切换关卡</string>
+    <string name="policy_quiz_level_tap_hint">滑动切换 · 点按中间关卡开始</string>
     <string name="policy_quiz_key_ok">OK</string>
     <string name="policy_quiz_preparing">正在准备本轮闯关…</string>
     <string name="policy_quiz_back_hint">退出</string>
@@ -99,6 +102,7 @@
     <string name="policy_quiz_points_hint_duration">答对可获得 %1$s</string>
     <string name="policy_quiz_server_hint">答对可解锁观看时间，答错或超时按练习规则计分</string>
     <string name="policy_quiz_question_scroll_hint">按上下键滚动，查看完整题目和选项</string>
+    <string name="policy_quiz_question_scroll_hint_touch">点按喇叭可朗读题目</string>
     <string name="policy_quiz_read_aloud">朗读</string>
     <string name="policy_quiz_stop_reading">停止朗读</string>
     <string name="policy_quiz_speaking_hint">正在朗读，按停止按钮可静音</string>
@@ -107,6 +111,7 @@
     <string name="policy_quiz_confirm_answer">确认答案</string>
     <string name="policy_quiz_select_at_least_one">请至少选择一项再确认</string>
     <string name="policy_quiz_feedback_scroll_hint">按上下键阅读，到顶部按上键可朗读</string>
+    <string name="policy_quiz_feedback_scroll_hint_touch">点按喇叭可朗读解析</string>
     <string name="policy_quiz_feedback_continue">原来是这样，我学会了</string>
     <string name="policy_quiz_feedback_wait">%1$d 秒后可继续</string>
     <string name="policy_quiz_view_result">查看闯关结果</string>
@@ -216,6 +221,8 @@
     <string name="policy_quiz_reason_source_unsupported">当前答题来源暂不可用</string>
     <string name="policy_quiz_reason_generic">请稍后再试</string>
     <string name="policy_quiz_loading">正在读取闯关…</string>
+    <string name="policy_route_quiz_syncing">正在同步云端题库，请稍候…</string>
+    <string name="policy_lock_quiz_syncing_footer">娱乐应用 · 正在同步云端题库</string>
     <string name="policy_quiz_cloud_kicker">答题闯关 · 云端题库</string>
     <string name="policy_quiz_cloud_title">正在准备本轮题目</string>
     <string name="policy_quiz_cloud_body">这台电视已绑定家庭，题目将从云端题库获取。加载期间请保持电视联网。</string>
@@ -320,6 +327,7 @@
     <string name="policy_fruit_minutes">本次可用 %1$d 分钟</string>
     <string name="policy_fruit_max">本次最多 %1$d 果，共 %2$d 分钟</string>
     <string name="policy_fruit_no_refund">开始兑换后，提前结束不退还果实。</string>
+    <string name="policy_fruit_confirm">兑换并开始</string>
     <string name="policy_fruit_ok">按 OK 兑换并开始</string>
     <string name="policy_fruit_cancel">返回</string>
     <string name="policy_fruit_changed">果实账户已变化，请重新选择</string>
@@ -463,6 +471,7 @@
     <string name="policy_switch_pending">请先在手机 App 取消待开始的云端时间。</string>
     <string name="policy_switch_need_network">请先联网结束云端计时。</string>
     <string name="policy_switch_failed">切换失败，当前模式未改变。</string>
+    <string name="policy_switch_bound_cloud_only">已绑定家庭，答题只能使用云端模式；解绑后才可切换本地模式</string>
     <string name="cc_parent_control">家长中心</string>
 
     <string name="policy_cloud_need_grant_title">请在优小贝果园兑换屏幕时间</string>

@@ -352,6 +352,77 @@ class QuizConfigDocumentStoreTest {
     }
 
     @Test
+    fun syncStateRoundTripsRejectionDetails() {
+        core.ensureLocalDocument(now)
+        assertTrue(
+            core.saveSyncState(
+                9,
+                QuizDocSyncState(
+                    state = "UNSUPPORTED",
+                    lastError = "QUESTION_COUNT_EXCEEDS_CAPABILITY",
+                    lastErrorMessage = "本轮 31 道题超过电视端上限 10 道",
+                    errorField = "questionCount",
+                    requested = 31,
+                    max = 10,
+                    cacheSchemaVersion = 2,
+                    activeSource = "CLOUD",
+                ),
+            ),
+        )
+
+        val state = core.syncState(9)!!
+        assertEquals("本轮 31 道题超过电视端上限 10 道", state.lastErrorMessage)
+        assertEquals("questionCount", state.errorField)
+        assertEquals(31, state.requested)
+        assertEquals(10, state.max)
+        assertEquals(2, state.cacheSchemaVersion)
+        assertEquals("CLOUD", state.activeSource)
+    }
+
+    @Test
+    fun cacheSchemaEpochDropsCloudCacheAndKeepsLocalDocument() {
+        val local = (core.ensureLocalDocument(now) as QuizDocLoadResult.Ok).document
+        assertTrue(core.activateCloud(7, cloudDocument(learnerId = 7, revision = 3)))
+        assertTrue(
+            core.saveSyncState(7, QuizDocSyncState(state = "BOUND_SYNCED", baseRevision = 3)),
+        )
+
+        assertEquals(QuizDocCacheSchemaResult.Ok, core.ensureCacheSchema(bound = true))
+
+        // The active pointer itself is gone. activeDocument() is not asserted here: the
+        // test runtime is unbound, where it legitimately falls back to the local document.
+        assertNull(TvStore.getString(KEY_ACTIVE))
+        assertNull(TvStore.getString(KEY_ACTIVE_LEARNER))
+        assertNull(core.cloudDocument(7))
+        assertTrue(core.cloudLearnerIds().isEmpty())
+        assertNull(core.syncState(7))
+        assertEquals(QuizConfigDocumentStore.CACHE_SCHEMA_VERSION, core.cacheSchemaVersion())
+        // The local document is a separate contract and must survive the epoch reset.
+        val reopened = core.localDocument()
+        assertNotNull(reopened)
+        assertEquals(local.etag, reopened!!.etag)
+        assertEquals(local.revision, reopened.revision)
+
+        // Already at the target epoch: a second pass is a no-op and keeps the local doc.
+        assertEquals(QuizDocCacheSchemaResult.Ok, core.ensureCacheSchema(bound = true))
+        assertNotNull(core.localDocument())
+    }
+
+    @Test
+    fun cacheSchemaEpochKeepsActivePointerWhenUnbound() {
+        core.ensureLocalDocument(now)
+        assertTrue(core.activateCloud(7, cloudDocument(learnerId = 7, revision = 3)))
+
+        assertEquals(QuizDocCacheSchemaResult.Ok, core.ensureCacheSchema(bound = false))
+
+        // Unbound execution may still be reading the last activated document; only the
+        // stale envelopes/sync states are dropped, the local document stays as well.
+        assertNotNull(core.activeDocument())
+        assertNull(core.cloudDocument(7))
+        assertEquals(QuizConfigDocumentStore.CACHE_SCHEMA_VERSION, core.cacheSchemaVersion())
+    }
+
+    @Test
     fun updateLevelsWritesLocalPrefixedLevelsAndProjectsThemBack() {
         core.ensureLocalDocument(now)
         val level = testLevel()
@@ -417,6 +488,7 @@ class QuizConfigDocumentStoreTest {
             KEY_ACTIVE,
             KEY_CLOUD_INDEX,
             KEY_SYNC_INDEX,
+            KEY_CACHE_SCHEMA,
             KEY_INSTALL_ID,
             KEY_MIGRATED,
             KEY_UNREADABLE,
@@ -434,8 +506,10 @@ class QuizConfigDocumentStoreTest {
     private companion object {
         private const val KEY_LOCAL = "quiz.doc.local"
         private const val KEY_ACTIVE = "quiz.doc.active"
+        private const val KEY_ACTIVE_LEARNER = "quiz.doc.active.learner"
         private const val KEY_CLOUD_INDEX = "quiz.doc.cloud.index"
         private const val KEY_SYNC_INDEX = "quiz.doc.sync.index"
+        private const val KEY_CACHE_SCHEMA = "quiz.doc.cache.schema"
         private const val KEY_INSTALL_ID = "quiz.doc.installId"
         private const val KEY_MIGRATED = "quiz.feedbackVoiceHoldMigrated.v1"
         private const val KEY_UNREADABLE = "quiz.doc.unreadable.v1"

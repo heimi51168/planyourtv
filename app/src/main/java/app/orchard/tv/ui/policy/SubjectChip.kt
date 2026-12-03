@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.policy.FamilyAvatarStore
 import com.planyourtv.runtime.FamilyHub
@@ -75,6 +76,7 @@ import app.orchard.tv.policy.PolicyCloud
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SubjectSwitcher
 import app.orchard.tv.policy.SwitchProtectionSettings
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.liquidGlass
@@ -327,48 +329,59 @@ internal fun SubjectProfileOverlay(
             .consumeTaps(),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 520.dp)
-                .liquidGlass(26.dp)
-                .padding(horizontal = 36.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MemberAvatar(member, Modifier.size(92.dp))
-            BasicText(
-                member.displayName,
-                style = Type.LargeTitle.copy(fontSize = 24.sp),
-            )
-            BasicText(
-                stringResource(
-                    if (member.source == MemberSource.CLOUD) {
-                        R.string.policy_subject_cloud
-                    } else {
-                        R.string.policy_subject_local
-                    }
-                ),
-                style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
-            )
-            Spacer(Modifier.height(2.dp))
-            BasicText(
-                stringResource(R.string.policy_subject_web_hint),
-                style = Type.Body.copy(fontSize = 15.sp, color = Palette.Label),
-            )
-            if (showSingleHint) {
+        Box {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .liquidGlass(26.dp)
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MemberAvatar(member, Modifier.size(92.dp))
                 BasicText(
-                    stringResource(R.string.policy_subject_single_hint),
+                    member.displayName,
+                    style = Type.LargeTitle.copy(fontSize = 24.sp),
+                )
+                BasicText(
+                    stringResource(
+                        if (member.source == MemberSource.CLOUD) {
+                            R.string.policy_subject_cloud
+                        } else {
+                            R.string.policy_subject_local
+                        }
+                    ),
                     style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
                 )
+                Spacer(Modifier.height(2.dp))
+                BasicText(
+                    stringResource(R.string.policy_subject_web_hint),
+                    style = Type.Body.copy(fontSize = 15.sp, color = Palette.Label),
+                )
+                if (showSingleHint) {
+                    BasicText(
+                        stringResource(R.string.policy_subject_single_hint),
+                        style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                LockButton(
+                    label = stringResource(R.string.policy_parent_close),
+                    onClick = onDismiss,
+                    width = 200.dp,
+                    focusRequester = closeFocus,
+                    primary = true,
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            LockButton(
-                label = stringResource(R.string.policy_parent_close),
-                onClick = onDismiss,
-                width = 200.dp,
-                focusRequester = closeFocus,
-                primary = true,
-            )
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = true,
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
+                )
+            }
         }
     }
 }
@@ -603,141 +616,152 @@ internal fun SubjectSwitchOverlay(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .liquidGlass(26.dp)
-                    .padding(horizontal = 32.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (phase == SubjectSwitchPhase.LIST) {
-                    BasicText(
-                        stringResource(R.string.policy_subject_switch_title),
-                        style = Type.LargeTitle.copy(fontSize = 22.sp),
-                    )
-                    BasicText(
-                        protectionHint,
-                        style = Type.Caption.copy(
-                            fontSize = 13.sp,
-                            color = Palette.SecondaryLabel,
-                            textAlign = TextAlign.Center,
-                        ),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 250.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        members.forEachIndexed { index, member ->
-                            MemberRow(
-                                member = member,
-                                current = member.userId == currentId,
-                                // Every row stays focusable, the active member included;
-                                // choosing the current member just closes the sheet.
-                                enabled = unavailable == null && !busy,
-                                focusRequester = if (index == firstSwitchTarget) firstFocus else null,
-                                onClick = {
-                                    if (member.userId == currentId) onDismiss() else start(member)
+            Box {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .liquidGlass(26.dp)
+                        .padding(horizontal = 32.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (phase == SubjectSwitchPhase.LIST) {
+                        BasicText(
+                            stringResource(R.string.policy_subject_switch_title),
+                            style = Type.LargeTitle.copy(fontSize = 22.sp),
+                        )
+                        BasicText(
+                            protectionHint,
+                            style = Type.Caption.copy(
+                                fontSize = 13.sp,
+                                color = Palette.SecondaryLabel,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 250.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            members.forEachIndexed { index, member ->
+                                MemberRow(
+                                    member = member,
+                                    current = member.userId == currentId,
+                                    // Every row stays focusable, the active member included;
+                                    // choosing the current member just closes the sheet.
+                                    enabled = unavailable == null && !busy,
+                                    focusRequester = if (index == firstSwitchTarget) firstFocus else null,
+                                    onClick = {
+                                        if (member.userId == currentId) onDismiss() else start(member)
+                                    },
+                                )
+                            }
+                        }
+                        when {
+                            busy -> BasicText(
+                                stringResource(R.string.policy_subject_switching),
+                                style = Type.Caption.copy(
+                                    fontSize = 13.sp,
+                                    color = Palette.SecondaryLabel,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            )
+                            unavailable != null -> BasicText(
+                                stringResource(unavailable),
+                                style = Type.Caption.copy(
+                                    fontSize = 13.sp,
+                                    color = Palette.SecondaryLabel,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            )
+                        }
+                        error?.let { message ->
+                            BasicText(
+                                stringResource(message),
+                                style = Type.Caption.copy(
+                                    fontSize = 13.sp,
+                                    color = Palette.Red,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            )
+                        }
+                        LockButton(
+                            label = stringResource(R.string.policy_parent_close),
+                            onClick = onDismiss,
+                            width = 200.dp,
+                            focusRequester = if (unavailable != null || firstSwitchTarget < 0) {
+                                firstFocus
+                            } else {
+                                null
+                            },
+                            primary = unavailable != null,
+                            enabled = !busy,
+                        )
+                    } else {
+                        target?.let { MemberAvatar(it, Modifier.size(64.dp)) }
+                        BasicText(
+                            target?.let {
+                                stringResource(
+                                    R.string.policy_subject_switch_pin_title,
+                                    it.displayName,
+                                )
+                            } ?: stringResource(R.string.policy_subject_switch_title),
+                            style = Type.LargeTitle.copy(
+                                fontSize = 20.sp,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                            repeat(MemberPin.LENGTH) { index ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (index < entered.length) {
+                                                Palette.Label
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .border(1.5.dp, Palette.Label, CircleShape),
+                                )
+                            }
+                        }
+                        BasicText(
+                            error?.let { stringResource(it) }
+                                ?: if (busy) stringResource(R.string.policy_subject_switching) else " ",
+                            style = Type.Caption.copy(
+                                fontSize = 13.sp,
+                                color = if (busy) Palette.SecondaryLabel else Palette.Red,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
+                        if (!busy) {
+                            PinKeypad(
+                                onDigit = ::type,
+                                onErase = ::erase,
+                                firstKeyFocus = firstFocus,
+                                leftKeyLabel = stringResource(R.string.policy_back),
+                                onLeftKey = {
+                                    phase = SubjectSwitchPhase.LIST
+                                    entered = ""
+                                    error = null
                                 },
                             )
                         }
                     }
-                    when {
-                        busy -> BasicText(
-                            stringResource(R.string.policy_subject_switching),
-                            style = Type.Caption.copy(
-                                fontSize = 13.sp,
-                                color = Palette.SecondaryLabel,
-                                textAlign = TextAlign.Center,
-                            ),
-                        )
-                        unavailable != null -> BasicText(
-                            stringResource(unavailable),
-                            style = Type.Caption.copy(
-                                fontSize = 13.sp,
-                                color = Palette.SecondaryLabel,
-                                textAlign = TextAlign.Center,
-                            ),
-                        )
-                    }
-                    error?.let { message ->
-                        BasicText(
-                            stringResource(message),
-                            style = Type.Caption.copy(
-                                fontSize = 13.sp,
-                                color = Palette.Red,
-                                textAlign = TextAlign.Center,
-                            ),
-                        )
-                    }
-                    LockButton(
-                        label = stringResource(R.string.policy_parent_close),
-                        onClick = onDismiss,
-                        width = 200.dp,
-                        focusRequester = if (unavailable != null || firstSwitchTarget < 0) {
-                            firstFocus
-                        } else {
-                            null
-                        },
-                        primary = unavailable != null,
+                }
+                if (ProductTraits.isPhone) {
+                    PhoneCloseButton(
                         enabled = !busy,
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp),
                     )
-                } else {
-                    target?.let { MemberAvatar(it, Modifier.size(64.dp)) }
-                    BasicText(
-                        target?.let {
-                            stringResource(
-                                R.string.policy_subject_switch_pin_title,
-                                it.displayName,
-                            )
-                        } ?: stringResource(R.string.policy_subject_switch_title),
-                        style = Type.LargeTitle.copy(
-                            fontSize = 20.sp,
-                            textAlign = TextAlign.Center,
-                        ),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        repeat(MemberPin.LENGTH) { index ->
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (index < entered.length) {
-                                            Palette.Label
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                    )
-                                    .border(1.5.dp, Palette.Label, CircleShape),
-                            )
-                        }
-                    }
-                    BasicText(
-                        error?.let { stringResource(it) }
-                            ?: if (busy) stringResource(R.string.policy_subject_switching) else " ",
-                        style = Type.Caption.copy(
-                            fontSize = 13.sp,
-                            color = if (busy) Palette.SecondaryLabel else Palette.Red,
-                            textAlign = TextAlign.Center,
-                        ),
-                    )
-                    if (!busy) {
-                        PinKeypad(
-                            onDigit = ::type,
-                            onErase = ::erase,
-                            firstKeyFocus = firstFocus,
-                            leftKeyLabel = stringResource(R.string.policy_back),
-                            onLeftKey = {
-                                phase = SubjectSwitchPhase.LIST
-                                entered = ""
-                                error = null
-                            },
-                        )
-                    }
                 }
             }
         }
@@ -769,40 +793,51 @@ internal fun CloudSubjectProfileOverlay(
                 .consumeTaps(),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .liquidGlass(26.dp)
-                    .padding(horizontal = 36.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CloudMemberAvatar(
-                    name = member.name,
-                    avatarUrl = member.avatarUrl,
-                    modifier = Modifier.size(92.dp),
-                )
-                BasicText(
-                    member.name,
-                    style = Type.LargeTitle.copy(fontSize = 24.sp),
-                )
-                BasicText(
-                    stringResource(R.string.policy_subject_cloud),
-                    style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
-                )
-                Spacer(Modifier.height(2.dp))
-                BasicText(
-                    stringResource(R.string.policy_subject_garden_hint),
-                    style = Type.Body.copy(fontSize = 15.sp, color = Palette.Label),
-                )
-                Spacer(Modifier.height(8.dp))
-                LockButton(
-                    label = stringResource(R.string.policy_parent_close),
-                    onClick = onDismiss,
-                    width = 200.dp,
-                    focusRequester = closeFocus,
-                    primary = true,
-                )
+            Box {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .liquidGlass(26.dp)
+                        .padding(horizontal = 36.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CloudMemberAvatar(
+                        name = member.name,
+                        avatarUrl = member.avatarUrl,
+                        modifier = Modifier.size(92.dp),
+                    )
+                    BasicText(
+                        member.name,
+                        style = Type.LargeTitle.copy(fontSize = 24.sp),
+                    )
+                    BasicText(
+                        stringResource(R.string.policy_subject_cloud),
+                        style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(
+                        stringResource(R.string.policy_subject_garden_hint),
+                        style = Type.Body.copy(fontSize = 15.sp, color = Palette.Label),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LockButton(
+                        label = stringResource(R.string.policy_parent_close),
+                        onClick = onDismiss,
+                        width = 200.dp,
+                        focusRequester = closeFocus,
+                        primary = true,
+                    )
+                }
+                if (ProductTraits.isPhone) {
+                    PhoneCloseButton(
+                        enabled = true,
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp),
+                    )
+                }
             }
         }
     }
@@ -1009,136 +1044,147 @@ internal fun CloudSubjectSwitchOverlay(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .liquidGlass(26.dp)
-                    .padding(horizontal = 32.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (phase == SubjectSwitchPhase.LIST) {
-                    BasicText(
-                        stringResource(R.string.policy_subject_switch_title),
-                        style = Type.LargeTitle.copy(fontSize = 22.sp),
-                    )
-                    BasicText(
-                        protectionHint,
-                        style = Type.Caption.copy(
-                            fontSize = 13.sp,
-                            color = Palette.SecondaryLabel,
-                            textAlign = TextAlign.Center,
-                        ),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 250.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        members.forEachIndexed { index, member ->
-                            CloudMemberRow(
-                                member = member,
-                                current = member.memberId == activeMemberId,
-                                // Every row stays focusable, the active member included;
-                                // choosing the current member just closes the sheet.
-                                enabled = !busy,
-                                focusRequester = if (index == firstSwitchTarget) firstFocus else null,
-                                onClick = {
-                                    if (member.memberId == activeMemberId) {
-                                        onDismiss()
-                                    } else {
-                                        start(member)
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    when {
-                        busy -> BasicText(
-                            stringResource(R.string.policy_subject_switching),
+            Box {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .liquidGlass(26.dp)
+                        .padding(horizontal = 32.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (phase == SubjectSwitchPhase.LIST) {
+                        BasicText(
+                            stringResource(R.string.policy_subject_switch_title),
+                            style = Type.LargeTitle.copy(fontSize = 22.sp),
+                        )
+                        BasicText(
+                            protectionHint,
                             style = Type.Caption.copy(
                                 fontSize = 13.sp,
                                 color = Palette.SecondaryLabel,
                                 textAlign = TextAlign.Center,
                             ),
                         )
-                        else -> Unit
-                    }
-                    error?.let { message ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 250.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            members.forEachIndexed { index, member ->
+                                CloudMemberRow(
+                                    member = member,
+                                    current = member.memberId == activeMemberId,
+                                    // Every row stays focusable, the active member included;
+                                    // choosing the current member just closes the sheet.
+                                    enabled = !busy,
+                                    focusRequester = if (index == firstSwitchTarget) firstFocus else null,
+                                    onClick = {
+                                        if (member.memberId == activeMemberId) {
+                                            onDismiss()
+                                        } else {
+                                            start(member)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        when {
+                            busy -> BasicText(
+                                stringResource(R.string.policy_subject_switching),
+                                style = Type.Caption.copy(
+                                    fontSize = 13.sp,
+                                    color = Palette.SecondaryLabel,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            )
+                            else -> Unit
+                        }
+                        error?.let { message ->
+                            BasicText(
+                                message,
+                                style = Type.Caption.copy(
+                                    fontSize = 13.sp,
+                                    color = Palette.Red,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            )
+                        }
+                        LockButton(
+                            label = stringResource(R.string.policy_parent_close),
+                            onClick = onDismiss,
+                            width = 200.dp,
+                            focusRequester = if (firstSwitchTarget < 0) closeFocus else null,
+                            primary = firstSwitchTarget < 0,
+                            enabled = !busy,
+                        )
+                    } else {
+                        target?.let {
+                            CloudMemberAvatar(
+                                name = it.name,
+                                avatarUrl = it.avatarUrl,
+                                modifier = Modifier.size(64.dp),
+                            )
+                        }
                         BasicText(
-                            message,
-                            style = Type.Caption.copy(
-                                fontSize = 13.sp,
-                                color = Palette.Red,
+                            target?.let {
+                                stringResource(
+                                    R.string.policy_subject_switch_pin_title,
+                                    it.name,
+                                )
+                            } ?: stringResource(R.string.policy_subject_switch_title),
+                            style = Type.LargeTitle.copy(
+                                fontSize = 20.sp,
                                 textAlign = TextAlign.Center,
                             ),
                         )
-                    }
-                    LockButton(
-                        label = stringResource(R.string.policy_parent_close),
-                        onClick = onDismiss,
-                        width = 200.dp,
-                        focusRequester = if (firstSwitchTarget < 0) closeFocus else null,
-                        primary = firstSwitchTarget < 0,
-                        enabled = !busy,
-                    )
-                } else {
-                    target?.let {
-                        CloudMemberAvatar(
-                            name = it.name,
-                            avatarUrl = it.avatarUrl,
-                            modifier = Modifier.size(64.dp),
+                        Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                            repeat(MemberPin.LENGTH) { index ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (index < entered.length) {
+                                                Palette.Label
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .border(1.5.dp, Palette.Label, CircleShape),
+                                )
+                            }
+                        }
+                        BasicText(
+                            error
+                                ?: if (busy) stringResource(R.string.policy_subject_switching) else " ",
+                            style = Type.Caption.copy(
+                                fontSize = 13.sp,
+                                color = if (busy) Palette.SecondaryLabel else Palette.Red,
+                                textAlign = TextAlign.Center,
+                            ),
                         )
-                    }
-                    BasicText(
-                        target?.let {
-                            stringResource(
-                                R.string.policy_subject_switch_pin_title,
-                                it.name,
-                            )
-                        } ?: stringResource(R.string.policy_subject_switch_title),
-                        style = Type.LargeTitle.copy(
-                            fontSize = 20.sp,
-                            textAlign = TextAlign.Center,
-                        ),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        repeat(MemberPin.LENGTH) { index ->
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (index < entered.length) {
-                                            Palette.Label
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                    )
-                                    .border(1.5.dp, Palette.Label, CircleShape),
+                        if (!busy) {
+                            PinKeypad(
+                                onDigit = ::type,
+                                onErase = ::erase,
+                                firstKeyFocus = firstFocus,
+                                leftKeyLabel = stringResource(R.string.policy_back),
+                                onLeftKey = ::backToList,
                             )
                         }
                     }
-                    BasicText(
-                        error
-                            ?: if (busy) stringResource(R.string.policy_subject_switching) else " ",
-                        style = Type.Caption.copy(
-                            fontSize = 13.sp,
-                            color = if (busy) Palette.SecondaryLabel else Palette.Red,
-                            textAlign = TextAlign.Center,
-                        ),
+                }
+                if (ProductTraits.isPhone) {
+                    PhoneCloseButton(
+                        enabled = !busy,
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp),
                     )
-                    if (!busy) {
-                        PinKeypad(
-                            onDigit = ::type,
-                            onErase = ::erase,
-                            firstKeyFocus = firstFocus,
-                            leftKeyLabel = stringResource(R.string.policy_back),
-                            onLeftKey = ::backToList,
-                        )
-                    }
                 }
             }
         }

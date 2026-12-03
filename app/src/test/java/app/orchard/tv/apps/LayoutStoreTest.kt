@@ -38,7 +38,10 @@ class LayoutStoreTest {
     private fun LayoutStore.home(all: List<AppEntry> = installed) = arrange(all, ::folderTile).home.map { it.key }
 
     /** A store whose first arrangement is [installed] in label order (a, b, c, d). */
-    private fun store() = LayoutStore(context).also { it.home() }
+    private fun store() = LayoutStore(context, dissolveLoneFolder = true).also { it.home() }
+
+    /** The same with the TV's rule: a folder keeps its tile even down to one app. */
+    private fun tvStore() = LayoutStore(context).also { it.home() }
 
     @Test fun moveForwardTakesTheTargetsSlot() {
         val s = store()
@@ -97,9 +100,86 @@ class LayoutStoreTest {
         val s = store()
         val id = s.putInFolder("test.b", null, "Kids")
         s.putInFolder("test.c", id, "")
+        s.putInFolder("test.d", id, "")
+        s.takeOutOfFolder("test.b")
+        assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.b"), s.home())
+        assertNull(s.folderHolding("test.b"))
+        assertEquals(listOf("test.c", "test.d"), s.folders().single().apps)
+    }
+
+    @Test fun takingOneOfTwoOutDissolvesTheFolder() {
+        // The iPad rule: a folder down to one app is no folder, and that app takes its slot.
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        s.takeOutOfFolder("test.b")
+        assertEquals(listOf("test.a", "test.c", "test.b", "test.d"), s.home())
+        assertEquals(emptyList<Folder>(), s.folders())
+        assertNull(s.folderHolding("test.c"))
+    }
+
+    @Test fun theTvKeepsAFolderDownToOneApp() {
+        // Without the phone's rule the shared data layer behaves exactly as the TV always has:
+        // the app sits after its folder and the folder stays until ungrouped.
+        val s = tvStore()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
         s.takeOutOfFolder("test.b")
         assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.b", "test.d"), s.home())
-        assertNull(s.folderHolding("test.b"))
+        assertEquals(listOf("test.c"), s.folders().single().apps)
+        s.ungroup(id)
+        assertEquals(listOf("test.a", "test.c", "test.b", "test.d"), s.home())
+    }
+
+    @Test fun droppingOneAppOnAnotherMakesAFolder() {
+        val s = store()
+        val id = s.mergeInto("test.d", "test.b", "Kids")
+        val folder = FOLDER_KEY_PREFIX + id
+        assertEquals(listOf("test.a", folder, "test.c"), s.home())
+        assertEquals(listOf("test.b", "test.d"), s.folders().single().apps)
+    }
+
+    @Test fun droppingAnAppOntoAFolderPutsItInside() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.mergeInto("test.d", FOLDER_KEY_PREFIX + id, "Kids")
+        assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.c"), s.home())
+        assertEquals(listOf("test.b", "test.d"), s.folderHolding("test.d")?.apps)
+    }
+
+    @Test fun aFolderTileIsNeverDroppedIntoAnotherTile() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        assertNull(s.mergeInto(FOLDER_KEY_PREFIX + id, "test.a", "Other"))
+        assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.c", "test.d"), s.home())
+    }
+
+    @Test fun movingOneOfTwoOutOfAFolderDissolvesTheSource() {
+        val s = store()
+        val kids = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", kids, "")
+        val other = s.putInFolder("test.a", null, "Other")
+        s.putInFolder("test.b", other, "")
+        // b left Kids, which had one app left: c takes the folder's place on Home.
+        assertEquals(
+            listOf(FOLDER_KEY_PREFIX + other, "test.c", "test.d"),
+            s.home(),
+        )
+        assertEquals(listOf("test.a", "test.b"), s.folders().single().apps)
+    }
+
+    @Test fun anAppAlreadyInThatFolderIsLeftAlone() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        assertEquals(id, s.putInFolder("test.b", id, "Kids"))
+        assertEquals(listOf("test.b"), s.folders().single().apps)
+        // An app inside a folder has no Home slot to drag from; nothing to merge.
+        assertNull(s.mergeInto("test.b", "test.a", "Other"))
+    }
+
+    @Test fun aMergeOutlivesTheStore() {
+        store().mergeInto("test.d", "test.b", "Kids")
+        assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + "1", "test.c"), LayoutStore(context).home())
     }
 
     @Test fun aFolderWhoseLastAppLeavesGoesAway() {
@@ -139,6 +219,90 @@ class LayoutStoreTest {
         assertEquals(listOf("test.b", "test.c", "test.a"), s.folderHolding("test.a")?.apps)
         s.moveInFolder("test.a", "test.d") // d is on Home, not in the folder
         assertEquals(listOf("test.b", "test.c", "test.a"), s.folderHolding("test.a")?.apps)
+    }
+
+    @Test fun takingAnAppOutOntoAHomeTileTakesThatSlot() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        // Kids dissolves (one app left, which takes its slot); b lands where d was.
+        assertEquals(true, s.moveOutOfFolder("test.b", "test.d"))
+        assertEquals(listOf("test.a", "test.c", "test.b", "test.d"), s.home())
+        assertEquals(emptyList<Folder>(), s.folders())
+    }
+
+    @Test fun anAppTakenOutBackwardsPushesTheTargetRight() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        assertEquals(true, s.moveOutOfFolder("test.c", "test.a"))
+        assertEquals(listOf("test.c", "test.a", "test.b", "test.d"), s.home())
+    }
+
+    @Test fun theLastAppOutOfAFolderLandsOnTheTargetsSlot() {
+        val s = store()
+        s.putInFolder("test.b", null, "Kids")
+        assertEquals(true, s.moveOutOfFolder("test.b", "test.d"))
+        assertEquals(listOf("test.a", "test.c", "test.b", "test.d"), s.home())
+        assertEquals(emptyList<Folder>(), s.folders())
+    }
+
+    @Test fun anAppTakenOutWithNoTargetJoinsTheEnd() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        assertEquals(true, s.moveOutOfFolder("test.b", null))
+        assertEquals(listOf("test.a", "test.c", "test.d", "test.b"), s.home())
+    }
+
+    @Test fun droppingBackOnTheSourceFolderChangesNothing() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        assertEquals(false, s.moveOutOfFolder("test.b", FOLDER_KEY_PREFIX + id))
+        assertEquals(false, s.moveOutOfFolder("test.a", "test.d")) // already on Home
+        assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.d"), s.home())
+        assertEquals(listOf("test.b", "test.c"), s.folders().single().apps)
+    }
+
+    @Test fun mergingAnAppOutOntoAHomeAppMakesAFolder() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        val made = s.mergeOutOfFolder("test.b", "test.a", "Other")
+        assertEquals(listOf("test.a", "test.b"), s.folders().single().apps)
+        assertEquals(listOf(FOLDER_KEY_PREFIX + made, "test.c", "test.d"), s.home())
+    }
+
+    @Test fun mergingAnAppOutOntoAnotherFolderPutsItInside() {
+        val s = store()
+        val other = s.putInFolder("test.b", null, "Other")
+        s.putInFolder("test.c", other, "")
+        val kids = s.putInFolder("test.d", null, "Kids")
+        s.putInFolder("test.a", kids, "")
+        assertEquals(other, s.mergeOutOfFolder("test.a", FOLDER_KEY_PREFIX + other, "Other"))
+        assertEquals(listOf("test.b", "test.c", "test.a"), s.folders().single().apps)
+        // Kids had one app left: the folder dissolves and d takes its place.
+        assertEquals(listOf(FOLDER_KEY_PREFIX + other, "test.d"), s.home())
+    }
+
+    @Test fun aDropOutOfAFolderOutlivesTheStore() {
+        val s = store()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        s.moveOutOfFolder("test.b", "test.d")
+        assertEquals(listOf("test.a", "test.c", "test.b", "test.d"), LayoutStore(context).home())
+    }
+
+    @Test fun theTvRuleKeepsItsFolderWhenAnAppIsDroppedOut() {
+        // Without the phone's dissolve rule the shared data layer behaves as the TV always has:
+        // the folder keeps its tile, the app lands in the target's slot.
+        val s = tvStore()
+        val id = s.putInFolder("test.b", null, "Kids")
+        s.putInFolder("test.c", id, "")
+        assertEquals(true, s.moveOutOfFolder("test.b", "test.d"))
+        assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.b", "test.d"), s.home())
+        assertEquals(listOf("test.c"), s.folders().single().apps)
     }
 
     @Test fun firstRunPutsStreamingFirstAndSettingsLast() {

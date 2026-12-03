@@ -11,14 +11,19 @@ import kotlin.concurrent.thread
 
 /**
  * After a real reboot: restore Home Guard, and if the firmware still hands Home to its own
- * launcher, open Aerial. Starting an activity from a receiver needs the "display over other apps"
- * permission on Android 10+, which tools/install.sh grants.
+ * launcher, open Aerial. After this app is updated: the same restore, without taking Home.
+ * Starting an activity from a receiver needs the "display over other apps" permission on
+ * Android 10+, which tools/install.sh grants.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // Exported for the boot broadcasts only; anything else could use it to pull Aerial forward.
+        // Exported for the boot and update broadcasts only; anything else could use it to pull
+        // Aerial forward.
         val action = intent.action
-        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_LOCKED_BOOT_COMPLETED) return
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_LOCKED_BOOT_COMPLETED &&
+            action != Intent.ACTION_MY_PACKAGE_REPLACED
+        ) return
         // Off the main thread: putting the guard back is settings, AccountManager and sync calls
         // into system_server, and the broadcast's timeout counts every one. XGIMI Z6X (Android 8)
         // sends LOCKED_BOOT_COMPLETED again when the screen locks, while the screensaver's film
@@ -39,10 +44,19 @@ class BootReceiver : BroadcastReceiver() {
 
     private fun onBoot(context: Context, action: String) {
         GuardSetup.ensureEnabled(context)
+        // LOCKED_BOOT arrives before the user is unlocked, and the product state lives in
+        // credential-encrypted storage: installing there threw IllegalStateException and the
+        // system then deferred Home Guard's restart by 30 min (Honor NDL-W09, Android 16).
+        // The guard's unlock path installs it once that storage is readable.
+        if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED) return
         // Install the product once per boot; it chooses LOCAL/CLOUD from persisted state.
         PolicyProduct.install(context)
-        if (action == Intent.ACTION_LOCKED_BOOT_COMPLETED) return
+        // Phones additionally keep a foreground anchor; it is a no-op for the TV flavors.
+        GuardForegroundService.ensureStarted(context)
         GuardSetup.rescanIfMissing(context)
+        // An update replaces the process that held the guard. Restore it, but leave the screen
+        // alone: the user may be in the installer, and pulling Home forward there is not wanted.
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED) return
         // Also when Aerial is the default Home: some firmwares start their own launcher at boot
         // regardless (Skyworth/Coolita 8R145, issue #43).
         // A guard that is already running looks at what is in front before taking Home: by the time

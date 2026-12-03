@@ -16,6 +16,13 @@ interface QuizHost {
 
     /** True while a parent page holds the quiz admin session. */
     fun parentPageInUse(): Boolean
+
+    /**
+     * True while the shell is fetching the bound TV's cloud quiz document. The quiz UI shows
+     * "syncing" instead of turning the missing document into a "parent has not configured it"
+     * prompt; a shell without a cloud document source keeps the default false.
+     */
+    fun cloudQuizSyncing(): Boolean = false
 }
 
 object QuizHostHolder {

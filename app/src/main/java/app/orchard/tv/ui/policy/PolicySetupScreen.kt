@@ -5,13 +5,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,8 +35,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import com.planyourtv.runtime.LocalPolicyRuntime
+import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
@@ -127,82 +133,119 @@ fun PolicySetupScreen(state: PolicyUiState) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
-                .widthIn(max = 820.dp)
-                .liquidGlass(28.dp)
-                .padding(horizontal = 40.dp, vertical = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
+        // PHONE-SEAM: the TV sheet puts the guide and the 242dp digit pad in one row on a 960dp
+        // canvas. A phone stacks them in a single scrolling card; the pad itself already fits.
+        val phoneSheet = ProductTraits.isPhone
+        val infoBlock: @Composable ColumnScope.() -> Unit = {
+            GlyphIcon(Glyph.Shield, Palette.Label, 30.dp)
+            Spacer(Modifier.height(8.dp))
+            BasicText(
+                stringResource(if (step == 2) R.string.policy_setup_recovery_title else R.string.policy_setup_title),
+                style = Type.LargeTitle,
                 modifier = Modifier.widthIn(max = 340.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            BasicText(
+                stringResource(if (step == 2) R.string.policy_setup_recovery_body else R.string.policy_setup_body),
+                style = Type.Caption.copy(textAlign = TextAlign.Center),
+            )
+            Spacer(Modifier.height(8.dp))
+            BasicText(
+                stringResource(
+                    if (state.mode == com.planyourtv.policy.PolicyMode.LOCAL) R.string.policy_mode_local
+                    else R.string.policy_mode_cloud,
+                ),
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+            )
+            if (step == 2) {
+                Spacer(Modifier.height(18.dp))
+                BasicText(recoveryCode, style = Type.LargeTitle.copy(color = Palette.Focus))
+                Spacer(Modifier.height(18.dp))
+                LockButton(
+                    label = stringResource(R.string.policy_setup_recovery_saved),
+                    onClick = {
+                        if (saving) return@LockButton
+                        saving = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.Default) {
+                                LocalPolicyRuntime.completeSetup(
+                                    firstPin,
+                                    LocalRules.DEFAULTS,
+                                    recoveryCode,
+                                )
+                            }
+                            saving = false
+                            if (result == null) error = R.string.policy_wrong_pin
+                        }
+                    },
+                    primary = true,
+                    width = 280.dp,
+                )
+            }
+        }
+        val padBlock: @Composable ColumnScope.() -> Unit = {
+            BasicText(
+                stringResource(if (step == 0) R.string.policy_setup_pin_title else R.string.policy_setup_pin_again),
+                style = Type.Title,
+            )
+            Spacer(Modifier.height(12.dp))
+            PolicyPinDots(entered.length, SETUP_PIN_LENGTH)
+            Spacer(Modifier.height(6.dp))
+            BasicText(
+                error?.let { stringResource(it) } ?: " ",
+                style = Type.Caption.copy(color = Palette.Red, textAlign = TextAlign.Center),
+            )
+            Spacer(Modifier.height(8.dp))
+            PolicyDigitPad(::type, ::erase, firstFocus)
+        }
+
+        if (phoneSheet) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(PhoneLayout.sheetMargin),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                GlyphIcon(Glyph.Shield, Palette.Label, 30.dp)
-                Spacer(Modifier.height(8.dp))
-                BasicText(
-                    stringResource(if (step == 2) R.string.policy_setup_recovery_title else R.string.policy_setup_title),
-                    style = Type.LargeTitle,
-                    modifier = Modifier.widthIn(max = 340.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                BasicText(
-                    stringResource(if (step == 2) R.string.policy_setup_recovery_body else R.string.policy_setup_body),
-                    style = Type.Caption.copy(textAlign = TextAlign.Center),
-                )
-                Spacer(Modifier.height(8.dp))
-                BasicText(
-                    stringResource(
-                        if (state.mode == com.planyourtv.policy.PolicyMode.LOCAL) R.string.policy_mode_local
-                        else R.string.policy_mode_cloud,
-                    ),
-                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                )
-                if (step == 2) {
-                    Spacer(Modifier.height(18.dp))
-                    BasicText(recoveryCode, style = Type.LargeTitle.copy(color = Palette.Focus))
-                    Spacer(Modifier.height(18.dp))
-                    LockButton(
-                        label = stringResource(R.string.policy_setup_recovery_saved),
-                        onClick = {
-                            if (saving) return@LockButton
-                            saving = true
-                            scope.launch {
-                                val result = withContext(Dispatchers.Default) {
-                                    LocalPolicyRuntime.completeSetup(
-                                        firstPin,
-                                        LocalRules.DEFAULTS,
-                                        recoveryCode,
-                                    )
-                                }
-                                saving = false
-                                if (result == null) error = R.string.policy_wrong_pin
-                            }
-                        },
-                        primary = true,
-                        width = 280.dp,
-                    )
-                }
-            }
-
-            if (step < 2) {
                 Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(28.dp)
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    BasicText(
-                        stringResource(if (step == 0) R.string.policy_setup_pin_title else R.string.policy_setup_pin_again),
-                        style = Type.Title,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        content = infoBlock,
                     )
-                    Spacer(Modifier.height(12.dp))
-                    PolicyPinDots(entered.length, SETUP_PIN_LENGTH)
-                    Spacer(Modifier.height(6.dp))
-                    BasicText(
-                        error?.let { stringResource(it) } ?: " ",
-                        style = Type.Caption.copy(color = Palette.Red, textAlign = TextAlign.Center),
+                    if (step < 2) {
+                        Spacer(Modifier.height(24.dp))
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            content = padBlock,
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 820.dp)
+                    .liquidGlass(28.dp)
+                    .padding(horizontal = 40.dp, vertical = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(max = 340.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = infoBlock,
+                )
+                if (step < 2) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        content = padBlock,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    PolicyDigitPad(::type, ::erase, firstFocus)
                 }
             }
         }

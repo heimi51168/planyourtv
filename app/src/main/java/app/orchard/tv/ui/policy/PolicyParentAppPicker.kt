@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Glyph
@@ -138,6 +143,8 @@ internal fun V6AppPickerOverlay(
     message: Int?,
     study: Boolean = false,
     onActivate: (Int) -> Unit,
+    /** PHONE-SEAM: the phone header carries a close anchor; the TV keeps Back only. */
+    onClose: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val allApps = !study && !rules.usesAppSelection
@@ -164,15 +171,28 @@ internal fun V6AppPickerOverlay(
         else -> R.string.policy_parent_apps_hint
     }
 
+    // PHONE-SEAM: the sheet fits the phone window instead of the TV canvas, and the grid drops
+    // from five columns to four so each tile is a finger-sized target. TV is unchanged.
+    val phone = ProductTraits.isPhone
+    val pickerColumns = if (phone) 4 else APP_PICKER_COLUMNS
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         PolicyParentBackdrop()
         // A sub-page of the parent center, on the same glass sheet so it reads as one surface.
         Column(
-            modifier = Modifier
-                .width(ParentSheetWidth)
-                .height(ParentSheetHeight)
-                .liquidGlass(ParentSheetCorner)
-                .padding(horizontal = ParentSheetPaddingH, vertical = ParentSheetPaddingV),
+            modifier = if (phone) {
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(PhoneLayout.sheetMargin)
+                    .liquidGlass(ParentSheetCorner)
+                    .padding(horizontal = 16.dp, vertical = ParentSheetPaddingV)
+            } else {
+                Modifier
+                    .width(ParentSheetWidth)
+                    .height(ParentSheetHeight)
+                    .liquidGlass(ParentSheetCorner)
+                    .padding(horizontal = ParentSheetPaddingH, vertical = ParentSheetPaddingV)
+            },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
@@ -190,6 +210,12 @@ internal fun V6AppPickerOverlay(
                     },
                     color = if (allApps) Palette.SecondaryLabel else Palette.Green,
                 )
+                // PHONE-SEAM: this full-window sub-page had no on-screen exit on touch; the
+                // anchor runs the same close path as Back. TV keeps Back only.
+                if (phone && onClose != null) {
+                    Spacer(Modifier.width(10.dp))
+                    PhoneCloseButton(enabled = true, onClick = onClose)
+                }
             }
             Spacer(Modifier.height(5.dp))
             BasicText(
@@ -204,7 +230,7 @@ internal fun V6AppPickerOverlay(
             Spacer(Modifier.height(14.dp))
 
             LazyVerticalGrid(
-                columns = GridCells.Fixed(APP_PICKER_COLUMNS),
+                columns = GridCells.Fixed(pickerColumns),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

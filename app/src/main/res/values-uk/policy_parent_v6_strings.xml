@@ -33,6 +33,7 @@
     <string name="policy_v6_edit_hint">Вліво/вправо — змінити; OK/Назад — готово</string>
     <string name="policy_v6_nav_hint">Вгору/вниз — вибір, OK — змінити, вліво — назад</string>
     <string name="policy_v6_rail_hint">Вгору/вниз — вибір · OK — підтвердити · → — відкрити</string>
+    <string name="policy_v6_rail_hint_touch">Торкніться рядка, щоб перемкнути або відкрити</string>
     <string name="policy_v6_save_failed">Не вдалося зберегти. Повторіть.</string>
     <string name="policy_v6_readonly_hint">Лише читання. Змінюйте правила на телефоні.</string>
 

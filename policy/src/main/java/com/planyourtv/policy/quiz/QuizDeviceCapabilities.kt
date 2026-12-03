@@ -7,12 +7,12 @@ package com.planyourtv.policy.quiz
 object QuizDeviceCapabilities {
     const val MAX_LEVELS = QUIZ_DOC_MAX_LEVELS
     /**
-     * Cloud rounds execute the parent's remote question count directly; this is
-     * the same 1–50 range the main backend and QB enforce. A lower TV-only cap
-     * used to reject valid remote documents and left the entry stuck on the
-     * previous member's configuration.
+     * 2026-12-03: the main backend, QB and the TV share one technical ceiling of
+     * 1000 questions per round. The TV executes the parent's remote count as-is;
+     * a lower TV-only cap used to reject valid remote documents and left the
+     * entry stuck on the previous member's configuration.
      */
-    const val CLOUD_MAX_QUESTIONS = 50
+    const val CLOUD_MAX_QUESTIONS = QUIZ_DOC_MAX_QUESTION_COUNT
     const val LOCAL_MAX_QUESTIONS = QUIZ_DOC_MAX_QUESTION_COUNT
     /** Same ceiling as the QCD validator; a longer timer is already invalid there. */
     const val MAX_TIME_LIMIT_SEC = QUIZ_DOC_MAX_TIME_LIMIT_SEC
@@ -35,18 +35,38 @@ object QuizDeviceCapabilities {
             issues.issue("requirements.required", "UNSUPPORTED_PINYIN")
         }
         if (cloudRound && document.rules.questionCount > CLOUD_MAX_QUESTIONS) {
-            issues.issue("rules.questionCount", "CLOUD_QUESTION_LIMIT_50")
+            issues.issue(
+                "rules.questionCount",
+                "QUESTION_COUNT_EXCEEDS_CAPABILITY",
+                requested = document.rules.questionCount,
+                max = CLOUD_MAX_QUESTIONS,
+            )
         }
         if (document.rules.timeLimitSec > MAX_TIME_LIMIT_SEC) {
-            issues.issue("rules.timeLimitSec", "TIME_LIMIT_OVER_MAX")
+            issues.issue(
+                "rules.timeLimitSec",
+                "TIME_LIMIT_OVER_MAX",
+                requested = document.rules.timeLimitSec,
+                max = MAX_TIME_LIMIT_SEC,
+            )
         }
         if (document.levels.size > MAX_LEVELS) {
-            issues.issue("levels", "LEVEL_LIMIT_20")
+            issues.issue(
+                "levels",
+                "LEVEL_LIMIT_20",
+                requested = document.levels.size,
+                max = MAX_LEVELS,
+            )
         }
         return issues
     }
 
-    private fun MutableList<QuizDocIssue>.issue(field: String, code: String) {
-        add(QuizDocIssue(field, code))
+    private fun MutableList<QuizDocIssue>.issue(
+        field: String,
+        code: String,
+        requested: Int? = null,
+        max: Int? = null,
+    ) {
+        add(QuizDocIssue(field, code, requested, max))
     }
 }

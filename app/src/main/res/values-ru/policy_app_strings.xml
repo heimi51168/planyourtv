@@ -22,6 +22,8 @@
     <string name="policy_manual_pin_note">Сеанс на %1$d мин начнётся сразу после подтверждения пароля администратора устройства.</string>
     <string name="policy_manual_choose_duration">Выберите длительность</string>
     <string name="policy_manual_duration_hint">Стрелками вверх/вниз с шагом 5 минут; нажмите OK, чтобы ввести пароль администратора устройства. Сеанс начнётся сразу после подтверждения и войдёт в сегодняшнее использование.</string>
+    <string name="policy_manual_duration_hint_touch">Нажимайте на стрелки, чтобы менять длительность шагами по 5 минут; нажмите «Подтвердить» и введите пароль администратора устройства. Сеанс начнётся сразу после подтверждения и войдёт в сегодняшнее использование.</string>
+    <string name="policy_manual_duration_confirm">Подтвердить</string>
     <string name="policy_manual_duration_range">Диапазон %1$d–%2$d мин</string>
     <string name="policy_manual_duration_min">Минимум %1$d мин</string>
     <string name="policy_manual_duration_max">Максимум %1$d мин</string>
@@ -44,6 +46,7 @@
     <string name="policy_quiz_source_cloud">Источник: облачный банк</string>
     <string name="policy_quiz_scope_label">Выбор уровня</string>
     <string name="policy_quiz_level_hint">Переключение уровня: вверх/вниз</string>
+    <string name="policy_quiz_level_tap_hint">Смахивайте для выбора · нажмите на центральный уровень, чтобы начать</string>
     <string name="policy_quiz_key_ok">OK</string>
     <string name="policy_quiz_preparing">Подготовка раунда…</string>
     <string name="policy_quiz_back_hint">Выход</string>
@@ -97,6 +100,7 @@
     <string name="policy_quiz_points_hint">Верный ответ: %1$d мин</string>
     <string name="policy_quiz_points_hint_duration">Верный ответ: %1$s</string>
     <string name="policy_quiz_question_scroll_hint">Используйте ↑/↓, чтобы прочитать вопрос и варианты полностью</string>
+    <string name="policy_quiz_question_scroll_hint_touch">Нажмите на динамик, чтобы прочитать вопрос вслух</string>
     <string name="policy_quiz_read_aloud">Прочитать вслух</string>
     <string name="policy_quiz_stop_reading">Остановить чтение</string>
     <string name="policy_quiz_speaking_hint">Идёт чтение; нажмите «Стоп», чтобы выключить</string>
@@ -105,6 +109,7 @@
     <string name="policy_quiz_confirm_answer">Подтвердить ответ</string>
     <string name="policy_quiz_select_at_least_one">Выберите хотя бы один вариант</string>
     <string name="policy_quiz_feedback_scroll_hint">↑/↓ — чтение; ↑ в начале — чтение вслух</string>
+    <string name="policy_quiz_feedback_scroll_hint_touch">Нажмите на динамик, чтобы прочитать объяснение вслух</string>
     <string name="policy_quiz_feedback_continue">Понятно — я это выучил(а)</string>
     <string name="policy_quiz_feedback_wait">Продолжить через %1$d с</string>
     <string name="policy_quiz_view_result">Посмотреть результат</string>
@@ -213,6 +218,8 @@
     <string name="policy_quiz_reason_source_unsupported">этот источник вопросов пока недоступен</string>
     <string name="policy_quiz_reason_generic">попробуйте позже</string>
     <string name="policy_quiz_loading">Загрузка викторины…</string>
+    <string name="policy_route_quiz_syncing">Синхронизация облачного банка вопросов. Подождите…</string>
+    <string name="policy_lock_quiz_syncing_footer">Развлекательное приложение · Синхронизация облачного банка вопросов</string>
     <string name="policy_quiz_cloud_kicker">ВИКТОРИНА · ОБЛАЧНЫЙ БАНК ВОПРОСОВ</string>
     <string name="policy_quiz_cloud_title">Подготовка этого раунда</string>
     <string name="policy_quiz_cloud_body">Этот телевизор привязан к семье, поэтому вопросы берутся из облачного банка вопросов. Держите телевизор в сети во время загрузки.</string>
@@ -311,6 +318,7 @@
     <string name="policy_fruit_minutes">Доступно %1$d мин</string>
     <string name="policy_fruit_max">За раз не больше %1$d фр. (%2$d мин)</string>
     <string name="policy_fruit_no_refund">При досрочном завершении фрукты не возвращаются.</string>
+    <string name="policy_fruit_confirm">Обменять и начать</string>
     <string name="policy_fruit_ok">Нажмите OK, чтобы обменять и начать</string>
     <string name="policy_fruit_cancel">Назад</string>
     <string name="policy_fruit_changed">Счёт фруктов изменился. Выберите заново.</string>
@@ -450,6 +458,7 @@
     <string name="policy_switch_pending">Сначала отмените ожидающее облачное время в приложении.</string>
     <string name="policy_switch_need_network">Сначала подключитесь к интернету, чтобы завершить облачный сеанс.</string>
     <string name="policy_switch_failed">Не удалось переключить. Режим не изменён.</string>
+    <string name="policy_switch_bound_cloud_only">ТВ привязан к семье, поэтому викторина работает только в облачном режиме. Отвяжите семью, чтобы переключиться на локальный режим.</string>
     <string name="cc_parent_control">Родительский центр</string>
     <string name="policy_cloud_need_grant_title">Получите время экрана в Youxiaobei Orchard</string>
     <string name="policy_cloud_need_grant_body">Откройте WeChat, найдите Youxiaobei Orchard, выполняйте задания в семейной группе и обменивайте баллы на время экрана. Подавайте пример.</string>

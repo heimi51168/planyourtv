@@ -8,6 +8,7 @@
 - Gitee 下载（国内优先，速度更快）：https://gitee.com/liurumbo/planyourtv/releases
 - 官网备用下载：https://planyourtv.me/download/
 - 手机家长端（可选，Android 7.0+）：优先从上面的 Gitee Release 下载 `planyourtv-parent.apk`
+- 手机/平板版（可选，与电视同版本）：`planyourtv-phone.apk`，包名 `com.planyourtv.phone`，是给 Android 5.0+ 手机/平板使用的完整桌面，独立签名；它不是电视 APK，也不是手机家长端，不要装到电视上。所有者授权差异见第 5 节「防卸载」
 - 支持系统：Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root
 - 版本：以 GitHub Release 的 https://github.com/heimi51168/planyourtv/releases/latest/download/version.txt 为准；Gitee 是同一版本的国内镜像，下载 APK 时优先用 Gitee；Gitee 没有该版本或打不开时，再用官网，最后用 GitHub。官网可能因部署延迟落后，版本不一致时不要安装官网旧包。不要使用任何文档里写死的版本号
 - 上游与致谢：基于 Aerial（MIT）；感谢 pengchujin 与 Aerial 贡献者。详见项目 README、LICENSE 和 NOTICE。
@@ -273,6 +274,63 @@ case "$CURRENT" in
   *) adb shell settings put secure enabled_notification_listeners "${CURRENT}:${LISTENER}" ;;
 esac
 ```
+
+### 防卸载（可选；手机/平板版强烈建议开启）
+
+「防卸载」让系统阻止普通卸载 PlanYourTV。它**不是安装的必需步骤**：电视版只在用户明确要求时开启；手机/平板版（`com.planyourtv.phone`）强烈建议开启，但同样必须先征得用户同意。
+
+两个版本可用的所有者权限不同：
+
+| 安装的版本 | 可设置的权限 | 效果 |
+|---|---|---|
+| 电视版 `com.planyourtv.tv` | 设备所有者（device owner） | 完整防护；退出只能在本应用内完成 |
+| 手机/平板版 `com.planyourtv.phone` | 设备所有者（device owner） | 完整防护；额外可把本应用固定为默认桌面，按 Home 键无法离开守护 |
+| 手机/平板版 `com.planyourtv.phone` | 配置文件所有者（profile owner，Android 7.0+） | 基础防护：同样阻止普通卸载，但没有「默认桌面」等设备所有者能力；只在设备所有者确实设不上、且用户明确同意时使用 |
+
+设备所有者和配置文件所有者都只能通过电脑上的 ADB 设置一次，并且都要求设备上没有任何账号。下面的步骤对电视版和手机/平板版都适用；手机/平板版先尝试设备所有者，失败后是否改试配置文件所有者由用户决定。
+
+1. 检查设备上是否有账号（两种权限都必须先过这一关）：
+
+```bash
+adb shell dumpsys account | grep -E "Accounts: [0-9]+"
+```
+
+输出必须是 `Accounts: 0`（或没有账号行）。只要还有账号，**立即停止**：不要执行设置命令，不要替用户删除或退出账号，也不要反复重试。把输出交给用户，说明必须由用户本人到系统设置里退出或删除所有账号（包括本应用可能留下的「保活账号」）；等用户处理完，并且**用户再次明确要求你重试**后，才可以从本步重新检查一遍再继续。
+
+2. 检查是否已有所有者：
+
+```bash
+adb shell dpm list-owners
+```
+
+旧系统没有这个命令时用 `adb shell dumpsys device_policy | grep -i owner`。如果已经有其他应用是设备所有者或配置文件所有者，**立即停止**：不要抢占、清除或修改别人的所有者，把输出交给用户，由用户自己决定是否移除；用户再次明确要求重试后，才可以从本步重新检查。
+
+3. 设置（只运行与所装版本及用户选择对应的一条）：
+
+```bash
+# 电视版：设备所有者（完整防护）
+adb shell dpm set-device-owner --user 0 com.planyourtv.tv/app.orchard.tv.owner.OwnerAdminReceiver
+# 手机/平板版：设备所有者（完整防护，优先）
+adb shell dpm set-device-owner --user 0 com.planyourtv.phone/app.orchard.tv.owner.OwnerAdminReceiver
+# 手机/平板版：配置文件所有者（基础防护，仅当设备所有者设不上且用户明确同意）
+adb shell dpm set-profile-owner --user 0 com.planyourtv.phone/app.orchard.tv.owner.OwnerAdminReceiver
+```
+
+设备所有者成功时输出 `Success: Device owner set to package ComponentInfo{...}`，配置文件所有者成功时输出 `Success: Profile owner set to package ComponentInfo{...}`。
+
+**失败即停，尤其是账号冲突**：如果输出包含 `Not allowed to set the device owner/profile owner because there are already some accounts on the device`，说明账号冲突还没有解决：立即停止，不要重试、不要删除账号、也不要改跑另一条设置命令；按第 1 步要求用户自行解决账号后，等用户再次明确要求重试。其他失败输出同样原样贴给用户并停止，不要循环重试；是否改试配置文件所有者由用户决定。
+
+4. 验收：
+
+```bash
+adb shell dpm list-owners
+```
+
+确认列出的是刚设置的包和 `OwnerAdminReceiver`。再请用户打开本应用的「控制中心 → 防卸载」核对：设备所有者显示「完整防护」；手机/平板版设为设备所有者时还会出现「默认桌面」开关；配置文件所有者显示「基础防护」。两边不一致时把原始输出都给用户，不要谎报成功。
+
+5. 退出由用户在应用内完成：「控制中心 → 防卸载 → 退出防卸载」，连续确认两次。退出后才能普通卸载本应用。**不要**由助手直接执行 `clearDeviceOwnerApp` 等命令，除非用户明确要求并理解后果。
+
+在声明了电话功能却没有电话服务的设备上（常见于部分电视），设备所有者无法在机内退出，只能重置系统；开启前必须先向用户说明。设备所有者不能从应用内部授予；本应用内的「防卸载」页只显示状态和开关，不显示 ADB 命令。
 
 ## 6. 启动并编译
 

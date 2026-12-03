@@ -98,12 +98,23 @@ enum class QuizCapability {
     FEEDBACK_AUTO_NEXT,
 }
 
-/** A field-level rejection. [field] is safe to show to the local parent web. */
+/**
+ * A field-level rejection. [field] is safe to show to the local parent web.
+ * Capability issues carry the requested value and the device ceiling so the
+ * logs and the parent page can explain the mismatch without guessing.
+ */
 data class QuizDocIssue(
     val field: String,
     val code: String,
+    val requested: Int? = null,
+    val max: Int? = null,
 ) {
-    override fun toString(): String = "$field:$code"
+    override fun toString(): String =
+        if (requested == null && max == null) {
+            "$field:$code"
+        } else {
+            "$field:$code(requested=$requested,max=$max)"
+        }
 }
 
 data class QuizFeedbackRules(

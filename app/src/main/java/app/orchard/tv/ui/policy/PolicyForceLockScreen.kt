@@ -25,12 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
@@ -201,22 +203,32 @@ internal fun PolicyForceLockScreen(
 
 private val ForceLockShadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), 12f)
 
-/** A simple product-drawn padlock on a translucent disc; no emoji or icon library. */
+/**
+ * A simple product-drawn padlock on a dark glass disc; no emoji or icon library. The disc is dark
+ * on purpose: the default child wallpaper's sky is nearly white, and a white-on-white mark
+ * disappeared on it. The soft shadow and lit rim keep the disc separate from bright or busy
+ * pictures without covering the wallpaper.
+ */
 @Composable
 private fun ForceLockMark() {
     Box(
         Modifier
-            .size(96.dp)
+            .size(104.dp)
+            .shadow(20.dp, CircleShape, clip = false)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.52f)),
+                ),
+            )
+            .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(48.dp)) {
+        Canvas(Modifier.size(54.dp)) {
             val w = size.width
             val h = size.height
-            val stroke = w * 0.085f
-            val color = Color.White.copy(alpha = 0.94f)
+            val stroke = w * 0.10f
+            val color = Color.White.copy(alpha = 0.97f)
             // Body: a rounded plate in the lower half.
             val bodyLeft = w * 0.14f
             val bodyTop = h * 0.46f
@@ -260,11 +272,11 @@ private fun ForceLockMark() {
             // Keyhole.
             val keyX = w / 2f
             val keyY = bodyTop + bodyHeight * 0.42f
-            drawCircle(color = color, radius = w * 0.055f, center = Offset(keyX, keyY))
+            drawCircle(color = color, radius = w * 0.06f, center = Offset(keyX, keyY))
             drawLine(
                 color = color,
-                start = Offset(keyX, keyY + w * 0.05f),
-                end = Offset(keyX, keyY + w * 0.15f),
+                start = Offset(keyX, keyY + w * 0.055f),
+                end = Offset(keyX, keyY + w * 0.17f),
                 strokeWidth = stroke * 0.9f,
                 cap = StrokeCap.Round,
             )

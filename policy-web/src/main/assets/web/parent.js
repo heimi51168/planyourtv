@@ -374,6 +374,17 @@
       updateNotes: "更新内容",
       updateClose: "关闭",
       updateUnavailable: "这个版本不支持在线升级，请从官网下载",
+      softwareUpdateHintPhone: "查看手机版本，有新版本时可升级",
+      updateCheckFailedPhone: "检查失败，请确认手机已联网",
+      updateOpenedPhone: "已打开系统安装界面，请在手机上确认",
+      updateNeedsPermissionPhone: "请在手机上允许安装应用，然后重试",
+      updateNeedsStoragePermissionPhone: "请在手机上允许存储权限，然后重试",
+      updateConfirmTitlePhone: "升级这台手机？",
+      updateConfirmTextPhone: "手机会下载并安装新版本；安装期间应用会短暂退出。",
+      updateAutoUnsupportedPhone: "这台手机需要手动确认升级，自动安装不可用",
+      updateAutoPermissionPhone: "手机尚未允许安装应用，自动升级已暂停",
+      updateFailedBlockedPhone: "系统拒绝了安装，请在手机上手动升级",
+      confirmAutoUpdateOffBodyPhone: "关闭后手机不再自动获取新版本，需要手动安装更新。",
       updateBusy: "升级正在进行，请稍候",
       remoteManagement: "远程管理",
       notBound: "未绑定",
@@ -471,6 +482,7 @@
       quizRunning: "答题进行中，暂时不能修改答题设置",
       pendingSwitch: "有未完成的云端切换，请先在电视上处理",
       cloudSettlement: "云端结算需要联网，请检查网络后重试",
+      boundCloudOnly: "已绑定家庭，答题只能使用云端模式；解绑后才可切换本地模式",
       timeout: "电视处理超时，请重试",
       openQuizLogin: "去题库登录",
       emptyValue: "—",
@@ -1034,6 +1046,17 @@
       updateNotes: "What's new",
       updateClose: "Close",
       updateUnavailable: "This copy cannot install updates; download it from the official site",
+      softwareUpdateHintPhone: "View the phone version and update when one is available",
+      updateCheckFailedPhone: "Check failed; make sure this phone is online",
+      updateOpenedPhone: "The system installer is open; confirm on the phone",
+      updateNeedsPermissionPhone: "Allow app installs on the phone, then retry",
+      updateNeedsStoragePermissionPhone: "Allow storage access on the phone, then retry",
+      updateConfirmTitlePhone: "Update this phone?",
+      updateConfirmTextPhone: "The phone will download and install the new version. The app may briefly close during installation.",
+      updateAutoUnsupportedPhone: "This phone needs manual confirmation, so automatic install is unavailable",
+      updateAutoPermissionPhone: "The phone does not allow app installs yet; auto update is paused",
+      updateFailedBlockedPhone: "The system refused the install; update manually on the phone",
+      confirmAutoUpdateOffBodyPhone: "The phone will stop fetching new versions automatically; updates must be installed manually.",
       updateBusy: "An update is already in progress; wait a moment",
       remoteManagement: "Remote management",
       notBound: "Not bound",
@@ -1131,6 +1154,7 @@
       quizRunning: "A quiz is running; quiz settings cannot change now",
       pendingSwitch: "A cloud switch is pending; finish it on the TV first",
       cloudSettlement: "Cloud settlement needs a network connection; check it and retry",
+      boundCloudOnly: "This TV is bound to a family; quizzes run in cloud mode only. Unbind the family to switch to local mode.",
       timeout: "The TV timed out; try again",
       openQuizLogin: "Open quiz sign-in",
       emptyValue: "—",
@@ -1694,6 +1718,17 @@
       updateNotes: "Что нового",
       updateClose: "Закрыть",
       updateUnavailable: "Эта копия не может устанавливать обновления; скачайте с официального сайта",
+      softwareUpdateHintPhone: "Версия телефона и обновление при наличии новой",
+      updateCheckFailedPhone: "Не удалось проверить; убедитесь, что телефон в сети",
+      updateOpenedPhone: "Открыт системный установщик; подтвердите на телефоне",
+      updateNeedsPermissionPhone: "Разрешите установку приложений на телефоне и повторите",
+      updateNeedsStoragePermissionPhone: "Разрешите доступ к памяти на телефоне и повторите",
+      updateConfirmTitlePhone: "Обновить телефон?",
+      updateConfirmTextPhone: "Телефон скачает и установит новую версию. Во время установки приложение может ненадолго закрыться.",
+      updateAutoUnsupportedPhone: "На этом телефоне нужно подтверждение вручную; автоустановка недоступна",
+      updateAutoPermissionPhone: "Телефон пока не разрешает установку приложений; автообновление приостановлено",
+      updateFailedBlockedPhone: "Система отклонила установку; обновите вручную на телефоне",
+      confirmAutoUpdateOffBodyPhone: "Телефон перестанет автоматически получать новые версии; обновления нужно устанавливать вручную.",
       updateBusy: "Обновление уже выполняется; подождите",
       remoteManagement: "Удалённое управление",
       notBound: "Не привязано",
@@ -1791,6 +1826,7 @@
       quizRunning: "Идёт тест; настройки тестов менять нельзя",
       pendingSwitch: "Есть незавершённое облачное переключение; завершите его на ТВ",
       cloudSettlement: "Для облачного расчёта нужна сеть; проверьте её и повторите",
+      boundCloudOnly: "ТВ привязан к семье; тест работает только в облачном режиме. Отвяжите семью, чтобы перейти в локальный режим.",
       timeout: "ТВ не ответил вовремя; повторите",
       openQuizLogin: "Открыть вход в тесты",
       emptyValue: "—",
@@ -2354,6 +2390,17 @@
       updateNotes: "Що нового",
       updateClose: "Закрити",
       updateUnavailable: "Ця копія не може встановлювати оновлення; завантажте з офіційного сайту",
+      softwareUpdateHintPhone: "Версія телефона та оновлення, коли є нова",
+      updateCheckFailedPhone: "Не вдалося перевірити; переконайтеся, що телефон у мережі",
+      updateOpenedPhone: "Відкрито системний інсталятор; підтвердьте на телефоні",
+      updateNeedsPermissionPhone: "Дозвольте встановлення програм на телефоні й повторіть",
+      updateNeedsStoragePermissionPhone: "Дозвольте доступ до пам’яті на телефоні й повторіть",
+      updateConfirmTitlePhone: "Оновити телефон?",
+      updateConfirmTextPhone: "Телефон завантажить і встановить нову версію. Під час встановлення застосунок може ненадовго закритися.",
+      updateAutoUnsupportedPhone: "На цьому телефоні потрібне ручне підтвердження; автовстановлення недоступне",
+      updateAutoPermissionPhone: "Телефон ще не дозволяє встановлення програм; автооновлення призупинено",
+      updateFailedBlockedPhone: "Система відхилила встановлення; оновіть вручну на телефоні",
+      confirmAutoUpdateOffBodyPhone: "Телефон перестане автоматично отримувати нові версії; оновлення доведеться встановлювати вручну.",
       updateBusy: "Оновлення вже виконується; зачекайте",
       remoteManagement: "Віддалене керування",
       notBound: "Не прив’язано",
@@ -2451,6 +2498,7 @@
       quizRunning: "Триває тест; налаштування тестів змінити не можна",
       pendingSwitch: "Є незавершене хмарне перемикання; завершіть його на ТБ",
       cloudSettlement: "Для хмарного розрахунку потрібна мережа; перевірте її й повторіть",
+      boundCloudOnly: "ТБ прив'язано до сім'ї; тест працює лише в хмарному режимі. Відв'яжіть сім'ю, щоб перейти на локальний режим.",
       timeout: "ТБ не відповів вчасно; повторіть",
       openQuizLogin: "Відкрити вхід у тести",
       emptyValue: "—",
@@ -3014,6 +3062,17 @@
       updateNotes: "Не жаңарды",
       updateClose: "Жабу",
       updateUnavailable: "Бұл көшірме жаңартуларды орната алмайды; ресми сайттан жүктеңіз",
+      softwareUpdateHintPhone: "Телефон нұсқасын көру және жаңа нұсқа болса жаңарту",
+      updateCheckFailedPhone: "Тексеру сәтсіз; телефонның желіде екенін растаңыз",
+      updateOpenedPhone: "Жүйелік орнатушы ашылды; телефонда растаңыз",
+      updateNeedsPermissionPhone: "Телефонда қолданба орнатуға рұқсат беріп, қайталаңыз",
+      updateNeedsStoragePermissionPhone: "Телефонда жадыға рұқсат беріп, қайталаңыз",
+      updateConfirmTitlePhone: "Телефонды жаңарту керек пе?",
+      updateConfirmTextPhone: "Телефон жаңа нұсқаны жүктеп орнатады. Орнату кезінде қолданба қысқа уақыт жабылуы мүмкін.",
+      updateAutoUnsupportedPhone: "Бұл телефонда қолмен растау қажет; автоматты орнату қолжетімсіз",
+      updateAutoPermissionPhone: "Телефон әзірге қолданба орнатуға рұқсат бермейді; автоматты жаңарту тоқтатылды",
+      updateFailedBlockedPhone: "Жүйе орнатудан бас тартты; телефонда қолмен жаңартыңыз",
+      confirmAutoUpdateOffBodyPhone: "Телефон жаңа нұсқаларды автоматты түрде алмайды; жаңартуды қолмен орнату қажет.",
       updateBusy: "Жаңарту жүріп жатыр; күте тұрыңыз",
       remoteManagement: "Қашықтан басқару",
       notBound: "Байланбаған",
@@ -3111,6 +3170,7 @@
       quizRunning: "Тест жүріп жатыр; тест баптауларын өзгертуге болмайды",
       pendingSwitch: "Аяқталмаған бұлттық ауысу бар; оны ТВ-де аяқтаңыз",
       cloudSettlement: "Бұлттық есеп айырысу үшін желі керек; тексеріп қайталаңыз",
+      boundCloudOnly: "ТВ отбасыға байланған; тест тек бұлттық режимде жұмыс істейді. Жергілікті режимге ауысу үшін отбасын ажыратыңыз.",
       timeout: "ТВ уақытында жауап бермеді; қайталаңыз",
       openQuizLogin: "Тестке кіруді ашу",
       emptyValue: "—",
@@ -5208,6 +5268,7 @@
     TIMEOUT: "timeout",
     PENDING_MUST_BE_CANCELED: "pendingSwitch",
     CLOUD_SETTLEMENT_FAILED: "cloudSettlement",
+    BOUND_CLOUD_ONLY: "boundCloudOnly",
     WEB_EDITING: "gateWebEditing",
     LEASE_TAKEN_OVER: "gateTakenOver",
     LEASE_EXPIRED: "editorLost",
@@ -7785,6 +7846,21 @@
     return !snap.capabilities || snap.capabilities.canUsePersonalize !== false;
   }
 
+  /** A shell without an update channel sends canViewUpdates=false; old snapshots omit it. */
+  function capsUpdates() {
+    return !snap.capabilities || snap.capabilities.canViewUpdates !== false;
+  }
+
+  /** A phone shell sends deviceKind="phone"; old snapshots and TV shells are TVs. */
+  function isPhoneDevice() {
+    return Boolean(snap.capabilities && snap.capabilities.deviceKind === "phone");
+  }
+
+  /** Update copy that names the device uses the phone wording on the phone shell. */
+  function tUpdate(key, vars) {
+    return isPhoneDevice() ? t(key + "Phone", vars) : t(key, vars);
+  }
+
   function openSystemSubpage(next) {
     subpage = next;
     clearNotices();
@@ -8093,8 +8169,9 @@
 
     content.appendChild(systemGroup(t("systemGroupAccount"), [
       languageRow(),
-      // Software updates belong to the TV shell; a phone shell installs through its own store.
-      capsTvSurfaces() ? row(
+      // Both shells update through the same engine. The row depends only on the update
+      // channel, not on the TV desktop surfaces the phone shell does not render.
+      capsUpdates() ? row(
         t("systemUpdates"),
         updateSubtitle(),
         snap.update && snap.update.current ? "v" + snap.update.current : null,
@@ -8272,11 +8349,11 @@
     const update = snap.update || {};
     return update.available
       ? t("updateFound", { version: "v" + update.available })
-      : t("softwareUpdateHint");
+      : tUpdate("softwareUpdateHint");
   }
 
   function updateFailureText(reason) {
-    if (reason === "blocked") return t("updateFailedBlocked");
+    if (reason === "blocked") return tUpdate("updateFailedBlocked");
     if (reason === "notOfficial") return t("updateFailedNotOfficial");
     if (reason === "notNewer") return t("updateFailedNotNewer");
     return t("updateFailedDownload");
@@ -8358,12 +8435,12 @@
         } else if (state === "waiting") {
           status.textContent = t("updateWaiting");
         } else if (state === "opened") {
-          status.textContent = t("updateOpened");
+          status.textContent = tUpdate("updateOpened");
         } else if (state === "needsPermission") {
-          status.textContent = t("updateNeedsPermission");
+          status.textContent = tUpdate("updateNeedsPermission");
           status.classList.add("is-warning");
         } else if (state === "needsStoragePermission") {
-          status.textContent = t("updateNeedsStoragePermission");
+          status.textContent = tUpdate("updateNeedsStoragePermission");
           status.classList.add("is-warning");
         } else if (state === "failed") {
           status.textContent = updateFailureText(update.installFailure);
@@ -8374,7 +8451,7 @@
         } else if (update.checking) {
           status.textContent = t("updateChecking");
         } else if (update.checkFailed) {
-          status.textContent = t("updateCheckFailed");
+          status.textContent = tUpdate("updateCheckFailed");
           status.classList.add("is-warning");
         } else if (update.lastCheckedAt) {
           status.textContent = t("updateLatest");
@@ -8396,8 +8473,8 @@
         else if (update.auto && update.autoReady) autoText = t("updateAutoReady");
         else if (update.auto && update.autoFailure === "download") autoText = t("updateAutoFailedDownload");
         else if (update.auto && update.autoFailure === "install") autoText = t("updateAutoFailedInstall");
-        else if (update.auto && available && update.installPermissionMissing) autoText = t("updateAutoPermission");
-        else if (update.auto && available && !update.autoSupported) autoText = t("updateAutoUnsupported");
+        else if (update.auto && available && update.installPermissionMissing) autoText = tUpdate("updateAutoPermission");
+        else if (update.auto && available && !update.autoSupported) autoText = tUpdate("updateAutoUnsupported");
         autoHint.hidden = !autoText;
         autoHint.textContent = autoText;
 
@@ -8450,8 +8527,8 @@
 
       function requestInstall() {
         confirmSheet(
-          t("updateConfirmTitle"),
-          t("updateConfirmText"),
+          tUpdate("updateConfirmTitle"),
+          tUpdate("updateConfirmText"),
           t("updateConfirmAction"),
           async () => {
             try {
@@ -10812,7 +10889,7 @@
     input.checked = true;
     confirmSheet(
       t("confirmAutoUpdateOffTitle"),
-      t("confirmAutoUpdateOffBody"),
+      tUpdate("confirmAutoUpdateOffBody"),
       t("confirmAutoUpdateOffAction"),
       () => saveSimple("/api/parent/auto-update", { enabled: false }, "autoUpdate", false),
       t("cancel")
@@ -15585,11 +15662,15 @@
       guardValue,
       status.guardRunning === true ? "ok" : "warn"
     ));
-    container.appendChild(devicePermissionRow(
-      t("controlPermSelfHeal"),
-      deviceOnOff(status.selfHeal),
-      deviceFlagState(status.selfHeal)
-    ));
+    // A phone shell sends selfHealApplicable=false: no ADB grant exists there, so the row
+    // would read "off" forever. TVs and old snapshots omit the field and keep the row.
+    if (status.selfHealApplicable !== false) {
+      container.appendChild(devicePermissionRow(
+        t("controlPermSelfHeal"),
+        deviceOnOff(status.selfHeal),
+        deviceFlagState(status.selfHeal)
+      ));
+    }
     container.appendChild(devicePermissionRow(
       t("controlPermRevival"),
       deviceOnOff(status.revival),

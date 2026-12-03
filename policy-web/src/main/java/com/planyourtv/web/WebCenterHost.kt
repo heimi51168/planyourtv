@@ -106,6 +106,12 @@ interface WebCenterHost {
     fun tvDesktopSurfacesSupported(): Boolean = true
 
     /**
+     * Which product shell rendered this page: `"tv"` or `"phone"`. Shared copy picks its
+     * wording from it; a missing value means an older snapshot, which was always a TV.
+     */
+    fun deviceKind(): String = "tv"
+
+    /**
      * TV-only fields of the snapshot: `autoUpdate`, `update`, `introVideo` and `media`.
      * A shell without those surfaces returns an empty object.
      */

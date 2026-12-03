@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -22,8 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 
@@ -48,56 +55,86 @@ internal fun PolicyTutorialOverlay(onDismiss: () -> Unit) {
             dismissOnClickOutside = false,
         ),
     ) {
+        // PHONE-SEAM: the 760dp card takes the window width on a phone and scrolls, because the
+        // step list plus the button is taller than a short portrait window. TV stays as is.
+        val phone = ProductTraits.isPhone
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Palette.OnFocus.copy(alpha = 0.72f)),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .liquidGlass(26.dp)
-                    .padding(horizontal = 36.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                BasicText(
-                    stringResource(R.string.policy_parent_tutorial_title),
-                    style = Type.LargeTitle.copy(fontSize = 24.sp),
-                )
-                BasicText(
-                    stringResource(R.string.policy_parent_tutorial_placeholder),
-                    style = Type.Caption.copy(fontSize = 13.sp, color = Palette.Orange),
-                )
-                Spacer(Modifier.height(2.dp))
-                listOf(
-                    R.string.policy_parent_redeem_step1,
-                    R.string.policy_parent_redeem_step2,
-                    R.string.policy_parent_redeem_step3,
-                    R.string.policy_parent_redeem_step4,
-                ).forEach { step ->
+            Box {
+                Column(
+                    modifier = Modifier
+                        .then(
+                            if (phone) {
+                                Modifier.fillMaxWidth().padding(horizontal = PhoneLayout.sheetMargin)
+                            } else {
+                                Modifier.widthIn(max = 760.dp)
+                            },
+                        )
+                        .then(if (phone) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .liquidGlass(26.dp)
+                        .padding(
+                            horizontal = if (phone) 20.dp else 36.dp,
+                            vertical = 28.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     BasicText(
-                        stringResource(step),
-                        style = Type.Body.copy(fontSize = 16.sp, color = Palette.Label),
+                        stringResource(R.string.policy_parent_tutorial_title),
+                        style = Type.LargeTitle.copy(fontSize = 24.sp),
+                    )
+                    BasicText(
+                        stringResource(R.string.policy_parent_tutorial_placeholder),
+                        style = Type.Caption.copy(fontSize = 13.sp, color = Palette.Orange),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    listOf(
+                        R.string.policy_parent_redeem_step1,
+                        R.string.policy_parent_redeem_step2,
+                        R.string.policy_parent_redeem_step3,
+                        R.string.policy_parent_redeem_step4,
+                    ).forEach { step ->
+                        BasicText(
+                            stringResource(step),
+                            style = Type.Body.copy(fontSize = 16.sp, color = Palette.Label),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    BasicText(
+                        stringResource(R.string.policy_parent_redeem_note),
+                        style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
+                    )
+                    BasicText(
+                        stringResource(R.string.policy_parent_phone_settings),
+                        style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LockButton(
+                        label = stringResource(R.string.policy_parent_close),
+                        onClick = onDismiss,
+                        width = if (phone) {
+                            phoneWindowSize().first - (PhoneLayout.sheetMargin + 20.dp) * 2
+                        } else {
+                            200.dp
+                        },
+                        focusRequester = closeFocus,
+                        primary = true,
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                BasicText(
-                    stringResource(R.string.policy_parent_redeem_note),
-                    style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
-                )
-                BasicText(
-                    stringResource(R.string.policy_parent_phone_settings),
-                    style = Type.Caption.copy(fontSize = 13.sp, color = Palette.SecondaryLabel),
-                )
-                Spacer(Modifier.height(8.dp))
-                LockButton(
-                    label = stringResource(R.string.policy_parent_close),
-                    onClick = onDismiss,
-                    width = 200.dp,
-                    focusRequester = closeFocus,
-                    primary = true,
-                )
+                // PHONE-SEAM: the card keeps its bottom Close button on both shells; the top-right
+                // anchor is the familiar touch exit and runs the same onDismiss.
+                if (phone) {
+                    PhoneCloseButton(
+                        enabled = true,
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 8.dp, end = 8.dp),
+                    )
+                }
             }
         }
     }

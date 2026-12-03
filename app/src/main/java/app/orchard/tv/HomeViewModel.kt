@@ -86,6 +86,8 @@ sealed interface Overlay {
     data class Pin(val mode: PinMode, val onDone: () -> Unit) : Overlay
     /** Setting up Kids and Elders mode (Restricted), from Personalize. */
     data object Kids : Overlay
+    /** Optional device-owner setup and account cleanup, from Status Check. */
+    data object SuperControl : Overlay
 }
 
 enum class CcPage { Main, Inputs, InputSettings, Update, Setup }
@@ -108,7 +110,8 @@ private const val STATUS_PROMPT_SEEN = "status_prompt_seen"
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val context get() = getApplication<Application>()
-    private val store = LayoutStore(app)
+    // PHONE-SEAM: the phone home follows the iPad's folder rule; the TV keeps its folders as they were.
+    private val store = LayoutStore(app, dissolveLoneFolder = ProductTraits.isPhone)
     private var all: List<AppEntry> = emptyList()
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList()); private set
@@ -368,6 +371,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         overlay = Overlay.ControlCenter(CcPage.Setup)
     }
 
+    fun openSuperControl() {
+        overlay = Overlay.SuperControl
+    }
+
+    fun closeSuperControl() {
+        overlay = Overlay.ControlCenter(CcPage.Setup)
+    }
+
     fun dismissGuardStatusPrompt() {
         showGuardStatusPrompt = false
     }
@@ -618,15 +629,50 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * its place on Home. Returns the folder's key.
      */
     fun putInFolder(key: String, id: String?): String {
+        val folder = store.putInFolder(key, id, folderName(key))
+        arrange()
+        return FOLDER_KEY_PREFIX + folder
+    }
+
+    /**
+     * PHONE-SEAM: drops the finger-dragged Home tile [key] onto [target]'s tile, as the iPad
+     * does: into the folder the target is, or into a new folder holding both, which takes the
+     * target's place. Returns the folder's key, or null when the drop means nothing.
+     */
+    fun dropOnTile(key: String, target: String): String? {
+        val folder = store.mergeInto(key, target, folderName(target)) ?: return null
+        arrange()
+        return FOLDER_KEY_PREFIX + folder
+    }
+
+    /**
+     * PHONE-SEAM: drops the folder-held [key] onto Home slot [to] in the open folder's drag, the
+     * iPad way: the app leaves its folder and takes that slot, shifting the rest. The target is
+     * read from the visible tiles before the store mutates the order; no drop means no change.
+     */
+    fun dropOutOfFolder(key: String, to: Int) {
+        val target = apps.getOrNull(to)?.key
+        if (store.moveOutOfFolder(key, target)) arrange()
+    }
+
+    /**
+     * PHONE-SEAM: drops the folder-held [key] onto the Home tile [target], folding them into a
+     * folder as [dropOnTile] does. Returns the folder's key, or null when nothing changed.
+     */
+    fun dropOutOfFolderOnTile(key: String, target: String): String? {
+        val folder = store.mergeOutOfFolder(key, target, folderName(target)) ?: return null
+        arrange()
+        return FOLDER_KEY_PREFIX + folder
+    }
+
+    /** A new folder's name: after the firmware-apps one when it folds one, else "Folder", numbered. */
+    private fun folderName(forKey: String): String {
         val names = context.resources.getStringArray(R.array.folder_names)
-        val app = entry(key)
+        val app = entry(forKey)
         // Firmware apps are what most folders on a TV are for.
         val base = if (app != null && !app.removable && app.source == null) names[0] else context.getString(R.string.folder_default)
         val taken = store.folders().map { it.name }.toSet()
-        val name = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base $it" }.first { it !in taken }
-        val folder = store.putInFolder(key, id, name)
-        arrange()
-        return FOLDER_KEY_PREFIX + folder
+        return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base $it" }.first { it !in taken }
     }
 
     fun takeOutOfFolder(key: String) {
@@ -869,6 +915,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun endMove() { movingKey = null; movingInFolder = null }
+
+    /**
+     * PHONE-SEAM: drops the finger-dragged app [key] onto slot [to] of Home. The phone home picks
+     * an app up and puts it down in one gesture, so this skips the transient move mode that
+     * [startMove] opens for the remote.
+     */
+    fun dropMove(key: String, to: Int) {
+        val from = apps.indexOfFirst { it.key == key }
+        if (from < 0 || to !in apps.indices || to == from) return
+        store.move(key, apps[to].key)
+        arrange()
+    }
 
     /**
      * Home was pressed. On Home itself focus goes back to the top row, as on tvOS; coming back

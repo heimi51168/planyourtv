@@ -37,8 +37,9 @@ the app or clearing its data removes the sessions and the device list.
   binding, migration, or guard-service controls.
 - It does not work when the phone and the TV are on different networks, or when the TV's local
   Parent Center is not running.
-- It is not a TV APK and is not installed by the TV installer. The TV release still contains only
-  `standard` / `guard`; the parent app is a separate optional download.
+- It is not a TV APK and is not installed by the TV installer. The release also contains
+  `standard`, `guard` and a `phone` phone/tablet launcher; the parent app is a separate optional
+  download and is not the same as `phone`.
 - It does not install updates silently, and it never downloads or installs a TV APK. Android
   shows its normal install confirmation every time.
 

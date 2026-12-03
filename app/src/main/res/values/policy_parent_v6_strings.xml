@@ -34,6 +34,7 @@
     <string name="policy_v6_edit_hint">Left/right to adjust; OK/Back when done</string>
     <string name="policy_v6_nav_hint">Up/down to select, OK to edit, Left to go back</string>
     <string name="policy_v6_rail_hint">Up/down to select · OK to confirm · → to open</string>
+    <string name="policy_v6_rail_hint_touch">Tap a row to switch or open</string>
     <string name="policy_v6_save_failed">Save failed. Try again.</string>
     <string name="policy_v6_readonly_hint">Read-only. Manage rules on the phone.</string>
 

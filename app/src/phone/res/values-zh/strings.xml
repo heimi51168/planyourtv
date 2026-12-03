@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PHONE-SEAM: 手机壳覆盖文案（电视端仍用 src/main/res 原文）。
+  仅覆盖手机触屏可到达、且原文写「电视 / 按 OK」的条目。
+-->
+<resources>
+    <string name="policy_setup_body">设置 6 位设备管理员密码。密码属于这台设备，与家庭成员无关；修改前使用默认本地规则。</string>
+    <string name="policy_v6_off_body">点按开关开启儿童模式。开启后可设置本地规则，或绑定手机远程管理。本地答题默认用 Bing 语音，会把题目和答案发送到 Bing 播报。</string>
+    <string name="policy_v6_switch_off_confirm">再点一次关闭儿童模式</string>
+    <string name="policy_v6_local_note">绑定远程管理后，本机规则变为只读；远程管理是商业服务，需在手机端「优小贝果园」开通权益。</string>
+    <string name="policy_v6_consent_local_body">不联网也能用：规则、解锁、答题都在本机完成。</string>
+    <string name="policy_v6_consent_point_bind">绑定后：儿童模式由手机端配置，本机设置变为只读，本地规则会保留。</string>
+    <string name="policy_v6_consent_point_password">绑定后可在「优小贝果园」设置或修改设备管理员密码，新密码会下发到本机；本机不会上传本地密码。</string>
+    <string name="policy_v6_consent_point_unbind">解绑后：儿童模式自动关闭（本机暂时不受限制），本地规则保留，重新开启即可继续守护。</string>
+    <string name="policy_v6_consent_privacy">绑定后，设备编号、型号与系统版本、应用版本、可启动应用列表和图标、使用时长和答题记录会同步到云端，用于手机端管理与记录；本地规则会保留在本机上，不会被上传。详见《隐私政策》。</string>
+    <string name="policy_v6_consent_checkbox">我已阅读以上说明，并同意《用户协议》和《隐私政策》，确认有权管理这台设备。</string>
+    <string name="policy_v6_bind_note">绑定后本机规则和设备管理员密码只读，本地模式在绑定期间不可用；解绑后退出儿童模式，本地规则保留，需手动重新开启。开通权益在「优小贝果园」完成。</string>
+    <string name="policy_v6_migrate_body">规则由手机端配置，本机规则将变为只读。</string>
+    <string name="policy_v6_wait_apply">等待本机生效</string>
+    <string name="policy_v6_wait_apply_body">手机端配置已更新，本机联网后自动应用。当前仍按上一次配置显示。</string>
+    <string name="policy_v6_wait_config_body">本机仍按当前规则守护。网络恢复后请重试。</string>
+    <string name="policy_v6_remove_confirm">再点一次删除这个时段</string>
+    <string name="policy_parent_bind_tv">绑定本机</string>
+    <string name="policy_parent_pin_to_disable">输入设备管理员密码以关闭儿童模式。关闭后本机不再限制使用。</string>
+    <string name="policy_parent_custom_schedule_hint">自定义日期分组请在手机网页配置；这里只调整休息间隔和暂停缓冲。</string>
+    <string name="policy_parent_arm_end_session">再点一次结束，返回取消</string>
+    <string name="policy_parent_apps_hint">点按选择或取消，按返回关闭。</string>
+    <string name="policy_recovery_not_set">本机未设置恢复码，请在家长中心重置设备管理员密码。</string>
+    <string name="policy_subject_single_hint">当前只有 1 位成员。请用手机家长中心添加孩子；本机同一时间只按当前成员计时。</string>
+    <string name="policy_route_busy">本机正在使用中</string>
+    <string name="policy_fruit_ok">点按兑换并开始</string>
+    <string name="policy_quiz_scan_body">扫描二维码，输入设备管理员密码，把题目发送到本机。此页面不能解锁本机。</string>
+    <string name="policy_quiz_offline">本机当前不在局域网中，无法显示二维码。</string>
+    <string name="policy_quiz_bank_blocked_body">本机无法读取答题设置。请扫描二维码，在网页重新保存答题设置。</string>
+    <string name="policy_quiz_running_body">请在本机上完成本轮；结束前网页只读。</string>
+    <string name="policy_quiz_reason_storage">本机保存失败</string>
+    <string name="policy_quiz_extra_title_reached">可以使用了</string>
+    <string name="policy_quiz_extra_gate_line">答题解锁门槛 %1$s</string>
+    <string name="policy_parent_web_hint">扫码无反应？请确认扫码设备与本机连接同一 Wi-Fi，并关闭访客网络 / AP 隔离。</string>
+    <string name="policy_parent_web_offline">本机未连接局域网</string>
+    <string name="policy_parent_web_action_restart">请重启本机</string>
+    <string name="kids_block_no_guard">本机没有开启桌面守护：桌面上只显示选好的 App，但从别处打开的 App 拦不住。</string>
+    <string name="kids_hint">桌面上只显示你选的 App，不能整理。退出要输入设备管理员密码；打开其他应用后会自动回到这个模式。</string>
+    <string name="kids_lock_late">现在不能使用了</string>
+    <string name="kids_lock_late_sub">可以使用的时间是 %1$s–%2$s。</string>
+    <string name="kids_latest_hint">早上 %s 前和这个时间以后不能使用本机。手机页上可以设成任意时间。</string>
+    <string name="unavailable">此设备不支持</string>
+    <string name="cc_update_current">这台手机上是 PlanYourTV %s。</string>
+    <string name="cc_update_scan">打开官方更新页，看怎么升级。</string>
+    <string name="cc_update_scan_else">装不上？打开官方更新页，看别的升级方法。</string>
+    <string name="cc_update_storage_permission">这台手机需要存储权限才能保存更新。请允许弹出的文件权限请求，再点一次「下载并安装」。</string>
+    <string name="cc_update_failed_blocked">这台手机不让 App 安装别的 App，请在系统设置里允许 PlanYourTV 安装应用，再重试。</string>
+    <string name="cc_update_failed_signature">这台手机上的 PlanYourTV 和官方版本签名不同，不能直接覆盖。</string>
+</resources>

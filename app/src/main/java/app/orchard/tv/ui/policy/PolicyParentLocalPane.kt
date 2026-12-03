@@ -1,24 +1,32 @@
 package app.orchard.tv.ui.policy
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.relocation.BringIntoViewRequester
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import com.planyourtv.policy.LocalRules
@@ -180,28 +188,32 @@ internal fun V6LocalPane(
             )
             Spacer(Modifier.height(8.dp))
 
-            // Sources are not apps, but they are another child-mode entry. The switch only
-            // controls Aerial's own entries, as the hint says.
-            PolicySectionHeader(stringResource(R.string.policy_v6_source_section))
-            PolicySwitchRow(
-                title = stringResource(R.string.policy_v6_source_entries),
-                status = stringResource(
-                    if (sourceEntriesVisible) {
-                        R.string.policy_v6_source_entries_on
-                    } else {
-                        R.string.policy_v6_source_entries_off
-                    },
-                ),
-                on = sourceEntriesVisible,
-                focusRequester = focusFor("sources"),
-                onClick = { if (!readOnly) onToggleSourceEntries() },
-                onUp = upFor("sources"),
-                onDown = downFor("sources"),
-                onLeft = onFocusRail,
-                highlighted = highlightedKey == "sources",
-            )
-            RuleHint(stringResource(R.string.policy_v6_source_entries_hint))
-            Spacer(Modifier.height(8.dp))
+            // PHONE-SEAM: signal-source entries are a TV concept (HDMI inputs); the phone
+            // has no source entry to toggle, so the whole section is TV-only.
+            if (!ProductTraits.isPhone) {
+                // Sources are not apps, but they are another child-mode entry. The switch only
+                // controls Aerial's own entries, as the hint says.
+                PolicySectionHeader(stringResource(R.string.policy_v6_source_section))
+                PolicySwitchRow(
+                    title = stringResource(R.string.policy_v6_source_entries),
+                    status = stringResource(
+                        if (sourceEntriesVisible) {
+                            R.string.policy_v6_source_entries_on
+                        } else {
+                            R.string.policy_v6_source_entries_off
+                        },
+                    ),
+                    on = sourceEntriesVisible,
+                    focusRequester = focusFor("sources"),
+                    onClick = { if (!readOnly) onToggleSourceEntries() },
+                    onUp = upFor("sources"),
+                    onDown = downFor("sources"),
+                    onLeft = onFocusRail,
+                    highlighted = highlightedKey == "sources",
+                )
+                RuleHint(stringResource(R.string.policy_v6_source_entries_hint))
+                Spacer(Modifier.height(8.dp))
+            }
 
             // Local timing is manual only. The hint explains how a segment starts; the quiz
             // switch below only shows/hides the dedicated lock-screen entry, and the quiz
@@ -366,21 +378,80 @@ private fun V6ValueRow(
             style = Type.Body.copy(fontSize = 15.sp, color = labelColor),
             modifier = Modifier.weight(1f),
         )
-        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+        Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (ProductTraits.isPhone) {
+                // PHONE-SEAM: a tap switches the row into edit mode, and there is no remote to
+                // press Left/Right afterwards — the two step targets are that pair on touch.
+                if (editing) {
+                    V6TouchStep("‹", canDecrease, onDecrease)
+                    BasicText(
+                        value,
+                        style = Type.Headline.copy(
+                            fontSize = 16.sp,
+                            color = Palette.Orange,
+                            textAlign = TextAlign.Center,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.width(64.dp),
+                    )
+                    V6TouchStep("›", canIncrease, onIncrease)
+                } else {
+                    BasicText(
+                        value,
+                        style = Type.Headline.copy(
+                            fontSize = 16.sp,
+                            color = valueColor,
+                            textAlign = TextAlign.End,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.width(120.dp),
+                    )
+                }
+            } else {
+                BasicText(
+                    text = when {
+                        editing && canDecrease && canIncrease -> "‹ $value ›"
+                        editing && canDecrease -> "‹ $value"
+                        editing && canIncrease -> "$value ›"
+                        else -> value
+                    },
+                    style = Type.Headline.copy(
+                        fontSize = 16.sp,
+                        color = if (editing) Palette.Orange else valueColor,
+                        textAlign = TextAlign.End,
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.width(190.dp),
+                )
+            }
+        }
+    }
+}
+
+/** One tap target of the phone's Left/Right pair on an editing value row. */
+@Composable
+private fun V6TouchStep(glyph: String, enabled: Boolean, onClick: () -> Unit) {
+    Pressable(
+        onClick = { if (enabled) onClick() },
+        enabled = enabled,
+        focusedScale = 1f,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (enabled) Palette.FillStrong else Palette.Fill.copy(alpha = 0.4f)),
+            contentAlignment = Alignment.Center,
+        ) {
             BasicText(
-                text = when {
-                    editing && canDecrease && canIncrease -> "‹ $value ›"
-                    editing && canDecrease -> "‹ $value"
-                    editing && canIncrease -> "$value ›"
-                    else -> value
-                },
+                glyph,
                 style = Type.Headline.copy(
-                    fontSize = 16.sp,
-                    color = if (editing) Palette.Orange else valueColor,
-                    textAlign = TextAlign.End,
+                    fontSize = 20.sp,
+                    color = if (enabled) Palette.Label else Palette.TertiaryLabel,
                 ),
-                maxLines = 1,
-                modifier = Modifier.width(190.dp),
             )
         }
     }
@@ -403,7 +474,8 @@ internal fun v6LocalFocusKeys(
     // Shared app and source entries first, then the manual timing rows.
     add("apps")
     add("study")
-    add("sources")
+    // PHONE-SEAM: the sources row is not composed on the phone, so it must not be a focus key.
+    if (!ProductTraits.isPhone) add("sources")
     add("quiz")
     if (rules.hasDefaultDayGrouping()) {
         rules.weekdayWindows.forEachIndexed { index, _ ->

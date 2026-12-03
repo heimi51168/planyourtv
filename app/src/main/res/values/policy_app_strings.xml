@@ -22,6 +22,8 @@
     <string name="policy_manual_pin_note">The %1$d min session starts as soon as the device admin password is accepted.</string>
     <string name="policy_manual_choose_duration">Choose this segment</string>
     <string name="policy_manual_duration_hint">Use up/down in 5-minute steps; press OK to enter the device admin password. The session starts as soon as it is accepted and counts toward today’s use.</string>
+    <string name="policy_manual_duration_hint_touch">Tap the arrows to adjust in 5-minute steps; tap Confirm and enter the device admin password. The session starts as soon as it is accepted and counts toward today’s use.</string>
+    <string name="policy_manual_duration_confirm">Confirm</string>
     <string name="policy_manual_duration_range">Range %1$d–%2$d min</string>
     <string name="policy_manual_duration_min">Minimum %1$d min</string>
     <string name="policy_manual_duration_max">Maximum %1$d min</string>
@@ -44,6 +46,7 @@
     <string name="policy_quiz_source_cloud">Source: cloud bank</string>
     <string name="policy_quiz_scope_label">Choose level</string>
     <string name="policy_quiz_level_hint">Up/down to switch level</string>
+    <string name="policy_quiz_level_tap_hint">Swipe to switch · tap the centre level to start</string>
     <string name="policy_quiz_key_ok">OK</string>
     <string name="policy_quiz_preparing">Preparing this round…</string>
     <string name="policy_quiz_back_hint">Exit</string>
@@ -99,6 +102,7 @@
     <string name="policy_quiz_points_hint_duration">Earns %1$s</string>
     <string name="policy_quiz_server_hint">Correct earns TV time · wrong or timed out is scored by the practice rule</string>
     <string name="policy_quiz_question_scroll_hint">Use Up/Down to read the whole question and scroll the choices</string>
+    <string name="policy_quiz_question_scroll_hint_touch">Tap the speaker to read the question aloud</string>
     <string name="policy_quiz_read_aloud">Read aloud</string>
     <string name="policy_quiz_stop_reading">Stop reading</string>
     <string name="policy_quiz_speaking_hint">Reading aloud; press the stop button to silence</string>
@@ -107,6 +111,7 @@
     <string name="policy_quiz_confirm_answer">Confirm answer</string>
     <string name="policy_quiz_select_at_least_one">Select at least one answer, then confirm</string>
     <string name="policy_quiz_feedback_scroll_hint">Use Up/Down to read; Up at the top reads aloud</string>
+    <string name="policy_quiz_feedback_scroll_hint_touch">Tap the speaker to read the explanation aloud</string>
     <string name="policy_quiz_feedback_continue">Got it — I’ve learned this</string>
     <string name="policy_quiz_feedback_wait">Continue in %1$d s</string>
     <string name="policy_quiz_view_result">See challenge result</string>
@@ -216,6 +221,8 @@
     <string name="policy_quiz_reason_source_unsupported">this question source is not available yet</string>
     <string name="policy_quiz_reason_generic">please try again later</string>
     <string name="policy_quiz_loading">Loading the challenge…</string>
+    <string name="policy_route_quiz_syncing">Syncing the cloud question bank. Please wait…</string>
+    <string name="policy_lock_quiz_syncing_footer">Entertainment app · Syncing the cloud question bank</string>
     <string name="policy_quiz_cloud_kicker">QUIZ CHALLENGE · CLOUD BANK</string>
     <string name="policy_quiz_cloud_title">Preparing this round</string>
     <string name="policy_quiz_cloud_body">This TV is linked to your family, so the questions come from the cloud question bank. Keep the TV online while it loads.</string>
@@ -320,6 +327,7 @@
     <string name="policy_fruit_minutes">%1$d min available this time</string>
     <string name="policy_fruit_max">Up to %1$d fruits this time (%2$d min)</string>
     <string name="policy_fruit_no_refund">Fruits are not refunded if the session ends early.</string>
+    <string name="policy_fruit_confirm">Exchange and start</string>
     <string name="policy_fruit_ok">Press OK to exchange and start</string>
     <string name="policy_fruit_cancel">Back</string>
     <string name="policy_fruit_changed">The fruit account changed. Choose again.</string>
@@ -463,6 +471,7 @@
     <string name="policy_switch_pending">Cancel the pending cloud time in the app before switching.</string>
     <string name="policy_switch_need_network">Connect to the internet to end the cloud session first.</string>
     <string name="policy_switch_failed">Switch failed. The current mode is unchanged.</string>
+    <string name="policy_switch_bound_cloud_only">This TV is bound to a family, so quizzes can only use cloud mode. Unbind the family before switching to local mode.</string>
     <string name="cc_parent_control">Parent Center</string>
 
     <string name="policy_cloud_need_grant_title">Get screen time in Youxiaobei Orchard</string>

@@ -33,6 +33,7 @@
     <string name="policy_v6_edit_hint">Сол/оң — өзгерту; OK/Артқа — дайын</string>
     <string name="policy_v6_nav_hint">Жоғары/төмен — таңдау, OK — өзгерту, солға — артқа</string>
     <string name="policy_v6_rail_hint">Жоғары/төмен — таңдау · OK — растау · → — ашу</string>
+    <string name="policy_v6_rail_hint_touch">Ауыстыру немесе ашу үшін жолды түртіңіз</string>
     <string name="policy_v6_save_failed">Сақталмады. Қайталаңыз.</string>
     <string name="policy_v6_readonly_hint">Тек оқу. Ережелерді телефоннан өзгертіңіз.</string>
 

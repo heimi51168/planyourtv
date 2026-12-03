@@ -19,8 +19,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -90,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.quiz.CloudQuizPreparer
@@ -104,12 +110,15 @@ import com.planyourtv.quiz.QuizResultTone
 import com.planyourtv.quiz.QuizRuntime
 import com.planyourtv.quiz.QuizSessionStore
 import app.orchard.tv.quiz.QuizSpeechPlayer
-import app.orchard.tv.quiz.cloudPlanMessage
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.glassEdge
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.components.isSelect
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.phoneIsWide
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Motion
@@ -261,10 +270,21 @@ fun PolicyQuizScreen(
         if (state.sessionState != "running" || feedbackOpen) confirmExit = false
     }
 
+    // PHONE-SEAM: the quiz paints its own full-screen gradient edge-to-edge, but its
+    // bottom action rows must clear the always-visible 3-button navigation bar (with
+    // gesture navigation it is only a thin strip). The gradient stays full-bleed and
+    // only the content is inset. TV has no navigation bar and keeps the exact previous
+    // layout.
+    val quizNavBottom = if (ProductTraits.isPhone) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        0.dp
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF101827), Color(0xFF03060C)))),
+            .background(Brush.verticalGradient(listOf(Color(0xFF101827), Color(0xFF03060C))))
+            .padding(bottom = quizNavBottom),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -402,6 +422,64 @@ private fun QuizSetupScreen(onClose: () -> Unit) {
         )
         "running", "settling", "starting" -> stringResource(R.string.policy_quiz_running_body)
         else -> stringResource(R.string.policy_quiz_scan_body)
+    }
+
+    // PHONE-SEAM: the 900dp two-column sheet stacks into one scrolling card on a phone.
+    if (ProductTraits.isPhone) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .heightIn(max = phoneWindowSize().second - 24.dp)
+                .verticalScroll(rememberScrollState())
+                .liquidGlass(24.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            QuizQrCard(qr = QuizQr(url, qr, qrLoading), size = 176.dp)
+            url?.let {
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    it,
+                    style = Type.Caption.copy(
+                        color = Palette.SecondaryLabel,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(Glyph.Shield, Palette.Label, 22.dp)
+                Spacer(Modifier.width(10.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_kicker),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            BasicText(title, style = Type.LargeTitle)
+            Spacer(Modifier.height(8.dp))
+            BasicText(
+                body,
+                style = Type.Body.copy(color = Palette.SecondaryLabel),
+            )
+            if (!ready) {
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_scan_hint),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            LockButton(
+                label = stringResource(R.string.policy_back),
+                onClick = onClose,
+                width = 220.dp,
+                focusRequester = backFocus,
+                onKey = linearDpadFocus(),
+            )
+        }
+        return
     }
 
     Row(
@@ -793,6 +871,178 @@ private fun QuizKeyHint(key: String, action: String) {
     }
 }
 
+/**
+ * PHONE-SEAM: a rotated phone / tablet window is wide enough for the TV face geometry, so the
+ * quiz start card and its QR corner follow the TV layout instead of the portrait sheet. The TV
+ * build never calls this: its layouts are already the reference. The shared predicate lives in
+ * `PhoneLayout.kt` so the quiz body file answers the same question the same way.
+ */
+@Composable
+private fun isPhoneWide(): Boolean = phoneIsWide()
+
+/**
+ * PHONE-SEAM: the start card on a phone. The TV face pins a 460dp card to the bottom end and a
+ * QR to the bottom start; on a 360dp sheet those overlap. The phone stacks a full-width card and
+ * an optional footer in one scrolling column. A rotated phone or tablet has the TV's proportions,
+ * so it keeps the TV geometry instead: the card stays a bottom-end half-screen card over the film,
+ * the QR keeps its bottom-start corner, and only the touch affordances differ from the TV face.
+ *
+ * A face with a level wheel starts by tapping the selected level (the touch form of OK), so it
+ * passes [showTouchStart] = false; a face without a wheel keeps the dedicated start button.
+ * The TV branch is the original card, unchanged.
+ */
+@Composable
+private fun BoxScope.QuizStartCard(
+    busy: Boolean,
+    onStart: () -> Unit,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    onClose: (() -> Unit)? = null,
+    showTouchStart: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!ProductTraits.isPhone) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 40.dp, bottom = 28.dp)
+                .widthIn(max = 460.dp)
+                .startFilmGlass(28.dp)
+                .padding(horizontal = 28.dp, vertical = 24.dp),
+        ) {
+            content()
+            Spacer(Modifier.height(14.dp))
+            QuizKeyHintRow(busy = busy)
+        }
+        return
+    }
+    val (_, windowHeight) = phoneWindowSize()
+    // PHONE-SEAM: a rotated phone or tablet gets the TV's half-screen card back. Only a narrow
+    // portrait window has no room for the film and a side panel, so it keeps the full-width
+    // sheet; landscape uses the same 460dp bottom-end card the TV face has always used.
+    if (isPhoneWide()) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 40.dp, bottom = 28.dp)
+                .widthIn(max = 460.dp)
+                // Leave room for the card to breathe even when the window is shorter than
+                // the TV's 540dp canvas; the content scrolls instead of clipping.
+                .heightIn(max = windowHeight - 56.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .startFilmGlass(28.dp)
+                        .padding(horizontal = 28.dp, vertical = 24.dp),
+                ) {
+                    content()
+                    if (showTouchStart) {
+                        Spacer(Modifier.height(16.dp))
+                        QuizTouchStartButton(busy = busy, onStart = onStart)
+                    }
+                }
+                if (onClose != null) {
+                    PhoneCloseButton(
+                        enabled = true,
+                        onClick = onClose,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 8.dp, end = 8.dp),
+                    )
+                }
+            }
+        }
+        // PHONE-SEAM: the rotated sheet mirrors the TV face exactly — the QR keeps its own
+        // bottom-start corner (TV: start 36dp / bottom 28dp / 160dp wide) instead of stacking
+        // under the card as it does on a portrait sheet.
+        footer?.let {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 36.dp, bottom = 28.dp)
+                    .width(160.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { it() }
+        }
+        return
+    }
+    Column(
+        modifier = Modifier
+            .align(Alignment.Center)
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .heightIn(max = phoneWindowSize().second - 24.dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .startFilmGlass(24.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                content()
+                if (showTouchStart) {
+                    Spacer(Modifier.height(16.dp))
+                    QuizTouchStartButton(busy = busy, onStart = onStart)
+                }
+            }
+            // PHONE-SEAM: the start face is a modal card over the film, so it carries the
+            // same top-right close anchor as every other phone card. It runs the same
+            // close() as the Back key and the 返回 button on the route chooser.
+            if (onClose != null) {
+                PhoneCloseButton(
+                    enabled = true,
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp),
+                )
+            }
+        }
+        footer?.let {
+            Spacer(Modifier.height(10.dp))
+            Column(modifier = Modifier.fillMaxWidth()) { it() }
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** The remote's OK key is gone on a phone; the start card carries its own button. */
+@Composable
+private fun QuizTouchStartButton(busy: Boolean, onStart: () -> Unit) {
+    Pressable(
+        onClick = onStart,
+        enabled = !busy,
+        focusedScale = 1f,
+    ) { state ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    when {
+                        busy -> Palette.Fill.copy(alpha = 0.6f)
+                        state.pressed -> Palette.Green.copy(alpha = 0.82f)
+                        else -> Palette.Green
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                stringResource(
+                    if (busy) R.string.policy_quiz_preparing else R.string.policy_quiz_start,
+                ),
+                style = Type.Headline.copy(color = Palette.OnFocus),
+            )
+        }
+    }
+}
+
 private fun isStartNavKey(code: Int): Boolean = when (code) {
     NativeKeyEvent.KEYCODE_DPAD_UP,
     NativeKeyEvent.KEYCODE_DPAD_DOWN,
@@ -919,19 +1169,54 @@ private fun QuizBankStartScreen(
     // the fade-out belongs to the local close path.
     BackHandler { close() }
 
+    // PHONE-SEAM: a portrait sheet stacks the QR under the card; a rotated sheet mirrors the
+    // TV corner instead (TV: 124dp QR with a centered hint below). TV never reads this.
+    val phoneWide = isPhoneWide()
+    val phoneQrFooter: (@Composable ColumnScope.() -> Unit)? = if (ProductTraits.isPhone) {
+        {
+            if (phoneWide) {
+                QuizQrCard(qr = qr, size = 124.dp)
+                Spacer(Modifier.height(10.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_bank_qr_hint),
+                    style = Type.Caption.copy(
+                        color = Palette.SecondaryLabel,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.widthIn(max = 150.dp),
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuizQrCard(qr = qr, size = 84.dp)
+                    Spacer(Modifier.width(12.dp))
+                    BasicText(
+                        stringResource(R.string.policy_quiz_bank_qr_hint),
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    } else {
+        null
+    }
+
     QuizStartShell(
         busy = busy,
         leaving = leaving,
         onStart = ::begin,
         onStep = ::choose,
     ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 40.dp, bottom = 28.dp)
-                .widthIn(max = 460.dp)
-                .startFilmGlass(28.dp)
-                .padding(horizontal = 28.dp, vertical = 24.dp),
+        QuizStartCard(
+            busy = busy,
+            onStart = ::begin,
+            footer = phoneQrFooter,
+            onClose = { close() },
+            // The level wheel owns the start tap on a phone; TV ignores this.
+            showTouchStart = false,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Shield, Palette.Label, 20.dp)
@@ -951,7 +1236,23 @@ private fun QuizBankStartScreen(
             // question, including the child-visible penalties and unlock gate.
             QuizScoringRules(config = config, roundCount = roundCount)
             Spacer(Modifier.height(10.dp))
-            QuizLevelWheel(levels = levels, selectedIndex = selectedIndex)
+            QuizLevelWheel(
+                levels = levels,
+                selectedIndex = selectedIndex,
+                onSelect = if (ProductTraits.isPhone) {
+                    { index ->
+                        selectedLevelId = levels[index].id
+                        error = null
+                    }
+                } else {
+                    null
+                },
+                // PHONE-SEAM: tapping the selected level is the touch form of OK.
+                // Recomposing with busy = true removes the tap so a second tap
+                // cannot start twice; TV keeps its OK path in QuizStartShell.
+                onStart = if (ProductTraits.isPhone && !busy) ::begin else null,
+                busy = busy,
+            )
             if (levels.isEmpty()) {
                 // The wheel already says no level is set; the parent's next step is scanning the
                 // QR below, so the hint sits directly under the level box.
@@ -1001,27 +1302,27 @@ private fun QuizBankStartScreen(
                     modifier = Modifier.widthIn(max = 404.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            QuizKeyHintRow(busy = busy)
         }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 36.dp, bottom = 28.dp)
-                .width(160.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            QuizQrCard(qr = qr, size = 124.dp)
-            Spacer(Modifier.height(10.dp))
-            BasicText(
-                stringResource(R.string.policy_quiz_bank_qr_hint),
-                style = Type.Caption.copy(
-                    color = Palette.SecondaryLabel,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier.widthIn(max = 150.dp),
-            )
+        if (!ProductTraits.isPhone) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 36.dp, bottom = 28.dp)
+                    .width(160.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                QuizQrCard(qr = qr, size = 124.dp)
+                Spacer(Modifier.height(10.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_bank_qr_hint),
+                    style = Type.Caption.copy(
+                        color = Palette.SecondaryLabel,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.widthIn(max = 150.dp),
+                )
+            }
         }
     }
 }
@@ -1059,6 +1360,72 @@ private fun QuizBankEmptyScreen(
             withContext(Dispatchers.IO) { QuizRuntime.refresh() }
             if (qr.bitmap == null) attempt++
         }
+    }
+
+    // PHONE-SEAM: the 860dp two-column sheet stacks into one scrolling card on a phone.
+    if (ProductTraits.isPhone) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .heightIn(max = phoneWindowSize().second - 24.dp)
+                .verticalScroll(rememberScrollState())
+                .liquidGlass(24.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            QuizQrCard(qr = qr, size = 200.dp)
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(Glyph.Shield, Palette.Label, 22.dp)
+                Spacer(Modifier.width(10.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_kicker),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            BasicText(
+                stringResource(
+                    when (state.bankState) {
+                        "blocked" -> R.string.policy_quiz_bank_blocked_title
+                        "paused" -> R.string.policy_quiz_bank_paused_title
+                        else -> R.string.policy_quiz_bank_empty_title
+                    },
+                ),
+                style = Type.LargeTitle,
+            )
+            Spacer(Modifier.height(8.dp))
+            BasicText(
+                stringResource(
+                    when (state.bankState) {
+                        "blocked" -> R.string.policy_quiz_bank_blocked_body
+                        "paused" -> R.string.policy_quiz_bank_paused_body
+                        else -> R.string.policy_quiz_bank_empty_body
+                    },
+                ),
+                style = Type.Body.copy(color = Palette.SecondaryLabel),
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LockButton(
+                    label = stringResource(R.string.policy_quiz_bank_refresh),
+                    onClick = ::refresh,
+                    width = 150.dp,
+                    focusRequester = refreshFocus,
+                    primary = true,
+                    onKey = linearDpadFocus(next = backFocus),
+                )
+                LockButton(
+                    label = stringResource(R.string.policy_back),
+                    onClick = onClose,
+                    width = 130.dp,
+                    focusRequester = backFocus,
+                    onKey = linearDpadFocus(previous = refreshFocus),
+                )
+            }
+        }
+        return
     }
 
     Row(
@@ -1138,15 +1505,9 @@ private fun QuizCloudSetupScreen(
 ) {
     val config = state.defaultChallengeConfig
     val levels = state.answerLevels
-    val planError = state.cloudPlanError
-    val notice = when {
-        planError != null -> cloudPlanMessage(planError)
-        state.cloudCheckinBlocked -> state.cloudCheckinMessage
-            ?: stringResource(R.string.policy_quiz_cloud_checkin_default)
-        !state.enabled -> stringResource(R.string.policy_quiz_cloud_disabled)
-        levels.isEmpty() -> stringResource(R.string.policy_quiz_cloud_no_levels)
-        else -> null
-    }
+    // Same gate and precedence as the unlock-choice row, so the reason shown on the card and
+    // the reason shown here can never disagree.
+    val notice = quizCloudEntryBlockMessage(state)
     if (notice != null) {
         QuizCloudNoticeScreen(notice = notice, onClose = onClose)
         return
@@ -1238,13 +1599,12 @@ private fun QuizCloudSetupScreen(
         onStart = ::begin,
         onStep = ::choose,
     ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 40.dp, bottom = 28.dp)
-                .widthIn(max = 460.dp)
-                .startFilmGlass(28.dp)
-                .padding(horizontal = 28.dp, vertical = 24.dp),
+        QuizStartCard(
+            busy = busy,
+            onStart = ::begin,
+            onClose = { close() },
+            // The level wheel owns the start tap on a phone; TV ignores this.
+            showTouchStart = false,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Cloud, Palette.Label, 20.dp)
@@ -1268,7 +1628,22 @@ private fun QuizCloudSetupScreen(
                 profile = state.cloudRewardProfile,
             )
             Spacer(Modifier.height(10.dp))
-            QuizLevelWheel(levels = levels, selectedIndex = selectedIndex)
+            QuizLevelWheel(
+                levels = levels,
+                selectedIndex = selectedIndex,
+                onSelect = if (ProductTraits.isPhone) {
+                    { index ->
+                        selectedLevelId = levels[index].id
+                        error = null
+                        rejectCode = null
+                    }
+                } else {
+                    null
+                },
+                // PHONE-SEAM: tapping the selected level is the touch form of OK.
+                onStart = if (ProductTraits.isPhone && !busy) ::begin else null,
+                busy = busy,
+            )
             selected?.takeIf { it.available < roundCount }?.let {
                 Spacer(Modifier.height(4.dp))
                 BasicText(
@@ -1289,8 +1664,6 @@ private fun QuizCloudSetupScreen(
                     modifier = Modifier.widthIn(max = 404.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            QuizKeyHintRow(busy = busy)
         }
     }
 }
@@ -1321,6 +1694,57 @@ private fun QuizCloudNoticeScreen(notice: String, onClose: () -> Unit) {
             }
             busy = false
         }
+    }
+
+    // PHONE-SEAM: the 900dp two-column sheet stacks into one scrolling card on a phone.
+    if (ProductTraits.isPhone) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .heightIn(max = phoneWindowSize().second - 24.dp)
+                .verticalScroll(rememberScrollState())
+                .liquidGlass(24.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            GlyphIcon(Glyph.Cloud, Palette.Label, 72.dp)
+            Spacer(Modifier.height(14.dp))
+            BasicText(
+                stringResource(R.string.policy_quiz_cloud_kicker),
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+            )
+            Spacer(Modifier.height(10.dp))
+            BasicText(
+                stringResource(R.string.policy_quiz_cloud_unavailable_title),
+                style = Type.LargeTitle,
+            )
+            Spacer(Modifier.height(8.dp))
+            BasicText(
+                notice,
+                style = Type.Body.copy(color = Palette.SecondaryLabel),
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LockButton(
+                    label = stringResource(R.string.policy_quiz_cloud_retry),
+                    onClick = ::refresh,
+                    width = 150.dp,
+                    focusRequester = refreshFocus,
+                    primary = true,
+                    enabled = !busy,
+                    onKey = linearDpadFocus(next = backFocus),
+                )
+                LockButton(
+                    label = stringResource(R.string.policy_back),
+                    onClick = onClose,
+                    width = 130.dp,
+                    focusRequester = backFocus,
+                    onKey = linearDpadFocus(previous = refreshFocus),
+                )
+            }
+        }
+        return
     }
 
     Row(
@@ -1420,14 +1844,7 @@ private fun QuizReadyScreen(
         onStart = ::begin,
         onStep = null,
     ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 40.dp, bottom = 28.dp)
-                .widthIn(max = 460.dp)
-                .startFilmGlass(28.dp)
-                .padding(horizontal = 28.dp, vertical = 24.dp),
-        ) {
+        QuizStartCard(busy = busy, onStart = ::begin, onClose = { close() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Shield, Palette.Label, 20.dp)
                 Spacer(Modifier.width(10.dp))
@@ -1482,8 +1899,6 @@ private fun QuizReadyScreen(
                     modifier = Modifier.widthIn(max = 404.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            QuizKeyHintRow(busy = busy)
         }
     }
 }
@@ -1965,6 +2380,7 @@ private fun QuizExtraPracticeDialog(
             .background(Color.Black.copy(alpha = 0.72f)),
         contentAlignment = Alignment.Center,
     ) {
+        Box {
         Column(
             modifier = Modifier
                 .widthIn(max = 560.dp)
@@ -2100,6 +2516,19 @@ private fun QuizExtraPracticeDialog(
                     )
                 }
             }
+        }
+        // PHONE-SEAM: the card has a visible "退出闯关" only below the threshold; in the
+        // reached face the only exits are the two result buttons. The top-right close anchor
+        // makes leaving obvious on touch and runs the same onExit as that button.
+        if (ProductTraits.isPhone) {
+            PhoneCloseButton(
+                enabled = true,
+                onClick = onExit,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp),
+            )
+        }
         }
     }
 }
@@ -2335,7 +2764,15 @@ private fun QuizQuestionPage(
                     text = if (speaking) {
                         stringResource(R.string.policy_quiz_speaking_hint)
                     } else {
-                        stringResource(R.string.policy_quiz_question_scroll_hint)
+                        // PHONE-SEAM: a touch screen has no key hint; the same slot points
+                        // at the speaker button instead. TV keeps its key hint.
+                        stringResource(
+                            if (ProductTraits.isPhone) {
+                                R.string.policy_quiz_question_scroll_hint_touch
+                            } else {
+                                R.string.policy_quiz_question_scroll_hint
+                            },
+                        )
                     },
                     modifier = Modifier.widthIn(max = 340.dp),
                 )
@@ -2377,25 +2814,43 @@ private fun QuizQuestionPage(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.height(8.dp))
+        // PHONE-SEAM: on a portrait phone the two fixed TV buttons (200dp + 8dp + 160dp)
+        // exceed the content width, so the exit label wrapped. The error takes its own
+        // full-width line and the buttons share the row; TV and wide phones keep the
+        // original single row and widths.
+        val phoneStacked = ProductTraits.isPhone && !isPhoneWide()
+        val phoneContentWidth = phoneWindowSize().first - 64.dp
+        val phoneExitWidth = 112.dp
+        val failureText = errorText
+        val failureMessage = when {
+            failureText == null && needsSelection -> stringResource(R.string.policy_quiz_select_at_least_one)
+            failureText != null && failureText.isEmpty() -> stringResource(R.string.policy_quiz_error)
+            else -> failureText
+        }
+        if (phoneStacked && failureMessage != null) {
+            // The navigation and speaking cues live beside the read
+            // control; only action errors stay next to the buttons.
+            BasicText(
+                failureMessage,
+                style = Type.Caption.copy(color = Palette.Orange),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val failureText = errorText
-            if (failureText != null || needsSelection) {
-                // The navigation and speaking cues live beside the read
-                // control; only action errors stay next to the buttons.
-                BasicText(
-                    when {
-                        failureText == null -> stringResource(R.string.policy_quiz_select_at_least_one)
-                        failureText.isEmpty() -> stringResource(R.string.policy_quiz_error)
-                        else -> failureText
-                    },
-                    style = Type.Caption.copy(color = Palette.Orange),
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
+            if (!phoneStacked) {
+                if (failureMessage != null) {
+                    BasicText(
+                        failureMessage,
+                        style = Type.Caption.copy(color = Palette.Orange),
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
             }
             if (item.isMultipleChoice) {
                 LockButton(
@@ -2408,7 +2863,7 @@ private fun QuizQuestionPage(
                             submit(selectedIndices.sorted(), false)
                         }
                     },
-                    width = 200.dp,
+                    width = if (phoneStacked) phoneContentWidth - phoneExitWidth - 8.dp else 200.dp,
                     focusRequester = confirmFocus,
                     enabled = !submitting,
                     primary = true,
@@ -2418,6 +2873,8 @@ private fun QuizQuestionPage(
                     ),
                 )
                 Spacer(Modifier.width(8.dp))
+            } else if (phoneStacked) {
+                Spacer(Modifier.weight(1f))
             }
             LockButton(
                 label = stringResource(R.string.policy_quiz_exit),
@@ -2425,7 +2882,7 @@ private fun QuizQuestionPage(
                     QuizSpeechPlayer.stop()
                     onExit()
                 },
-                width = 160.dp,
+                width = if (phoneStacked) phoneExitWidth else 160.dp,
                 focusRequester = exitFocus,
                 enabled = !submitting,
                 // The exit button is the end of the chain: Up/Left goes back to
@@ -2542,17 +2999,12 @@ private fun QuizSpeechButton(
 @Composable
 private fun QuizFormatBanner(multiple: Boolean, readControl: @Composable () -> Unit) {
     val accent = if (multiple) Palette.Orange else Palette.Green
-    // The banner keeps a fixed height so the answer body below does not shift
-    // between formats. The 48dp control fits inside it without vertical padding.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(accent.copy(alpha = 0.16f))
-            .padding(start = 10.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // PHONE-SEAM: on a portrait phone the format sentence and the read control together do not
+    // fit one 48dp row; the sentence collapsed to an ellipsis. The banner keeps a badge line and
+    // moves the read control to its own right-aligned line. TV and wide phones keep the single
+    // 56dp row exactly as before.
+    val stacked = ProductTraits.isPhone && !isPhoneWide()
+    val badge: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
@@ -2573,7 +3025,8 @@ private fun QuizFormatBanner(multiple: Boolean, readControl: @Composable () -> U
                 ),
             )
         }
-        Spacer(Modifier.width(10.dp))
+    }
+    val hint: @Composable RowScope.() -> Unit = {
         BasicText(
             stringResource(
                 if (multiple) {
@@ -2583,10 +3036,54 @@ private fun QuizFormatBanner(multiple: Boolean, readControl: @Composable () -> U
                 },
             ),
             style = Type.Caption.copy(color = Palette.Label),
-            maxLines = 1,
+            // The English sentence needs a second line once the read control no longer shares
+            // its row; the TV keeps its one-line slot.
+            maxLines = if (stacked) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+    }
+    if (stacked) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.16f))
+                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                badge()
+                Spacer(Modifier.width(10.dp))
+                hint()
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.weight(1f))
+                readControl()
+            }
+        }
+        return
+    }
+    // The banner keeps a fixed height so the answer body below does not shift
+    // between formats. The 48dp control fits inside it without vertical padding.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.copy(alpha = 0.16f))
+            .padding(start = 10.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        badge()
+        Spacer(Modifier.width(10.dp))
+        hint()
         Spacer(Modifier.width(10.dp))
         readControl()
     }
@@ -2594,14 +3091,14 @@ private fun QuizFormatBanner(multiple: Boolean, readControl: @Composable () -> U
 
 /** The read state or navigation cue shown immediately left of the read icon. */
 @Composable
-private fun QuizSpeechHint(text: String, modifier: Modifier = Modifier) {
+private fun QuizSpeechHint(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) {
     BasicText(
         text,
         style = Type.Caption.copy(
             color = Palette.SecondaryLabel,
             textAlign = TextAlign.End,
         ),
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
@@ -2917,28 +3414,49 @@ private fun QuizReviewScreen(
         }
     }
 
+    // PHONE-SEAM: on a portrait phone the 180dp film and the 26dp gutter leave about
+// 74dp for the report headline. The phone stacks the header centered, caps the card
+// to the window and lets it scroll; TV and wide phones keep the side-by-side card.
+    val phoneStacked = ProductTraits.isPhone && !isPhoneWide()
+    val (phoneWidth, phoneHeight) = phoneWindowSize()
+    val reviewScroll = rememberScrollState()
     Column(
-        modifier = Modifier
-            .widthIn(max = 880.dp)
-            .liquidGlass(30.dp)
-            .padding(horizontal = 40.dp, vertical = 28.dp),
+        modifier = if (phoneStacked) {
+            Modifier
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .widthIn(max = 880.dp)
+                .heightIn(max = phoneHeight - 24.dp)
+                .verticalScroll(reviewScroll)
+                .liquidGlass(26.dp)
+                .padding(horizontal = 20.dp, vertical = 20.dp)
+        } else {
+            Modifier
+                .widthIn(max = 880.dp)
+                .liquidGlass(30.dp)
+                .padding(horizontal = 40.dp, vertical = 28.dp)
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            QuizResultVideo(180.dp, onEnded = { filmEnded = true })
-            Spacer(Modifier.width(26.dp))
-            Column(modifier = Modifier.weight(1f)) {
+        if (phoneStacked) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                QuizResultVideo(120.dp, onEnded = { filmEnded = true })
+                Spacer(Modifier.height(10.dp))
                 BasicText(
                     stringResource(R.string.policy_quiz_report_kicker),
-                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    style = Type.Caption.copy(
+                        color = Palette.SecondaryLabel,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
                 BasicText(
                     stringResource(R.string.policy_quiz_result_title),
-                    style = Type.LargeTitle,
+                    style = Type.LargeTitle.copy(textAlign = TextAlign.Center),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
                 QuizStarRow(stars, 24.dp)
@@ -2947,13 +3465,54 @@ private fun QuizReviewScreen(
                     gradeTitle,
                     // Praise follows accuracy, not the payout; the score stat
                     // below carries the unlock outcome.
-                    style = Type.Title.copy(color = if (failed) Palette.Orange else Palette.Label),
+                    style = Type.Title.copy(
+                        color = if (failed) Palette.Orange else Palette.Label,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
                 BasicText(
                     gradeBody,
-                    style = Type.Body.copy(color = Palette.SecondaryLabel),
+                    style = Type.Body.copy(
+                        color = Palette.SecondaryLabel,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QuizResultVideo(180.dp, onEnded = { filmEnded = true })
+                Spacer(Modifier.width(26.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    BasicText(
+                        stringResource(R.string.policy_quiz_report_kicker),
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(
+                        stringResource(R.string.policy_quiz_result_title),
+                        style = Type.LargeTitle,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    QuizStarRow(stars, 24.dp)
+                    Spacer(Modifier.height(10.dp))
+                    BasicText(
+                        gradeTitle,
+                        // Praise follows accuracy, not the payout; the score stat
+                        // below carries the unlock outcome.
+                        style = Type.Title.copy(color = if (failed) Palette.Orange else Palette.Label),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(
+                        gradeBody,
+                        style = Type.Body.copy(color = Palette.SecondaryLabel),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -3121,7 +3680,9 @@ private fun QuizReviewScreen(
             onClick = {
                 if (failed) onExit() else finishReview()
             },
-            width = 260.dp,
+            // PHONE-SEAM: the phone card is the full content width, so the single
+            // action spans it instead of the TV's 260dp.
+            width = if (phoneStacked) phoneWidth - 64.dp else 260.dp,
             focusRequester = actionFocus,
             primary = true,
             enabled = failed || ready,
@@ -3319,103 +3880,173 @@ private fun QuizFeedbackPage(
         if (!correct) QuizSpeechPlayer.speakAnswer(context, item)
     }
 
+    // PHONE-SEAM: on a portrait phone the fixed 96dp header cannot hold a wrapping title,
+    // the amount and the absolutely placed read control; the hint covered the body line.
+    // The phone stacks the same pieces into their own rows at wrap height. TV and wide
+    // phones keep the fixed slot and the absolute read control exactly as before.
+    val phoneStacked = ProductTraits.isPhone && !isPhoneWide()
+    val phoneContentWidth = phoneWindowSize().first - 64.dp
+    val amountText = when {
+        correct -> stringResource(
+            R.string.policy_quiz_feedback_points_duration,
+            durationText(rewardSeconds),
+        )
+        penaltySeconds != null && penaltySeconds > 0 -> stringResource(
+            R.string.policy_quiz_feedback_penalty_duration,
+            durationText(penaltySeconds),
+        )
+        penaltySeconds != null -> stringResource(R.string.policy_quiz_feedback_no_penalty)
+        else -> null
+    }
+    val amountColor = when {
+        correct -> QuizGold
+        penaltySeconds != null && penaltySeconds > 0 -> QuizLoss
+        else -> Palette.SecondaryLabel
+    }
+    val speechHintText = if (speaking) {
+        stringResource(R.string.policy_quiz_speaking_hint)
+    } else {
+        // PHONE-SEAM: touch screens point at the speaker button; TV keeps keys.
+        stringResource(
+            if (ProductTraits.isPhone) {
+                R.string.policy_quiz_feedback_scroll_hint_touch
+            } else {
+                R.string.policy_quiz_feedback_scroll_hint
+            },
+        )
+    }
+    // Up from the explanation reaches the read control; Down returns directly to
+    // Continue. While the minimum stay is counting down that button is disabled,
+    // so fall back to the explanation instead of dropping focus.
+    val speechControl: @Composable () -> Unit = {
+        QuizSpeechButton(
+            speaking = speaking,
+            enabled = !busy,
+            focusRequester = readFocus,
+            previousFocus = null,
+            nextFocus = if (!busy && holdRemaining == 0) {
+                continueFocus
+            } else {
+                bodyFocus
+            },
+            onClick = ::toggleSpeech,
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 32.dp, vertical = 16.dp),
     ) {
-        // Fixed header slot: the read control hangs directly under the
-        // reward/penalty line at the same absolute spot as on the question
-        // page, so switching pages never moves it.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp),
-        ) {
-            Row(
+        if (phoneStacked) {
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // The correct-answer mark reuses the published phone app's launcher icon (an apple
-                // with a check) so the reward the child sees on TV matches the phone app. The
-                // wrong/timeout mark keeps the drawn face.
-                if (correct) QuizRewardIcon(64.dp) else QuizOopsFace(64.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     BasicText(
                         stringResource(R.string.policy_quiz_progress, questionNumber, total),
                         style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.height(2.dp))
-                    BasicText(
-                        title,
-                        style = Type.Title.copy(
-                            color = if (correct) QuizGold else QuizLoss,
-                        ),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    BasicText(
-                        body,
-                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
-                    )
+                    amountText?.let {
+                        BasicText(it, style = Type.Title.copy(color = amountColor))
+                    }
                 }
-                if (correct) {
-                    BasicText(
-                        stringResource(
-                            R.string.policy_quiz_feedback_points_duration,
-                            durationText(rewardSeconds),
-                        ),
-                        style = Type.Title.copy(color = QuizGold),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The correct-answer mark reuses the published phone app's launcher icon
+                    // (an apple with a check); the wrong/timeout mark keeps the drawn face.
+                    if (correct) QuizRewardIcon(56.dp) else QuizOopsFace(56.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        BasicText(
+                            title,
+                            style = Type.Title.copy(
+                                color = if (correct) QuizGold else QuizLoss,
+                            ),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        BasicText(
+                            body,
+                            style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Keep the hint beside the icon on both quiz pages.
+                    QuizSpeechHint(
+                        text = speechHintText,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
                     )
-                } else if (penaltySeconds != null) {
-                    BasicText(
-                        if (penaltySeconds > 0) {
-                            stringResource(
-                                R.string.policy_quiz_feedback_penalty_duration,
-                                durationText(penaltySeconds),
-                            )
-                        } else {
-                            stringResource(R.string.policy_quiz_feedback_no_penalty)
-                        },
-                        style = Type.Title.copy(
-                            color = if (penaltySeconds > 0) QuizLoss else Palette.SecondaryLabel,
-                        ),
-                    )
+                    Spacer(Modifier.width(10.dp))
+                    speechControl()
                 }
             }
-            Row(
+        } else {
+            // Fixed header slot: the read control hangs directly under the
+            // reward/penalty line at the same absolute spot as on the question
+            // page, so switching pages never moves it.
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 48.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxWidth()
+                    .height(96.dp),
             ) {
-                // Keep the hint beside the icon on both quiz pages, so it no
-                // longer sits alone in the bottom-left corner.
-                QuizSpeechHint(
-                    text = if (speaking) {
-                        stringResource(R.string.policy_quiz_speaking_hint)
-                    } else {
-                        stringResource(R.string.policy_quiz_feedback_scroll_hint)
-                    },
-                    modifier = Modifier.widthIn(max = 340.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                // Up from the explanation reaches the read control; Down
-                // returns directly to Continue. While the minimum stay is
-                // counting down that button is disabled, so fall back to the
-                // explanation instead of dropping focus.
-                QuizSpeechButton(
-                    speaking = speaking,
-                    enabled = !busy,
-                    focusRequester = readFocus,
-                    previousFocus = null,
-                    nextFocus = if (!busy && holdRemaining == 0) {
-                        continueFocus
-                    } else {
-                        bodyFocus
-                    },
-                    onClick = ::toggleSpeech,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The correct-answer mark reuses the published phone app's launcher icon (an apple
+                    // with a check) so the reward the child sees on TV matches the phone app. The
+                    // wrong/timeout mark keeps the drawn face.
+                    if (correct) QuizRewardIcon(64.dp) else QuizOopsFace(64.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        BasicText(
+                            stringResource(R.string.policy_quiz_progress, questionNumber, total),
+                            style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        BasicText(
+                            title,
+                            style = Type.Title.copy(
+                                color = if (correct) QuizGold else QuizLoss,
+                            ),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        BasicText(
+                            body,
+                            style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        )
+                    }
+                    amountText?.let {
+                        BasicText(it, style = Type.Title.copy(color = amountColor))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 48.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Keep the hint beside the icon on both quiz pages, so it no
+                    // longer sits alone in the bottom-left corner.
+                    QuizSpeechHint(
+                        text = speechHintText,
+                        modifier = Modifier.widthIn(max = 340.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    speechControl()
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -3492,40 +4123,62 @@ private fun QuizFeedbackPage(
             // body and the figure sits to their right, so a short prompt no
             // longer walls off an empty area beside the image. The review body
             // scrolls, so the card keeps a readable fixed height.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+            // PHONE-SEAM: side by side does not fit a portrait phone, so the
+            // figure moves below the answers at the full content width.
+            val answers: @Composable () -> Unit = {
+                FeedbackSection(stringResource(R.string.policy_quiz_review_your_answer)) {
+                    BasicText(
+                        selectedText ?: stringResource(R.string.policy_quiz_review_unanswered),
+                        style = Type.Body.copy(
+                            color = if (correct) QuizGold else QuizLoss,
+                        ),
+                    )
+                }
+                FeedbackSection(stringResource(R.string.policy_quiz_review_correct_answer)) {
+                    BasicText(
+                        correctText,
+                        // The correct option is information, not a score:
+                        // keeping it neutral stops a failed question from
+                        // reading as a green loss or a gold payout.
+                        style = Type.Body.copy(color = Palette.Label),
+                    )
+                }
+            }
+            if (phoneStacked) {
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    FeedbackSection(stringResource(R.string.policy_quiz_review_your_answer)) {
-                        BasicText(
-                            selectedText ?: stringResource(R.string.policy_quiz_review_unanswered),
-                            style = Type.Body.copy(
-                                color = if (correct) QuizGold else QuizLoss,
-                            ),
-                        )
-                    }
-                    FeedbackSection(stringResource(R.string.policy_quiz_review_correct_answer)) {
-                        BasicText(
-                            correctText,
-                            // The correct option is information, not a score:
-                            // keeping it neutral stops a failed question from
-                            // reading as a green loss or a gold payout.
-                            style = Type.Body.copy(color = Palette.Label),
+                    answers()
+                    if (item.visual?.rich != null) {
+                        QuizQuestionVisual(
+                            item = item,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(phoneVisualHeight(item, phoneContentWidth)),
                         )
                     }
                 }
-                if (item.visual?.rich != null) {
-                    val visualHeight = 200.dp
-                    QuizQuestionVisual(
-                        item = item,
-                        modifier = Modifier
-                            .height(visualHeight)
-                            .width(quizVisualWidth(item, visualHeight)),
-                    )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        answers()
+                    }
+                    if (item.visual?.rich != null) {
+                        val visualHeight = 200.dp
+                        QuizQuestionVisual(
+                            item = item,
+                            modifier = Modifier
+                                .height(visualHeight)
+                                .width(quizVisualWidth(item, visualHeight)),
+                        )
+                    }
                 }
             }
             if (item.listenText.isNotBlank()) {
@@ -3548,20 +4201,33 @@ private fun QuizFeedbackPage(
             }
         }
         Spacer(Modifier.height(8.dp))
+        // PHONE-SEAM: the fixed 300dp button fits the phone content width only when
+        // the error line has a row of its own; the phone moves the error above the
+        // button and lets the button span the content width.
+        if (phoneStacked && error) {
+            // The reading cue and hint belong to the read control above;
+            // the bottom row only reports a failed continue.
+            BasicText(
+                stringResource(R.string.policy_quiz_error),
+                style = Type.Caption.copy(color = Palette.Orange),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (error) {
-                // The reading cue and hint belong to the read control above;
-                // the bottom row only reports a failed continue.
-                BasicText(
-                    stringResource(R.string.policy_quiz_error),
-                    style = Type.Caption.copy(color = Palette.Orange),
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
+            if (!phoneStacked) {
+                if (error) {
+                    BasicText(
+                        stringResource(R.string.policy_quiz_error),
+                        style = Type.Caption.copy(color = Palette.Orange),
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
             }
             LockButton(
                 label = if (holdRemaining > 0) {
@@ -3576,7 +4242,7 @@ private fun QuizFeedbackPage(
                     )
                 },
                 onClick = ::close,
-                width = 300.dp,
+                width = if (phoneStacked) phoneContentWidth else 300.dp,
                 focusRequester = continueFocus,
                 primary = true,
                 enabled = !busy && holdRemaining == 0,
@@ -3774,65 +4440,76 @@ private fun QuizExitConfirm(
             .background(Color.Black.copy(alpha = 0.72f)),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .liquidGlass(26.dp)
-                .padding(horizontal = 36.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText(
-                stringResource(R.string.policy_quiz_exit_title),
-                style = Type.Title.copy(textAlign = TextAlign.Center),
-            )
-            Spacer(Modifier.height(8.dp))
-            BasicText(
-                stringResource(
-                    if (keepProgress) {
-                        R.string.policy_quiz_exit_body_keep
-                    } else {
-                        R.string.policy_quiz_exit_body
-                    },
-                ),
-                style = Type.Body.copy(
-                    color = Palette.SecondaryLabel,
-                    textAlign = TextAlign.Center,
-                ),
-            )
-            if (error != null) {
-                Spacer(Modifier.height(12.dp))
+        Box {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .liquidGlass(26.dp)
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 BasicText(
-                    error,
-                    style = Type.Caption.copy(
-                        color = Palette.Red,
+                    stringResource(R.string.policy_quiz_exit_title),
+                    style = Type.Title.copy(textAlign = TextAlign.Center),
+                )
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    stringResource(
+                        if (keepProgress) {
+                            R.string.policy_quiz_exit_body_keep
+                        } else {
+                            R.string.policy_quiz_exit_body
+                        },
+                    ),
+                    style = Type.Body.copy(
+                        color = Palette.SecondaryLabel,
                         textAlign = TextAlign.Center,
                     ),
                 )
+                if (error != null) {
+                    Spacer(Modifier.height(12.dp))
+                    BasicText(
+                        error,
+                        style = Type.Caption.copy(
+                            color = Palette.Red,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LockButton(
+                        label = stringResource(R.string.policy_quiz_keep_going),
+                        onClick = onCancel,
+                        width = 180.dp,
+                        focusRequester = cancelFocus,
+                        primary = true,
+                        enabled = !busy,
+                        onKey = linearDpadFocus(next = confirmFocus),
+                    )
+                    LockButton(
+                        label = stringResource(
+                            when {
+                                busy -> R.string.policy_quiz_exit_ending
+                                keepProgress -> R.string.policy_quiz_exit
+                                else -> R.string.policy_quiz_exit_confirm
+                            },
+                        ),
+                        onClick = onConfirm,
+                        width = 200.dp,
+                        focusRequester = confirmFocus,
+                        enabled = !busy,
+                        onKey = linearDpadFocus(previous = cancelFocus),
+                    )
+                }
             }
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LockButton(
-                    label = stringResource(R.string.policy_quiz_keep_going),
+            if (ProductTraits.isPhone) {
+                PhoneCloseButton(
+                    enabled = !busy,
                     onClick = onCancel,
-                    width = 180.dp,
-                    focusRequester = cancelFocus,
-                    primary = true,
-                    enabled = !busy,
-                    onKey = linearDpadFocus(next = confirmFocus),
-                )
-                LockButton(
-                    label = stringResource(
-                        when {
-                            busy -> R.string.policy_quiz_exit_ending
-                            keepProgress -> R.string.policy_quiz_exit
-                            else -> R.string.policy_quiz_exit_confirm
-                        },
-                    ),
-                    onClick = onConfirm,
-                    width = 200.dp,
-                    focusRequester = confirmFocus,
-                    enabled = !busy,
-                    onKey = linearDpadFocus(previous = cancelFocus),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp),
                 )
             }
         }

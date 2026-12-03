@@ -27,7 +27,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 > 常见搜索：Android TV 儿童模式、小米电视儿童锁、TCL 电视时间管理、电视屏幕时间、儿童电视桌面、答题解锁电视、Aerial 儿童桌面。
 
-> **当前社区源码版本：`2.22.000`（versionCode 174000），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。
+> **当前社区源码版本：`2.22.001`（versionCode 174001），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布。
 
 ## 项目速览
 
@@ -37,10 +37,10 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 | 类型 | Android TV 桌面 / 儿童时间管理 / 家长控制 |
 | 平台 | Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root |
 | 包名 | `com.planyourtv.tv` |
-| 当前版本 | `2.22.000` / 174000 |
+| 当前版本 | `2.22.001` / 174001 |
 | 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.22（MIT） |
 | 许可证 | MIT |
-| 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
+| 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机/平板版（同版本）](https://planyourtv.me/download/planyourtv-phone.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
 | 数据 | 本地优先；不需要账号；本地模式不依赖服务器 |
 | 界面语言 | 简体中文、英语、俄语、乌克兰语、哈萨克语 |
 
@@ -111,8 +111,9 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 - **家长中心统一到手机**：时间与应用、答题关卡、题库、壁纸与片头、自动升级等在手机网页配置；电视家长中心只保留儿童模式开关、状态和扫码入口。手机「控制」页还可以临时退出儿童模式、回到儿童模式、结束计时或开始一次单次计时，电视会重新校验状态并要求家长密码或二次确认。
 - **自动更新（可选）**：支持静默安装的电视可在手机页开启自动更新；新版本会在后台下载，并在其他 App 停留一段时间后安装，设置和题库保留。其他电视仍可在控制中心手动下载安装。
 - **手机局域网设置页**：电视运行时，同一 Wi-Fi 下的手机可以打开设置页，管理规则、题库、错题、壁纸、App 布局和电视控制操作；不需要账号，也不经过公网。
+- **手机/平板版（同版本）**：Android 5.0+ 手机和平板可以安装完整的 PlanYourTV 桌面，复用电视版的桌面、家长中心、答题和守护逻辑，触摸优先、默认竖屏并跟随旋转，支持 iPad 风格图标、拖动和文件夹；独立包名 `com.planyourtv.phone`、独立签名，与电视版同版本发布。它不是手机家长端，也不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-phone.apk)。
 - **手机家长端（可选）**：Android 7.0+ 手机可以安装独立的家长端壳，扫码打开电视的家长中心并记住地址；可以保存多台电视、切换、命名和删除，DHCP 换址后会更新原条目，并可通过发布说明检查、校验和安装家长端自己的更新。扫码改用 CameraX 取景和原生解码，支持连续对焦、点击对焦、变焦和手电筒，斜角、弱光或距离较远时更容易识别。它不是电视 APK，不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-parent.apk)。
-- **Aerial 桌面体验**：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源和按键声音都保留；支持 `standard` 和 `guard` 两种构建。控制中心的「信号源设置」可以选择要显示的信号源、是否随 HDMI-CEC 设备开机自动切换，以及开机时进入哪个信号源。
+- **Aerial 桌面体验**：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源和按键声音都保留；支持 `standard`、`guard` 和 `phone` 三种构建。控制中心的「信号源设置」可以选择要显示的信号源、是否随 HDMI-CEC 设备开机自动切换，以及开机时进入哪个信号源。
 - **Home Guard**：在固件强行把 Home 键交给自带桌面的电视上，通过无障碍服务守住 PlanYourTV 的入口。
 - **五种界面语言**：简体中文、英语、俄语、乌克兰语、哈萨克语。
 
@@ -281,7 +282,7 @@ PlanYourTV 与 Apple、小米、TCL、索尼或 Aerial 项目没有隶属、背�
 
 **PlanYourTV is an open-source, desktop-level parental-control launcher for Android TV.** It replaces the TV home screen and enforces screen-time rules at the launcher level: scheduled windows, daily and per-session limits, rest breaks, an app allowlist, a study mode, and a quiz challenge that lets kids earn extra viewing time.
 
-Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current community source: **`2.22.000`** / 174000. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project.
+Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current community source: **`2.22.001`** / 174001. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app.
 
 ### Highlights
 
@@ -294,10 +295,11 @@ Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current c
 - **Local question bank, manual import + AI generation (optional)** — about 10,939 built-in questions (5,500 single-choice and 5,439 multiple-choice) cover first-semester midterms for grades 1–9 across Chinese, math, English, science and junior-high subjects, including a separate SWU (XINANDA) primary-math set. A parent can also import a `.json` / `.txt` file or paste single- or multiple-choice questions on the phone page, choose or create a tag, and preview duplicates and free space; multiple answers can use `answer: "A、C"` or `answerIndices: [0,2]`, and imported tags can become custom levels. AI generation targets real textbook units (302 books, 2205 nodes, 1970 units) and supports 20 / 30 / 50-question batches through the parent's own OpenAI-compatible provider (DeepSeek by default; the parent creates the key); the API key stays on the TV.
 - **Question bank and wrong-answer management** — filters, deduplication, capacity management, wrong-answer review and selective clearing.
 - **Parent controls** — six-digit PIN, one-time recovery code, temporary parent override, and a LAN phone page for the whole setup: time and apps, quiz levels and question bank, media and wallpapers, auto-update, and a Control page that can leave child mode, return to it, lock the TV full-screen for 5–120 minutes or release that lock, end a running timer or start one manual session. The TV revalidates every control action and asks for the parent password or a confirmation where it would on the TV. Switching between automatic and manual modes requires an explicit confirmation that explains how the timing rules change.
+- **Phone/tablet build** — a full PlanYourTV desktop for Android 5.0+ phones and tablets, reusing the TV desktop, Parent Center, quiz and guard logic. It is touch-first, runs in portrait and follows rotation, uses an iPad-style grid with finger drag and folders, and ships as `com.planyourtv.phone` under its own signing key in the same version as the TV app. It is not the parent app and must not be installed on a TV: <https://planyourtv.me/download/planyourtv-phone.apk>.
 - **Optional phone shell** — a separate Android 7.0+ app that scans the TV's Parent Center QR code and opens the same page in a browser shell. It can remember multiple TVs, switch, rename and delete them, updates an existing entry after a DHCP address change, and can check for, verify and install its own updates. The scanner uses a CameraX preview with continuous focus, tap-to-focus, zoom and a torch. It is not a TV APK; download it at <https://planyourtv.me/download/planyourtv-parent.apk> and install it on the phone.
 - **Kids mode desktop** — a large clock, mode and date, today's availability and rules, the Home status pill and a bottom study/quiz/Parent Center dock on the lock screen, with the selected video wallpaper. Local wallpaper videos have no duration or count limit (128 MB per file and a free-space reserve), can be uploaded several at a time from the system photo picker, and can play sound in kids mode (on by default, only with a decodable audio track; parent mode stays muted). Child mode and parent mode keep separate wallpapers: parent Home, Study mode, temporary unlock and child mode off keep the owner's Aerial wallpaper.
 - **Updates and inputs** — optional background auto update on TVs that allow silent installs, keeping settings and question bank, plus configurable input visibility, HDMI-CEC switching and boot input in Control Center.
-- **Aerial desktop experience** — app grid, folders, wallpapers, screensaver, control center, HDMI sources, Home Guard, `standard`/`guard` flavors and five UI languages.
+- **Aerial desktop experience** — app grid, folders, wallpapers, screensaver, control center, HDMI sources, Home Guard, `standard`/`guard`/`phone` flavors and five UI languages.
 - **Local-first privacy** — no account, no advertising SDK, no analytics SDK; network requests are limited to update, weather, wallpaper and quiz voice reading (Bing by default).
 
 Remote management is an official hosted service; the community build hides it and does not install the hosted adapters. The server and hosted phone client are not part of this repository. Binding does not upload local rules or the device-admin password. Local parental control is complete without it.
@@ -318,11 +320,11 @@ adb shell am start -W -n com.planyourtv.tv/app.orchard.tv.MainActivity
 
 `-i com.planyourtv.tv` records PlanYourTV itself as the installer, which Android requires before the app may install its own updates silently. Without it the first in-app automatic update will not run until one manual update has been done.
 
-Download: [planyourtv-standard.apk](https://planyourtv.me/download/planyourtv-standard.apk) · [planyourtv-guard.apk](https://planyourtv.me/download/planyourtv-guard.apk) when the firmware refuses a home-screen app · Full guide: [docs/INSTALL.md](docs/INSTALL.md)
+Download: [planyourtv-standard.apk](https://planyourtv.me/download/planyourtv-standard.apk) · [planyourtv-guard.apk](https://planyourtv.me/download/planyourtv-guard.apk) when the firmware refuses a home-screen app · [planyourtv-phone.apk](https://planyourtv.me/download/planyourtv-phone.apk) for phones and tablets · Full guide: [docs/INSTALL.md](docs/INSTALL.md)
 
 ### Compatibility
 
-Android TV 5.0+ (API 21+), no root. Device support follows Aerial; only Xiaomi `standard` has been verified by this project. The `guard` flavor is for firmware that refuses a sideloaded home activity. Android 4.x is not supported. Public releases contain only the `standard` and `guard` APKs. LG webOS, Samsung Tizen and HarmonyOS TVs are not supported.
+Android TV 5.0+ (API 21+), no root. Device support follows Aerial; only Xiaomi `standard` has been verified by this project. The `guard` flavor is for firmware that refuses a sideloaded home activity. Android 4.x is not supported. Public releases contain `standard` and `guard` TV APKs, a `phone` APK for phones/tablets, and an optional parent app. LG webOS, Samsung Tizen and HarmonyOS TVs are not supported.
 
 ### Acknowledgements
 

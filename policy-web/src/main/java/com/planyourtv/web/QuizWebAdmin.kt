@@ -68,6 +68,7 @@ object QuizWebAdmin {
         "UNSUPPORTED_FILL",
         "UNSUPPORTED_AUTO_NEXT",
         "UNSUPPORTED_PINYIN",
+        "QUESTION_COUNT_EXCEEDS_CAPABILITY",
         "TIME_LIMIT_OVER_MAX",
         "LEVEL_LIMIT_20",
     )
@@ -2186,7 +2187,13 @@ object QuizWebAdmin {
             .put("error", errorCode)
             .put("issues", JSONArray().apply {
                 issues.forEach {
-                    put(JSONObject().put("field", it.field).put("code", it.code))
+                    put(
+                        JSONObject()
+                            .put("field", it.field)
+                            .put("code", it.code)
+                            .put("requested", it.requested ?: JSONObject.NULL)
+                            .put("max", it.max ?: JSONObject.NULL),
+                    )
                 }
             }),
     )

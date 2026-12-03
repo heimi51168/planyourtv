@@ -38,9 +38,11 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.system.DiagLog
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -302,6 +304,43 @@ fun HomeBackground(
 }
 
 /**
+ * PHONE-SEAM: the wallpaper picture fills the canvas the way the video already fills it.
+ *
+ * A TV's pictures are cut to the TV's own shape, so stretching one over the canvas shows it
+ * whole. A portrait phone keeps a landscape picture's proportions instead: the screen shows the
+ * middle of it, exactly as the film's SurfaceView already crops its video
+ * (VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING). Without this the poster drawn while the
+ * film's first frame is on its way is squashed on the first Home, and the frosted glass shows
+ * the same squash once the grid is scrolled in. TV keeps the draw it always had.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWallpaperFilling(
+    image: ImageBitmap,
+    alpha: Float,
+) {
+    val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+    if (!ProductTraits.isPhone || dstSize.width <= 0 || dstSize.height <= 0) {
+        drawImage(image, dstSize = dstSize, filterQuality = FilterQuality.Low, alpha = alpha)
+        return
+    }
+    if (image.width <= 0 || image.height <= 0) return
+    val scale = maxOf(
+        dstSize.width.toFloat() / image.width,
+        dstSize.height.toFloat() / image.height,
+    )
+    val srcW = (dstSize.width / scale).roundToInt().coerceIn(1, image.width)
+    val srcH = (dstSize.height / scale).roundToInt().coerceIn(1, image.height)
+    drawImage(
+        image = image,
+        srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
+        srcSize = IntSize(srcW, srcH),
+        dstOffset = IntOffset.Zero,
+        dstSize = dstSize,
+        filterQuality = FilterQuality.Low,
+        alpha = alpha,
+    )
+}
+
+/**
  * The sharp picture and the grid's glass. A new wallpaper fades in over the old, which stays whole
  * beneath it: crossfaded, the screen dimmed half-way through.
  *
@@ -351,12 +390,11 @@ private fun Pictures(
                 drawRect(Color.Black)
                 return@Canvas
             }
-            val full = IntSize(size.width.roundToInt(), size.height.roundToInt())
             // The sharp picture and the grid's glass cross only through the middle of the
             // scroll; each end is one full-screen draw.
             val g = gridGlass()
-            if (g < 0.99f && film < 0.99f) drawImage(bmp, dstSize = full, filterQuality = FilterQuality.Low, alpha = 1f - film)
-            if (own != null && g > 0.01f) drawImage(own, dstSize = full, filterQuality = FilterQuality.Low, alpha = g)
+            if (g < 0.99f && film < 0.99f) drawWallpaperFilling(bmp, 1f - film)
+            if (own != null && g > 0.01f) drawWallpaperFilling(own, g)
         }
     }
     // The glass of the chosen wallpaper: a new wallpaper fades in, a new glass of the same one is
@@ -376,7 +414,7 @@ private fun Pictures(
             val g = gridGlass()
             if (g < 0.01f) return@Canvas
             val src = (if (moving()) moved else null) ?: glass ?: return@Canvas
-            drawImage(src, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low, alpha = g)
+            drawWallpaperFilling(src, g)
         }
     }
 }
@@ -613,13 +651,12 @@ fun PanelBackdrop(frosted: ImageBitmap?, frost: () -> Float, veil: () -> Float) 
     Canvas(Modifier.fillMaxSize()) {
         val f = frost()
         if (f >= 0.01f) {
-            val full = IntSize(size.width.roundToInt(), size.height.roundToInt())
             val t = swap()
             if (dark == null) drawRect(Color.Black, alpha = 0.55f * f)
             else if (darkUnder != null && t < 1f) {
-                drawImage(darkUnder, dstSize = full, filterQuality = FilterQuality.Low, alpha = f)
-                drawImage(dark, dstSize = full, filterQuality = FilterQuality.Low, alpha = f * t)
-            } else drawImage(dark, dstSize = full, filterQuality = FilterQuality.Low, alpha = f)
+                drawWallpaperFilling(darkUnder, f)
+                drawWallpaperFilling(dark, f * t)
+            } else drawWallpaperFilling(dark, f)
         }
         val v = veil()
         if (v >= 0.01f) drawRect(Color.Black, alpha = 0.45f * v)
