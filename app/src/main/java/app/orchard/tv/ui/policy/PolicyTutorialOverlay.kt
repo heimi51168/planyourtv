@@ -28,7 +28,6 @@ import androidx.compose.ui.window.DialogProperties
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.ui.PhoneLayout
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.theme.Palette
@@ -122,17 +121,6 @@ internal fun PolicyTutorialOverlay(onDismiss: () -> Unit) {
                         },
                         focusRequester = closeFocus,
                         primary = true,
-                    )
-                }
-                // PHONE-SEAM: the card keeps its bottom Close button on both shells; the top-right
-                // anchor is the familiar touch exit and runs the same onDismiss.
-                if (phone) {
-                    PhoneCloseButton(
-                        enabled = true,
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 8.dp, end = 8.dp),
                     )
                 }
             }

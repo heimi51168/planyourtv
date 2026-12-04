@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.quiz.QuizConfigDocumentSync
 import app.orchard.tv.quiz.QuizConfigSync
@@ -381,6 +382,9 @@ object PolicyCloud : PolicySyncHost {
                     .put("appVersion", BuildConfig.VERSION_NAME)
                     .put("brandClean", Build.BRAND.orEmpty().lowercase(Locale.ROOT))
                     .put("androidApi", Build.VERSION.SDK_INT)
+                    // Stats-only label: the server stores it without interpretation and no
+                    // business logic reads it (device type stays TV_APP for both flavors).
+                    .put("deviceForm", if (ProductTraits.isPhone) "PHONE" else "TV")
                 request("POST", "/devices/report/info", authToken(), body = body)
                 Unit
             }

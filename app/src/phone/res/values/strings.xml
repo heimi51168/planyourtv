@@ -6,6 +6,8 @@
   Add a key here only when the screen is reachable on a touch phone.
 -->
 <resources>
+    <!-- The phone build's applicationId; must match the authenticator/sync-adapter XML. -->
+    <string name="revival_account_type" translatable="false">com.planyourtv.phone</string>
     <string name="policy_setup_body">Choose a 6-digit device admin password for this device. It belongs to the device, not to a family member. Default local rules apply until you change them.</string>
     <string name="policy_v6_off_body">Tap the switch to turn on. Set local rules or bind a phone. Local quizzes use Bing speech by default and send quiz text to Bing.</string>
     <string name="policy_v6_switch_off_confirm">Tap again to turn off</string>

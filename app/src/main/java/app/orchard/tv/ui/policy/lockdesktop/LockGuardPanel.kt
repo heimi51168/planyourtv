@@ -40,7 +40,6 @@ import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.system.HisenseLaserPanel
 import app.orchard.tv.system.OutputDevice
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
@@ -272,17 +271,6 @@ fun LockGuardPanel(
                         ParentCenterQrHint(load = visible)
                     }
                 }
-            // PHONE-SEAM: same top-right close anchor as Control Center's panel; it runs the
-            // host's onDismiss, exactly like tapping the dimmed area behind the panel.
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = true,
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 8.dp),
-                )
-            }
             }
         }
     }

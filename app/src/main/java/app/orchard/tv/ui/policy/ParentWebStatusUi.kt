@@ -125,7 +125,7 @@ private fun statusAction(status: PhoneWebStatus): String? = when (status.state) 
 }
 
 @Composable
-private fun lastAccessLabel(lastAccessAtMs: Long): String {
+internal fun lastAccessLabel(lastAccessAtMs: Long): String {
     if (lastAccessAtMs <= 0L) return stringResource(R.string.policy_parent_web_waiting)
     val minutes = ((System.currentTimeMillis() - lastAccessAtMs).coerceAtLeast(0L) / 60_000L).toInt()
     return when {
@@ -142,7 +142,7 @@ private fun statusColor(state: PhoneWebState): Color = when (state) {
     PhoneWebState.CHECKING -> Palette.SecondaryLabel
 }
 
-private fun statusTitle(state: PhoneWebState): Int = when (state) {
+internal fun statusTitle(state: PhoneWebState): Int = when (state) {
     PhoneWebState.CHECKING -> R.string.policy_parent_web_checking
     PhoneWebState.OK -> R.string.policy_parent_web_ok
     PhoneWebState.OFFLINE -> R.string.policy_parent_web_offline
@@ -151,7 +151,7 @@ private fun statusTitle(state: PhoneWebState): Int = when (state) {
     PhoneWebState.UNRESPONSIVE -> R.string.policy_parent_web_unresponsive
 }
 
-private fun statusShortTitle(state: PhoneWebState): Int = when (state) {
+internal fun statusShortTitle(state: PhoneWebState): Int = when (state) {
     PhoneWebState.CHECKING -> R.string.policy_parent_web_short_checking
     PhoneWebState.OK -> R.string.policy_parent_web_short_ok
     PhoneWebState.OFFLINE -> R.string.policy_parent_web_short_offline

@@ -516,7 +516,7 @@
       introVideoUploaded: "视频已上传，点「设为闯关片头」使用",
       introVideoTooLarge: "视频超过 128 MB，请压缩后再试",
       introVideoBadDuration: "闯关片头需 ≤15 秒；这段视频可以设为儿童模式壁纸",
-      introVideoBadFormat: "只支持 JPG/PNG/WebP 图片，或 16:9 MP4/MOV 视频（编码需电视支持）",
+      introVideoBadFormat: "只支持 JPG/PNG/WebP 图片，或 MP4/MOV 视频（编码需电视支持）",
       introVideoInvalid: "视频无法读取或格式不受支持",
       introVideoNoSpace: "电视存储空间不足",
       introVideoMeta: "{size} MB · {seconds} 秒 · {width}×{height}",
@@ -1188,7 +1188,7 @@
       introVideoUploaded: "Video uploaded. Tap \"Use as quiz intro\" to use it.",
       introVideoTooLarge: "The video is over 128 MB; compress it and try again",
       introVideoBadDuration: "Quiz intros must be ≤15 seconds; this video can still be used as a child-mode wallpaper",
-      introVideoBadFormat: "Only JPG/PNG/WebP images, or 16:9 MP4/MOV videos with a codec this TV can decode",
+      introVideoBadFormat: "Only JPG/PNG/WebP images, or MP4/MOV videos with a codec this TV can decode",
       introVideoInvalid: "The video cannot be read or is unsupported",
       introVideoNoSpace: "The TV is low on storage",
       introVideoMeta: "{size} MB · {seconds} s · {width}×{height}",
@@ -1860,7 +1860,7 @@
       introVideoUploaded: "Видео загружено. Нажмите «Сделать вступлением теста».",
       introVideoTooLarge: "Видео больше 128 МБ; сожмите его и повторите",
       introVideoBadDuration: "Вступление теста должно быть ≤15 секунд; это видео можно использовать как обои детского режима",
-      introVideoBadFormat: "Поддерживаются только изображения JPG/PNG/WebP или видео MP4/MOV 16:9 с кодеком, который декодирует этот ТВ",
+      introVideoBadFormat: "Поддерживаются только изображения JPG/PNG/WebP или видео MP4/MOV с кодеком, который декодирует этот ТВ",
       introVideoInvalid: "Видео не читается или формат не поддерживается",
       introVideoNoSpace: "На ТВ недостаточно места",
       introVideoMeta: "{size} МБ · {seconds} с · {width}×{height}",
@@ -2532,7 +2532,7 @@
       introVideoUploaded: "Відео завантажено. Натисніть «Зробити вступом тесту».",
       introVideoTooLarge: "Відео більше 128 МБ; стисніть його й повторіть",
       introVideoBadDuration: "Вступ тесту має бути ≤15 секунд; це відео можна використати як шпалери дитячого режиму",
-      introVideoBadFormat: "Підтримуються лише зображення JPG/PNG/WebP або відео MP4/MOV 16:9 з кодеком, який декодує цей ТБ",
+      introVideoBadFormat: "Підтримуються лише зображення JPG/PNG/WebP або відео MP4/MOV з кодеком, який декодує цей ТБ",
       introVideoInvalid: "Відео не читається або формат не підтримується",
       introVideoNoSpace: "На ТБ недостатньо місця",
       introVideoMeta: "{size} МБ · {seconds} с · {width}×{height}",
@@ -3204,7 +3204,7 @@
       introVideoUploaded: "Бейне жүктелді. Пайдалану үшін «Тест кіріспесі ретінде қою» түймесін басыңыз.",
       introVideoTooLarge: "Бейне 128 МБ-тан үлкен; оны сығымдап, қайталаңыз",
       introVideoBadDuration: "Тест кіріспесі ≤15 секунд болуы керек; бұл бейнені бала режимінің тұсқағазы ретінде қолдануға болады",
-      introVideoBadFormat: "Тек JPG/PNG/WebP суреттері немесе 16:9 MP4/MOV бейнелері қолданылады; бұл ТВ бейне кодын декодтай алуы керек",
+      introVideoBadFormat: "Тек JPG/PNG/WebP суреттері немесе MP4/MOV бейнелері қолданылады; бұл ТВ бейне кодын декодтай алуы керек",
       introVideoInvalid: "Бейне оқылмайды немесе пішімі қолданылмайды",
       introVideoNoSpace: "ТВ-де орын жеткіліксіз",
       introVideoMeta: "{size} МБ · {seconds} с · {width}×{height}",
@@ -3484,6 +3484,7 @@
       userSwitchEnabled: "电视将使用「{name}」",
       userSwitchDisabled: "电视当前用户",
       userSwitchConfirm: "切换到「{name}」？",
+      userSwitchTimerWarning: "切换电视到「{name}」会停掉电视正在使用中的用户的计时，确认继续吗？",
       memberSwitched: "已切换",
       tvBusy: "电视正在使用，暂时不能切换",
       userTimeDisabled: "切到电视当前成员后可修改",
@@ -3579,6 +3580,7 @@
       userSwitchEnabled: "The TV will use {name}",
       userSwitchDisabled: "Current TV user",
       userSwitchConfirm: "Switch to {name}?",
+      userSwitchTimerWarning: "Switching the TV to {name} will stop the timer of the user currently using it. Continue?",
       memberSwitched: "Switched",
       tvBusy: "The TV is in use; try again later",
       userTimeDisabled: "Switch to the TV's current member to edit",
@@ -3674,6 +3676,7 @@
       userSwitchEnabled: "ТВ будет использовать {name}",
       userSwitchDisabled: "Текущий пользователь ТВ",
       userSwitchConfirm: "Переключить на {name}?",
+      userSwitchTimerWarning: "Переключение ТВ на {name} остановит таймер пользователя, который сейчас пользуется телевизором. Продолжить?",
       memberSwitched: "Переключено",
       tvBusy: "ТВ используется; повторите позже",
       userTimeDisabled: "Переключитесь на текущего члена ТВ",
@@ -3769,6 +3772,7 @@
       userSwitchEnabled: "ТБ використовуватиме {name}",
       userSwitchDisabled: "Поточний користувач ТБ",
       userSwitchConfirm: "Перемкнути на {name}?",
+      userSwitchTimerWarning: "Перемикання ТБ на {name} зупинить таймер користувача, який зараз користується телевізором. Продовжити?",
       memberSwitched: "Перемкнено",
       tvBusy: "ТБ зараз зайнятий; спробуйте пізніше",
       userTimeDisabled: "Перемкніться на поточного учасника ТБ",
@@ -3864,6 +3868,7 @@
       userSwitchEnabled: "ТВ {name} пайдаланады",
       userSwitchDisabled: "ТВ-дегі ағымдағы пайдаланушы",
       userSwitchConfirm: "{name} пайдаланушысына ауысу керек пе?",
+      userSwitchTimerWarning: "ТВ-ні {name} пайдаланушысына ауыстыру қазір теледидарды пайдаланып отырған пайдаланушының таймерін тоқтатады. Жалғастыру керек пе?",
       memberSwitched: "Ауыстырылды",
       tvBusy: "ТВ қолданыста; кейінірек қайталаңыз",
       userTimeDisabled: "ТВ-дегі ағымдағы мүшеге ауысыңыз",
@@ -6972,7 +6977,8 @@
           render();
         }
       },
-      t("cancel")
+      t("cancel"),
+      t("userSwitchTimerWarning", { name: name })
     );
   }
 
@@ -16665,10 +16671,12 @@
     if (dismiss) dismiss();
   }
 
-  function confirmSheet(title, text, confirmText, onConfirm, cancelText) {
+  function confirmSheet(title, text, confirmText, onConfirm, cancelText, warning) {
     openSheet((sheet, close) => {
       sheet.appendChild(el("h2", null, title));
       sheet.appendChild(el("p", null, text));
+      // Optional consequence warning (e.g. switching the TV user stops the running timer).
+      if (warning) sheet.appendChild(el("p", "parent-hint is-warn", warning));
       const actions = el("div", "parent-actions");
       actions.appendChild(button(cancelText || t("cancel"), "parent-btn ghost", close));
       actions.appendChild(button(confirmText || t("cancel"), "parent-btn primary", () => {

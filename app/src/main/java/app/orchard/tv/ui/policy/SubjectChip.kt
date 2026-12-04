@@ -76,7 +76,6 @@ import app.orchard.tv.policy.PolicyCloud
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SubjectSwitcher
 import app.orchard.tv.policy.SwitchProtectionSettings
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.liquidGlass
@@ -371,15 +370,6 @@ internal fun SubjectProfileOverlay(
                     width = 200.dp,
                     focusRequester = closeFocus,
                     primary = true,
-                )
-            }
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = true,
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
                 )
             }
         }
@@ -754,15 +744,6 @@ internal fun SubjectSwitchOverlay(
                         }
                     }
                 }
-                if (ProductTraits.isPhone) {
-                    PhoneCloseButton(
-                        enabled = !busy,
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 6.dp),
-                    )
-                }
             }
         }
     }
@@ -827,15 +808,6 @@ internal fun CloudSubjectProfileOverlay(
                         width = 200.dp,
                         focusRequester = closeFocus,
                         primary = true,
-                    )
-                }
-                if (ProductTraits.isPhone) {
-                    PhoneCloseButton(
-                        enabled = true,
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 6.dp),
                     )
                 }
             }
@@ -1176,15 +1148,6 @@ internal fun CloudSubjectSwitchOverlay(
                             )
                         }
                     }
-                }
-                if (ProductTraits.isPhone) {
-                    PhoneCloseButton(
-                        enabled = !busy,
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 6.dp),
-                    )
                 }
             }
         }

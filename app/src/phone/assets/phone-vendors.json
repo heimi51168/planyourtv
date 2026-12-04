@@ -6,7 +6,11 @@
         "manufacturer": ["xiaomi", "redmi", "poco"],
         "brand": ["xiaomi", "redmi", "poco"]
       },
-      "routes": {},
+      "routes": {
+        "accounts": {
+          "component": "com.xiaomi.account/com.xiaomi.account.ui.AccountSettingsActivity"
+        }
+      },
       "flags": {},
       "manual": [],
       "powerSave": {
@@ -30,6 +34,10 @@
         "backgroundPopup": {
           "action": "android.settings.APP_SEARCH_SETTINGS",
           "package": "com.android.settings"
+        },
+        "accounts": {
+          "action": "com.hihonor.id.ACTION_MAIN_SETTINGS",
+          "component": "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"
         }
       },
       "flags": {},
@@ -65,7 +73,13 @@
         "manufacturer": ["oppo", "realme", "oneplus"],
         "brand": ["oppo", "realme", "oneplus"]
       },
-      "routes": {},
+      "routes": {
+        "accounts": {
+          "action": "com.usercenter.action.activity.firstin",
+          "category": "android.intent.category.DEFAULT",
+          "component": "com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"
+        }
+      },
       "flags": {},
       "manual": [],
       "powerSave": {
@@ -90,6 +104,9 @@
         "battery": {
           "action": "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
           "package": "com.android.settings"
+        },
+        "accounts": {
+          "component": "com.bbk.account/com.bbk.account.activity.AccountMainActivity"
         }
       },
       "flags": {},
@@ -100,6 +117,27 @@
         "verifiedOn": [],
         "reason": "vivo/iQOO 的超级省电专用包尚未在 PlanYourTV 真机验证，暂不自动屏蔽。",
         "manual": ["设置 → 电池 → 关闭超级省电"]
+      }
+    },
+    {
+      "id": "lenovo",
+      "match": {
+        "manufacturer": ["lenovo"],
+        "brand": ["lenovo"]
+      },
+      "routes": {
+        "accounts": {
+          "component": "com.lenovo.lsf/com.lenovo.lsf.lenovoid.ui.AccountSettingActivity"
+        }
+      },
+      "flags": {},
+      "manual": [],
+      "powerSave": {
+        "support": "unsupported",
+        "packages": [],
+        "verifiedOn": [],
+        "reason": "联想 ZUI 尚未找到可安全屏蔽的超级省电组件。",
+        "manual": []
       }
     },
     {

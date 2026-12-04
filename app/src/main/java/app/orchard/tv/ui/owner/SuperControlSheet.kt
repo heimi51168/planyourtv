@@ -34,6 +34,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.guard.RevivalSync
+import app.orchard.tv.owner.AccountSettings
+import app.orchard.tv.owner.OwnerAccounts
 import app.orchard.tv.owner.OwnerStatus
 import app.orchard.tv.ui.components.PhoneModalCard
 import app.orchard.tv.ui.components.dismissOnTap
@@ -71,6 +74,7 @@ internal fun SuperControlSheet(
     var checking by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var exitConfirm by remember { mutableStateOf(false) }
+    var removeConfirm by remember { mutableStateOf(false) }
     var autoUninstallTried by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -218,6 +222,94 @@ internal fun SuperControlSheet(
                     )
                 }
 
+                // Device-owner setup refuses to run while user 0 has any account. This app's own
+                // keep-alive account is removable here; RevivalSync is paused for as long as the
+                // parent keeps it removed, and resumes by itself once device owner is granted.
+                // Other apps' accounts can only be reviewed in the system account screen.
+                SectionTitle(R.string.super_control_accounts)
+                val preOwner = level == OwnerStatus.Level.NONE || level == OwnerStatus.Level.ADMIN
+                if (current != null && !current.accountsReadable) {
+                    BasicText(
+                        stringResource(R.string.super_control_accounts_failed),
+                        style = Type.Caption.copy(color = Palette.Orange),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                } else if (current != null && preOwner && current.ownAccountCount > 0) {
+                    MenuRow(
+                        Glyph.Shield,
+                        if (removeConfirm) {
+                            stringResource(R.string.super_control_tap_again)
+                        } else {
+                            stringResource(R.string.super_control_remove_account)
+                        },
+                        destructive = true,
+                        onClick = {
+                            if (busy) return@MenuRow
+                            if (!removeConfirm) {
+                                removeConfirm = true
+                                return@MenuRow
+                            }
+                            removeConfirm = false
+                            runAction(
+                                success = context.getString(R.string.super_control_remove_account_done),
+                                failure = context.getString(R.string.super_control_remove_account_failed),
+                            ) { OwnerAccounts.suspendRevivalAccount(context) }
+                        },
+                    )
+                    BasicText(
+                        stringResource(R.string.super_control_remove_account_hint),
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                }
+                if (current != null && preOwner && current.revivalSuspended &&
+                    current.ownAccountCount == 0
+                ) {
+                    MenuRow(
+                        Glyph.Check,
+                        stringResource(R.string.super_control_restore_account),
+                        onClick = {
+                            runAction(
+                                success = context.getString(R.string.super_control_restore_account_done),
+                                failure = context.getString(R.string.super_control_restore_account_failed),
+                            ) { RevivalSync.restoreAccount(context) }
+                        },
+                    )
+                    BasicText(
+                        stringResource(R.string.super_control_restore_account_hint),
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                }
+                MenuRow(
+                    Glyph.Gear,
+                    stringResource(R.string.super_control_accounts_open),
+                    trailing = stringResource(R.string.super_control_accounts_open_where),
+                    onClick = {
+                        if (busy) return@MenuRow
+                        scope.launch {
+                            busy = true
+                            message = null
+                            val result = withContext(Dispatchers.IO) { AccountSettings.open(context) }
+                            message = when (result) {
+                                AccountSettings.Result.AccountsPage -> null
+                                AccountSettings.Result.SystemSettings -> context.getString(
+                                    R.string.super_control_accounts_opened_settings,
+                                )
+                                is AccountSettings.Result.Failed -> context.getString(
+                                    R.string.super_control_open_settings_failed,
+                                )
+                            }
+                            busy = false
+                        }
+                    },
+                )
+                BasicText(
+                    stringResource(R.string.super_control_accounts_android_hint),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+
                 // PHONE-SEAM: as device owner the app can pin itself as Home, so the Home key
                 // cannot leave the guard. State comes from package resolution, not from what
                 // this app last asked for; a release that does not take effect throws and the
@@ -319,7 +411,6 @@ internal fun SuperControlSheet(
             if (phone) {
                 PhoneModalCard(
                     onDismiss = onDismiss,
-                    dismissible = !busy,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     content = content,
                 )
@@ -337,4 +428,13 @@ internal fun SuperControlSheet(
             }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(title: Int) {
+    BasicText(
+        stringResource(title),
+        style = Type.Headline,
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
+    )
 }

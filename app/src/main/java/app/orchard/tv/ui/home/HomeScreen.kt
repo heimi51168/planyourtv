@@ -632,7 +632,8 @@ fun HomeScreen(
     ) {
         val rows = (apps.size + columns - 1) / columns
         // With a single row of apps the two-row layout would leave the bottom of the screen empty.
-        val oneRow = AerialSettings.oneRowHome || rows <= 1
+        // PHONE-SEAM: the phone launcher always shows one dock row; the rest live in the grid.
+        val oneRow = ProductTraits.isPhone || AerialSettings.oneRowHome || rows <= 1
         // In two rows the second is on screen already: down to it stays on the shelf, under the
         // same picture and plate, and only the row after it goes into the grid (issue #633: the
         // grid's frosted picture flashed up on the way to an app in the second row).
@@ -643,7 +644,8 @@ fun HomeScreen(
         // the first row always grows to hold those names.
         val plateNames = AerialSettings.homePlate &&
             (isPhone || AerialSettings.showAllNames || policyFocusNames)
-        val peek = AerialSettings.peekNextRow
+        // PHONE-SEAM: no next-row peek on the phone; the hidden row stays at alpha 0 under the dock.
+        val peek = AerialSettings.peekNextRow && !ProductTraits.isPhone
         val hasPlate = AerialSettings.homePlate
         val largeClock = AerialSettings.largeClock
         val clockRightNow = AerialSettings.clockRight

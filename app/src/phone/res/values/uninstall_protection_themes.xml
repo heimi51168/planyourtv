@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Aerial.Phone.UninstallProtection" parent="@style/Theme.Aerial.UninstallProtection">
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowBackground">@color/up_background</item>
+        <item name="android:colorBackground">@color/up_background</item>
+        <item name="android:statusBarColor">@color/up_system_bar_dark</item>
+        <item name="android:navigationBarColor">@color/up_system_bar_dark</item>
+        <!-- Light bar icons are applied in UninstallProtectionActivity.prepareWindow().
+             android:windowLightStatusBar is API 23 and android:windowLightNavigationBar is
+             API 27, so they cannot live in a values/ style with minSdk 21. -->
+        <item name="android:colorAccent">@color/up_accent</item>
+        <item name="android:alertDialogTheme">@style/Theme.Aerial.Phone.UninstallProtection.Dialog</item>
+    </style>
+
+    <style name="Theme.Aerial.Phone.UninstallProtection.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/up_accent</item>
+        <!-- The framework frame is square on some vendor builds (measured on HONOR NDL-W09). -->
+        <item name="android:windowBackground">@drawable/up_dialog_bg</item>
+    </style>
+</resources>

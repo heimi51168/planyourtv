@@ -4,7 +4,8 @@ package app.orchard.tv.phone.compat
 enum class RouteKey(val id: String) {
     AUTOSTART("autostart"),
     BATTERY("battery"),
-    BACKGROUND_POPUP("backgroundPopup");
+    BACKGROUND_POPUP("backgroundPopup"),
+    ACCOUNTS("accounts");
 
     companion object {
         /** Null for a key the app does not know; the catalog treats that as a data error. */
@@ -20,12 +21,15 @@ enum class RouteKey(val id: String) {
  *
  * [component] ("package/class") exists for OEM screens whose actions also match another screen in
  * the same package, where an action Intent always lands on a disambiguation chooser (Honor's
- * startup manager, measured on NDL-W09, MagicOS 10). Action and component are mutually exclusive.
+ * startup manager, measured on NDL-W09, MagicOS 10). A route may carry both [action] and
+ * [component]: vendor account-center jump activities expect their action to be present even when
+ * the component is explicit. [category] is optional and only valid together with an action.
  */
 data class VendorRoute(
     val action: String?,
     val packageName: String?,
     val component: String?,
+    val category: String? = null,
 )
 
 /**

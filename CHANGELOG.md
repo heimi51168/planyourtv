@@ -3,6 +3,33 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.002] - 2026-12-04
+
+Phone/tablet refinements, uninstall-protection and UI polish, and fixes for custom wallpaper
+videos uploaded from the parent page. Version code `174002`. The optional parent app is unchanged
+at `1.2.5` / `11`.
+
+### Changed
+
+- **Phone/tablet desktop and Parent Center.** The phone desktop dock stays on a single row; the
+  phone Parent Center is a full-screen light page with single-column, compact and two-column
+  layouts, light consent / PIN dialogs and a fixed action bar; small phone dialogs no longer draw
+  a top-right close button; portrait quiz and exit-confirmation buttons share the card width.
+- **Uninstall protection.** It opens as a standalone full-screen page with live status refresh,
+  three account sections (keep-alive, system and ordinary user), vendor account-center routing
+  with explicit failure messages, and a TV-style keep-alive switch. The confirmation dialog is
+  rounded and the page handles light system bars on phones.
+- **UI consistency.** Legal and privacy pages keep a white background and black text under any
+  system dark mode, and the WebView force-dark path is disabled; the TV parent web 「switch to
+  current user」 confirmation warns that the active timer will stop before switching.
+
+### Fixed
+
+- **Custom wallpaper videos uploaded from the parent page.** A video that local import accepts is
+  no longer rejected by the cloud upload probe: the 16:9-only rule is removed and the encoded
+  width/height is checked instead. Uploading a file only adds it to the library and no longer
+  changes the current wallpaper; the wallpaper changes only after an explicit selection is saved.
+
 ## [2.22.001] - 2026-12-03
 
 Optional uninstall protection, a phone/tablet build of the same launcher, remote-management

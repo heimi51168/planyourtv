@@ -112,7 +112,6 @@ import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.media.PolicyMediaKind
 import app.orchard.tv.quiz.QuizConfigDocumentSync
 import com.planyourtv.quiz.QuizRuntime
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.components.liquidGlass
@@ -2692,28 +2691,6 @@ private fun PolicyLockScreen(
                         firstKeyFocus = firstKeyFocus,
                     )
                 }
-                // PHONE-SEAM: the PIN pad and the duration wheel float over the wallpaper with no
-                // dimmed area to tap, so touch gets the same top-right anchor as every other phone
-                // surface. It runs the pad's own close path (or the wheel's cancel), unchanged.
-                if (phoneOverlay && (pinMode || durationMode)) {
-                    PhoneCloseButton(
-                        enabled = !verifying,
-                        onClick = {
-                            if (durationMode) {
-                                pendingMinutes = null
-                                durationMode = false
-                            } else {
-                                closePinPad()
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            // Below the persistent local-guard badge that owns the very
-                            // top-right corner of the desktop wallpaper; overlapping it made
-                            // the two circles read as one broken control.
-                            .padding(top = 64.dp, end = 16.dp),
-                    )
-                }
             }
         } else {
         // The whole screen is Aerial's glass, edge to edge, so the frost stays visible instead of
@@ -4928,15 +4905,6 @@ private fun PolicyLockPrompt(message: Int, onDismiss: () -> Unit) {
                     width = 200.dp,
                     primary = true,
                     focusRequester = focus,
-                )
-            }
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = true,
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
                 )
             }
         }

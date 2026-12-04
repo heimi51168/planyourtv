@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -23,10 +22,9 @@ import app.orchard.tv.ui.phoneWindowSize
  *
  * The TV authors these surfaces as fixed 900x500dp canvases with Back (or a chevron row) as the
  * only exit. On a touch screen the card takes the window width inside [PhoneLayout.overlayMargin],
- * stops growing past [PhoneLayout.overlayMaxHeightFraction] of the window and scrolls its body,
- * and gets the shared [PhoneCloseButton] in its top-right corner. The caller still draws the
- * dimmed scrim behind the card and makes a tap on it run the same [onDismiss]; [dismissible] gates
- * all three exits together (the scrim tap and the button are passed it, Back stays the caller's).
+ * stops growing past [PhoneLayout.overlayMaxHeightFraction] of the window and scrolls its body.
+ * The caller draws the dimmed scrim behind the card and makes a tap on it run the same
+ * [onDismiss]; there is no close button on the card itself.
  *
  * Only the frame lives here: the content comes from the same composables the TV sheet uses, so a
  * later TV change shows up on the phone without a phone edit.
@@ -35,7 +33,6 @@ import app.orchard.tv.ui.phoneWindowSize
 fun PhoneModalCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    dismissible: Boolean = true,
     scrollable: Boolean = true,
     maxWidth: Dp = PhoneLayout.dialogMaxWidth,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
@@ -53,19 +50,12 @@ fun PhoneModalCard(
                 .padding(
                     start = 20.dp,
                     end = 20.dp,
-                    top = PhoneLayout.overlayTitleRoom,
+                    top = 22.dp,
                     bottom = 22.dp,
                 )
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             verticalArrangement = verticalArrangement,
             content = content,
-        )
-        PhoneCloseButton(
-            enabled = dismissible,
-            onClick = { if (dismissible) onDismiss() },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 6.dp, end = 6.dp),
         )
     }
 }

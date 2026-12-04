@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.policy.LockButton
 import app.orchard.tv.ui.theme.Glyph
@@ -84,17 +83,6 @@ fun GuardStatusPrompt(onOpenStatus: () -> Unit, onDismiss: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-            }
-            // PHONE-SEAM: same top-right close anchor as every other phone dialog; it runs
-            // the same onDismiss as 以后再说 and a tap on the dimmed area behind the card.
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = true,
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
-                )
             }
         }
     }

@@ -34,10 +34,11 @@ internal fun rememberParentWebQr(
     scale: Int,
     enabled: Boolean = true,
     fragment: String = "#parent",
+    reloadKey: Int = 0,
 ): ParentWebQrState {
     val context = LocalContext.current
     var state by remember { mutableStateOf(ParentWebQrState()) }
-    LaunchedEffect(scale, enabled, fragment) {
+    LaunchedEffect(scale, enabled, fragment, reloadKey) {
         if (!enabled) return@LaunchedEffect
         var lastLink: String? = null
         var lastBitmap: ImageBitmap? = null

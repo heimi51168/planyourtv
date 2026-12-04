@@ -118,6 +118,18 @@
             </intent-filter>
         </activity>
 
+        <!-- The uninstall-protection page. It has its own task so opening Settings from it does
+             not replace the home screen's task; it is not exported and never appears in recents. -->
+        <activity
+            android:name=".owner.UninstallProtectionActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.uninstall"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Aerial.UninstallProtection"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

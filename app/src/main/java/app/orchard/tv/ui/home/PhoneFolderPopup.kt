@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.PhoneLayout
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
@@ -137,7 +136,7 @@ fun PhoneFolderPopup(
                             .padding(
                                 start = 20.dp,
                                 end = 20.dp,
-                                top = PhoneLayout.overlayTitleRoom,
+                                top = 22.dp,
                                 bottom = 22.dp,
                             ),
                     ) {
@@ -146,7 +145,7 @@ fun PhoneFolderPopup(
                             style = Type.LargeTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(end = 48.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(16.dp))
                         // The grid takes what height the title leaves; more rows than fit scroll.
@@ -197,13 +196,6 @@ fun PhoneFolderPopup(
                             }
                         }
                     }
-                    PhoneCloseButton(
-                        enabled = enabled,
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 6.dp),
-                    )
                 }
             }
         }

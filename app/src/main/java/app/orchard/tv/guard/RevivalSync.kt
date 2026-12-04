@@ -5,6 +5,7 @@ import android.accounts.Account
 import android.accounts.AccountAuthenticatorResponse
 import android.accounts.AccountManager
 import android.app.Service
+import android.app.admin.DevicePolicyManager
 import android.content.AbstractThreadedSyncAdapter
 import android.content.ContentProviderClient
 import android.content.ContentResolver
@@ -17,6 +18,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import app.orchard.tv.R
+import app.orchard.tv.owner.OwnerAccounts
 
 /**
  * Brings Home Guard back after the firmware kills Aerial, where the notification listener cannot.
@@ -39,19 +42,55 @@ object RevivalSync {
     fun ensure(context: Context) {
         // Accounts live in credential storage.
         if (!GuardSetup.isUserUnlocked(context)) return
+        if (OwnerAccounts.isRevivalSuspended(context)) {
+            // The parent removed the account so device-owner setup can run. Once the app really
+            // holds device owner the account no longer blocks anything and is needed again for
+            // the sync framework to revive the guard, so resume without asking.
+            if (isDeviceOwner(context)) {
+                OwnerAccounts.setRevivalSuspended(context, false)
+                Log.i(TAG, "device owner is set; resuming the revival account")
+            } else {
+                return
+            }
+        }
         runCatching {
-            // The installed identity, so an isolated test build does not share the owner's account.
-            val accountType = context.packageName
+            // Must match the account-authenticator and sync-adapter XML; the phone flavor ships
+            // its own applicationId, so the type is a resource, not the package name at runtime.
+            val accountType = context.getString(R.string.revival_account_type)
             val accounts = AccountManager.get(context)
             val account = accounts.getAccountsByType(accountType).firstOrNull()
                 ?: Account("PlanYourTV", accountType).also {
-                    if (!accounts.addAccountExplicitly(it, null, null)) return
+                    if (!accounts.addAccountExplicitly(it, null, null)) {
+                        Log.w(TAG, "AccountManager refused the revival account type=$accountType")
+                        return
+                    }
                     Log.i(TAG, "added the account that lets the sync framework revive Aerial")
                 }
             if (ContentResolver.getIsSyncable(account, AUTHORITY) <= 0) ContentResolver.setIsSyncable(account, AUTHORITY, 1)
             if (!ContentResolver.getSyncAutomatically(account, AUTHORITY)) ContentResolver.setSyncAutomatically(account, AUTHORITY, true)
             if (!ContentResolver.getMasterSyncAutomatically()) Log.w(TAG, "auto-sync is off on this TV; the sync framework cannot revive Aerial")
         }.onFailure { Log.w(TAG, "could not set up the sync revival", it) }
+    }
+
+    /**
+     * Puts the revival account back after the parent removed it for device-owner setup and the
+     * setup is abandoned. The account really existing is verified; failure re-suspends it, so a
+     * later [ensure] cannot pretend the revival path is ready.
+     */
+    fun restoreAccount(context: Context) {
+        OwnerAccounts.setRevivalSuspended(context, false)
+        ensure(context)
+        val present = OwnerAccounts.ownAccounts(context).getOrThrow().isNotEmpty()
+        if (!present) {
+            OwnerAccounts.setRevivalSuspended(context, true)
+            throw IllegalStateException("the revival account was not recreated")
+        }
+        Log.i(TAG, "revival account restored")
+    }
+
+    private fun isDeviceOwner(context: Context): Boolean {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        return dpm.isDeviceOwnerApp(context.packageName)
     }
 }
 

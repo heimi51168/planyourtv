@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.control
 
+import android.content.Intent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -116,6 +117,7 @@ import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.SystemEntrySettings
 import app.orchard.tv.owner.OwnerStatus
+import app.orchard.tv.owner.UninstallProtectionActivity
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.settings.RestrictedKind
@@ -128,7 +130,6 @@ import app.orchard.tv.system.SourceKind
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.system.OutputDevice
 import app.orchard.tv.system.SystemProbe
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
@@ -261,18 +262,6 @@ fun ControlCenter(
                             }
                         }
                     }
-                }
-                // PHONE-SEAM: a touch user's obvious exit. It is a sibling of the glass panel so
-                // it sits in the panel's top-right corner, and it runs the same onClose as a tap
-                // on the dimmed scrim (pages keep their own Back handling, unchanged).
-                if (ProductTraits.isPhone) {
-                    PhoneCloseButton(
-                        enabled = true,
-                        onClick = onClose,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 8.dp, end = 8.dp),
-                    )
                 }
             }
         }
@@ -427,18 +416,6 @@ private fun ExitTimerDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
                         onKey = linearDpadFocus(previous = cancelFocus),
                     )
                 }
-            }
-            // PHONE-SEAM: every modal card a touch user sees carries the same top-right close
-            // anchor. It runs the dialog's cancel path; tapping the dimmed area or Back does
-            // the same (Dialog's own dismissOnClickOutside / dismissOnBackPress).
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = true,
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
-                )
             }
         }
     }
@@ -1086,7 +1063,12 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
                     OwnerStatus.Level.DEVICE_OWNER -> R.string.super_control_status_owner
                 },
             ),
-            onClick = vm::openSuperControl,
+            onClick = {
+                context.startActivity(
+                    Intent(context, UninstallProtectionActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            },
         )
         BasicText(
             stringResource(R.string.super_control_summary),

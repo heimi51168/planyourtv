@@ -53,13 +53,15 @@ class VendorProbe(
         if (route == null) {
             return unavailable(profile, key, UnavailableReason.NO_PROFILE_ROUTE, route = null)
         }
-        val intent = if (route.component != null) {
+        val intent = Intent().setAction(route.action)
+        if (route.component != null) {
             val component = ComponentName.unflattenFromString(route.component)
                 ?: return unavailable(profile, key, UnavailableReason.ROUTE_NOT_RESOLVABLE, route)
-            Intent().setComponent(component)
+            intent.setComponent(component)
         } else {
-            Intent(route.action).also { route.packageName?.let(it::setPackage) }
+            route.packageName?.let(intent::setPackage)
         }
+        route.category?.let(intent::addCategory)
         if (packageManager.resolveActivity(intent, 0) == null) {
             return unavailable(profile, key, UnavailableReason.ROUTE_NOT_RESOLVABLE, route)
         }
@@ -68,7 +70,8 @@ class VendorProbe(
 
     /**
      * Launches a resolved route. Returns false (and logs the action/package) when the screen is
-     * gone by the time the parent taps it; the caller then shows the manual steps.
+     * gone or refuses a foreign caller by the time the parent taps it; the caller then shows the
+     * manual steps instead of crashing.
      */
     fun start(intent: Intent): Boolean = try {
         context.startActivity(
@@ -79,6 +82,15 @@ class VendorProbe(
         Log.e(
             TAG,
             "settings route did not launch action=${intent.action} package=${intent.`package`}",
+            e,
+        )
+        false
+    } catch (e: SecurityException) {
+        // A resolved OEM screen can still refuse a foreign caller. Report it like any other
+        // unavailable route so the UI can show the manual path instead of crashing.
+        Log.e(
+            TAG,
+            "settings route is not exported action=${intent.action} package=${intent.`package`}",
             e,
         )
         false

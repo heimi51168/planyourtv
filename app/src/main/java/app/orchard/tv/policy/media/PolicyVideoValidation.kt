@@ -19,11 +19,11 @@ import kotlin.math.roundToInt
  * Official cloud media deliberately stays H.264 + AAC-LC (or no audio track),
  * 16:9, at most 1080p30 and 15 seconds: that is the format every Android 5.0
  * TV in the compatibility floor can play. Local uploads follow Aerial's owner
- * video acceptance (MP4/MOV, any codec) but are checked against this TV's
- * decoders, because the policy library plays them in the same process. A local
- * upload is accepted only when a regular decoder exists for its actual codec,
- * size and frame rate; the TV never transcodes. HEVC without a decoder is
- * rejected with `INTRO_VIDEO_HEVC`, other codecs with
+ * video acceptance (MP4/MOV, any codec and any aspect ratio) but are checked
+ * against this TV's decoders, because the policy library plays them in the
+ * same process. A local upload is accepted only when a regular decoder exists
+ * for its actual codec, size and frame rate; the TV never transcodes. HEVC
+ * without a decoder is rejected with `INTRO_VIDEO_HEVC`, other codecs with
  * `INTRO_VIDEO_UNSUPPORTED_CODEC`.
  *
  * Rejection codes stay in the `INTRO_VIDEO_*` namespace because the old
@@ -57,7 +57,7 @@ object PolicyVideoValidation {
     const val POSTER_AT_MS = 2_000L
     const val MAX_POSTER_BYTES = 512L * 1024
 
-    /** The film may be 16:9 within roughly 1.5%, so 1920x1088 still passes. */
+    /** Official cloud media must stay 16:9; local uploads keep their own aspect ratio. */
     private const val ASPECT_TOLERANCE = 0.03
     private const val TAG = "PolicyVideoValidation"
 
@@ -118,9 +118,13 @@ object PolicyVideoValidation {
             if (width > MAX_WIDTH || height > MAX_HEIGHT) {
                 return Result.Rejected("INTRO_VIDEO_BAD_RESOLUTION")
             }
-            val ratio = width.toDouble() / height
-            if (abs(ratio - 16.0 / 9.0) > ASPECT_TOLERANCE) {
-                return Result.Rejected("INTRO_VIDEO_BAD_RATIO")
+            // Local owner uploads keep their own aspect ratio (the player letterboxes them);
+            // official cloud media stays 16:9 for the Android 5.0 compatibility floor.
+            if (!localUpload) {
+                val ratio = width.toDouble() / height
+                if (abs(ratio - 16.0 / 9.0) > ASPECT_TOLERANCE) {
+                    return Result.Rejected("INTRO_VIDEO_BAD_RATIO")
+                }
             }
 
             var fps = 0

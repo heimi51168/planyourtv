@@ -12,10 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,7 +54,6 @@ import app.orchard.tv.policy.SourceEntrySettings
 import com.planyourtv.quiz.QuizSessionStore
 import com.planyourtv.quiz.QuizSettings
 import app.orchard.tv.system.Sounds
-import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Glyph
@@ -247,6 +243,14 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     // A DONE handoff means the remote node exists, so its rule copy is what the pane mirrors.
     val displayRemoteRules = readOnlyLocal && handoff == RemoteHandoffState.DONE
     val displayedRules = if (displayRemoteRules) remote?.rules ?: rules else rules
+
+    // PHONE-SEAM: the phone page is a full light screen with two selectable rows. It keeps its
+    // own selected pane and confirm dialog; the TV's paneKind/focus model above is untouched.
+    var phonePane by remember {
+        mutableStateOf(if (bound) PhoneParentPane.REMOTE else PhoneParentPane.CHILD)
+    }
+    var showPhoneDisableConfirm by remember { mutableStateOf(false) }
+    var phoneBindConsentPending by remember { mutableStateOf(false) }
 
     fun localRequester(key: String): FocusRequester =
         localFocus.getOrPut(key) { FocusRequester() }
@@ -935,7 +939,8 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     // opens a prompt sets the flag, and the next press can arrive before the recomposition that
     // composes it. A live read routes that press to the router, which buffers it for the prompt.
     fun anyDialogVisible(): Boolean =
-        showInitialPin || showSpeechConsent || showCloudConsent || verifyRequest != null
+        showInitialPin || showSpeechConsent || showCloudConsent || verifyRequest != null ||
+            showPhoneDisableConfirm
     val dialogOpen = anyDialogVisible()
 
     // Drop leftovers (and a stale handler) once every prompt is gone.
@@ -949,6 +954,11 @@ fun PolicyParentCenter(onClose: () -> Unit) {
             return true
         }
         if (dialogOpen) return false
+        // PHONE-SEAM: the phone page has no d-pad panes; Back always leaves the overlay.
+        if (ProductTraits.isPhone) {
+            onClose()
+            return true
+        }
         when {
             armed != null -> cancelArmed()
             armedRemoveKey != null -> cancelRemoveConfirm()
@@ -981,27 +991,49 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     BackHandler(enabled = authenticated && !dialogOpen) { handleBackKey() }
 
     if (!authenticated) {
-        ParentPinGate(
-            entered = enteredPin,
-            error = pinError,
-            verifying = verifyingPin,
-            firstFocus = pinGateFocus,
-            onDigit = ::typePin,
-            onErase = {
-                if (enteredPin.isNotEmpty()) {
-                    enteredPin = enteredPin.dropLast(1)
-                    pinError = null
-                }
-            },
-            onClose = onClose,
-            onRecovery = { recoveryMode = true },
-        )
+        // PHONE-SEAM: touch phones get the light PIN page from the uninstall-protection
+        // design; TV keeps its dark glass gate and d-pad pad untouched.
+        if (ProductTraits.isPhone) {
+            PhoneParentPinGate(
+                entered = enteredPin,
+                error = pinError,
+                verifying = verifyingPin,
+                onDigit = ::typePin,
+                onErase = {
+                    if (enteredPin.isNotEmpty()) {
+                        enteredPin = enteredPin.dropLast(1)
+                        pinError = null
+                    }
+                },
+                onClose = onClose,
+                onRecovery = { recoveryMode = true },
+            )
+        } else {
+            ParentPinGate(
+                entered = enteredPin,
+                error = pinError,
+                verifying = verifyingPin,
+                firstFocus = pinGateFocus,
+                onDigit = ::typePin,
+                onErase = {
+                    if (enteredPin.isNotEmpty()) {
+                        enteredPin = enteredPin.dropLast(1)
+                        pinError = null
+                    }
+                },
+                onClose = onClose,
+                onRecovery = { recoveryMode = true },
+            )
+        }
         return
     }
 
     val cloudGuide = rememberCloudGuideState(
         deviceNo = cloudState.deviceNo,
-        active = cloudConsentAccepted && childOn && paneKind == ParentPaneKind.BIND && !bound,
+        // PHONE-SEAM: the phone page runs its own guide inside PolicyParentCenterPhoneScreen;
+        // the TV guide must never register a second time behind it.
+        active = !ProductTraits.isPhone && cloudConsentAccepted && childOn &&
+            paneKind == ParentPaneKind.BIND && !bound,
         onBound = {
             handoffError = null
             // Binding reports status only; wait for the first cloud snapshot (or its retry)
@@ -1031,6 +1063,8 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         localSessionActive,
     ) {
         if (!authenticated) return@LaunchedEffect
+        // PHONE-SEAM: the phone page has no focusable TV rows.
+        if (ProductTraits.isPhone) return@LaunchedEffect
         if (!childOn) {
             if (focusedTarget != ParentFocusTarget.Switch) {
                 focusNow(ParentFocusTarget.Switch)
@@ -1082,6 +1116,8 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         railOrigin,
     ) {
         if (!authenticated) return@LaunchedEffect
+        // PHONE-SEAM: phone selection is phonePane, not the focus-driven TV pane.
+        if (ProductTraits.isPhone) return@LaunchedEffect
         if (!childOn) {
             if (paneKind != ParentPaneKind.OFF) {
                 paneKind = ParentPaneKind.OFF
@@ -1112,7 +1148,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     }
 
     LaunchedEffect(authenticated) {
-        if (authenticated) {
+        if (authenticated && !ProductTraits.isPhone) {
             focusNow(ParentFocusTarget.Switch)
         }
     }
@@ -1135,7 +1171,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     }
 
     LaunchedEffect(authenticated, dialogOpen) {
-        if (authenticated && !dialogOpen) {
+        if (authenticated && !dialogOpen && !ProductTraits.isPhone) {
             repeat(3) {
                 withFrameNanos { }
                 if (runCatching { rootFocus.requestFocus() }.isSuccess) return@LaunchedEffect
@@ -1148,6 +1184,8 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     // a PIN prompt is up: that prompt is in this window and reads keys through this catcher.
     LaunchedEffect(authenticated) {
         if (!authenticated) return@LaunchedEffect
+        // PHONE-SEAM: touch input never needs the d-pad key catcher.
+        if (ProductTraits.isPhone) return@LaunchedEffect
         while (true) {
             delay(500)
             runCatching { rootFocus.requestFocus() }
@@ -1178,6 +1216,10 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     }
 
     fun handleRootKey(event: KeyEvent): Boolean {
+        // PHONE-SEAM: the light phone prompts (disable confirm, remote-management notice and its
+        // legal document) own their own BackHandler; let the key reach the activity dispatcher
+        // instead of swallowing it here.
+        if (ProductTraits.isPhone && (showPhoneDisableConfirm || showCloudConsent)) return false
         if (anyDialogVisible()) {
             // A modal prompt owns the remote. Consume everything here so a press can never fall
             // through to the controls behind the scrim, even on the frame the prompt appears.
@@ -1417,15 +1459,16 @@ fun PolicyParentCenter(onClose: () -> Unit) {
             .onPreviewKeyEvent { event -> handleRootKey(event) },
         contentAlignment = Alignment.Center,
     ) {
-        PolicyParentBackdrop()
-        // The parent center is an overlay, so it wears the same Aerial glass sheet as the lock
-        // screen instead of floating its rows directly on the backdrop. The taller local editor
-        // scrolls inside the sheet as before.
+        // The phone page is an opaque light screen covering the whole window; the Aerial
+        // backdrop belongs to the TV sheet only.
+        if (!ProductTraits.isPhone) PolicyParentBackdrop()
+        // The TV parent center is an overlay, so it wears the same Aerial glass sheet as the
+        // lock screen instead of floating its rows directly on the backdrop. The taller local
+        // editor scrolls inside the sheet as before.
         //
-        // PHONE-SEAM: a 920dp sheet with a 280dp rail and a 564dp pane only fits the TV canvas.
-        // The phone shell stacks them — the rail on top, the pane filling the rest of the sheet
-        // and scrolling inside it — and gives the sheet the window's width. TV keeps the
-        // side-by-side sheet it always had.
+        // PHONE-SEAM: the phone shell renders the full light page from
+        // PolicyParentCenterPhoneScreen (header + two selectable rows + QR panes) and never
+        // enters this sheet. TV keeps the side-by-side sheet it always had.
         val phoneSheet = ProductTraits.isPhone
         val railContent: @Composable ColumnScope.() -> Unit = {
             Column(
@@ -1597,29 +1640,35 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         }
 
         if (phoneSheet) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .padding(
-                        start = PhoneLayout.sheetMargin,
-                        top = PhoneLayout.sheetMargin,
-                        end = PhoneLayout.sheetMargin,
-                        // PHONE-SEAM: the sheet stops above the system navigation bar, whose
-                        // 3-button keys are always visible on a phone (gesture navigation only
-                        // takes its thin strip). TV never reaches this branch.
-                        bottom = PhoneLayout.sheetMargin +
-                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                    )
-                    .liquidGlass(ParentSheetCorner)
-                    .padding(horizontal = 16.dp, vertical = ParentSheetPaddingV),
-            ) {
-                railContent()
-                Spacer(Modifier.height(10.dp))
-                Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    paneContent()
-                }
-            }
+            PolicyParentCenterPhoneScreen(
+                childOn = childOn,
+                childStatus = switchStatus,
+                remoteSubtitle = remoteSubtitle,
+                remoteEntryVisible = remoteEntryVisible,
+                bound = bound,
+                remote = remote,
+                state = state,
+                consentAccepted = cloudConsentAccepted,
+                deviceNo = cloudState.deviceNo,
+                notice = noticeText,
+                noticeIsError = actionError != null,
+                selected = phonePane,
+                onBack = onClose,
+                onSelect = { phonePane = it },
+                onToggleChild = {
+                    if (childOn) {
+                        showPhoneDisableConfirm = true
+                    } else {
+                        enableChild()
+                    }
+                },
+                onEnableChild = ::enableChild,
+                onRequestBindConsent = {
+                    phoneBindConsentPending = true
+                    showCloudConsent = true
+                },
+                onRetryRemote = ::retryRemoteConfig,
+            )
         } else {
             Row(
                 modifier = Modifier
@@ -1636,22 +1685,6 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     paneContent()
                 }
             }
-        }
-
-        // PHONE-SEAM: a touch user's obvious exit from the parent center sheet. It runs the
-        // same onClose as Back and the sheet's own close path; sub-dialogs drawn above it keep
-        // their own close anchors and scrims.
-        if (phoneSheet) {
-            PhoneCloseButton(
-                enabled = true,
-                onClick = onClose,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(
-                        top = PhoneLayout.sheetMargin + 8.dp,
-                        end = PhoneLayout.sheetMargin + 8.dp,
-                    ),
-            )
         }
 
         if (showAppPicker) {
@@ -1675,79 +1708,115 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     PolicyConsentStore.acceptCloudUpload()
                     cloudConsentAccepted = true
                     showCloudConsent = false
-                    if (consentForHandoff) {
-                        consentForHandoff = false
-                        requestHandoff()
-                    } else {
-                        enterRemotePane()
+                    when {
+                        consentForHandoff -> {
+                            consentForHandoff = false
+                            requestHandoff()
+                        }
+                        phoneBindConsentPending -> {
+                            phoneBindConsentPending = false
+                            // Stay on the remote row; its pane switches to the two-step QR.
+                            phonePane = PhoneParentPane.REMOTE
+                        }
+                        ProductTraits.isPhone -> phonePane = PhoneParentPane.REMOTE
+                        else -> enterRemotePane()
                     }
                 },
                 onDismiss = {
                     showCloudConsent = false
-                    if (consentForHandoff) {
-                        consentForHandoff = false
-                        focusNow(
-                            if (handoffPending) {
-                                ParentFocusTarget.MigrationRetry
-                            } else {
-                                ParentFocusTarget.Switch
-                            },
-                        )
-                    } else {
-                        // Do not leave the remote row focused: the pane effect would open the
-                        // bind/QR pane even though the parent just declined the upload.
-                        focusNow(ParentFocusTarget.Switch)
+                    when {
+                        consentForHandoff -> {
+                            consentForHandoff = false
+                            focusNow(
+                                if (handoffPending) {
+                                    ParentFocusTarget.MigrationRetry
+                                } else {
+                                    ParentFocusTarget.Switch
+                                },
+                            )
+                        }
+                        phoneBindConsentPending -> {
+                            // Declined: land back on the child pane; the remote pane keeps its
+                            // intro so the parent can start again explicitly.
+                            phoneBindConsentPending = false
+                            phonePane = PhoneParentPane.CHILD
+                        }
+                        else -> {
+                            // Do not leave the remote row focused: the pane effect would open
+                            // the bind/QR pane even though the parent just declined the upload.
+                            focusNow(ParentFocusTarget.Switch)
+                        }
                     }
                 },
             )
+        }
+        // PHONE-SEAM: every prompt in the enable-child chain keeps the same strings and the
+        // same callbacks as the TV; the phone only swaps the glass surface for a light card.
+        val speechConsentDismiss = {
+            showSpeechConsent = false
+            focusNow(ParentFocusTarget.Switch)
+        }
+        val speechConsentContinue: (Boolean) -> Unit = { useBing ->
+            // The notice is confirmed even when the parent turns reading
+            // off, so a later enable does not repeat it.
+            val current = QuizSessionStore.loadSpeechSettings()
+            QuizSessionStore.saveSpeechSettings(
+                current.copy(initialized = true, enabled = useBing),
+            )
+            QuizSessionStore.acceptSpeechNotice()
+            showSpeechConsent = false
+            when (speechConsentNext) {
+                SpeechConsentNext.INITIAL_PIN -> showInitialPin = true
+                SpeechConsentNext.ENABLE_LOCAL -> switchTo(PolicyMode.LOCAL, "")
+            }
         }
         if (showSpeechConsent) {
-            PolicySpeechConsentDialog(
-                keyRouter = dialogKeyRouter,
-                onDismiss = {
-                    showSpeechConsent = false
-                    focusNow(ParentFocusTarget.Switch)
-                },
-                onContinue = { useBing ->
-                    // The notice is confirmed even when the parent turns reading
-                    // off, so a later enable does not repeat it.
-                    val current = QuizSessionStore.loadSpeechSettings()
-                    QuizSessionStore.saveSpeechSettings(
-                        current.copy(initialized = true, enabled = useBing),
-                    )
-                    QuizSessionStore.acceptSpeechNotice()
-                    showSpeechConsent = false
-                    when (speechConsentNext) {
-                        SpeechConsentNext.INITIAL_PIN -> showInitialPin = true
-                        SpeechConsentNext.ENABLE_LOCAL -> switchTo(PolicyMode.LOCAL, "")
-                    }
-                },
-            )
+            if (phoneSheet) {
+                PhoneSpeechConsentDialog(
+                    onContinue = speechConsentContinue,
+                    onDismiss = speechConsentDismiss,
+                )
+            } else {
+                PolicySpeechConsentDialog(
+                    keyRouter = dialogKeyRouter,
+                    onDismiss = speechConsentDismiss,
+                    onContinue = speechConsentContinue,
+                )
+            }
+        }
+        val initialPinDismiss = {
+            showInitialPin = false
+            focusNow(ParentFocusTarget.Switch)
+        }
+        val initialPinSave: (String, String, (Boolean) -> Unit) -> Unit = { pin, recovery, result ->
+            scope.launch {
+                val code = withContext(Dispatchers.Default) {
+                    PolicyModeCoordinator.completeLocalSetup(pin, recovery)
+                }
+                if (code == null) {
+                    result(false)
+                } else {
+                    result(true)
+                    authPin = pin
+                    pinVerified = true
+                    showInitialPin = false
+                    switchTo(PolicyMode.LOCAL, "")
+                }
+            }
         }
         if (showInitialPin) {
-            PolicyInitialPinDialog(
-                keyRouter = dialogKeyRouter,
-                onDismiss = {
-                    showInitialPin = false
-                    focusNow(ParentFocusTarget.Switch)
-                },
-                onSave = { pin, recovery, result ->
-                    scope.launch {
-                        val code = withContext(Dispatchers.Default) {
-                            PolicyModeCoordinator.completeLocalSetup(pin, recovery)
-                        }
-                        if (code == null) {
-                            result(false)
-                        } else {
-                            result(true)
-                            authPin = pin
-                            pinVerified = true
-                            showInitialPin = false
-                            switchTo(PolicyMode.LOCAL, "")
-                        }
-                    }
-                },
-            )
+            if (phoneSheet) {
+                PhoneInitialPinDialog(
+                    onDismiss = initialPinDismiss,
+                    onSave = initialPinSave,
+                )
+            } else {
+                PolicyInitialPinDialog(
+                    keyRouter = dialogKeyRouter,
+                    onDismiss = initialPinDismiss,
+                    onSave = initialPinSave,
+                )
+            }
         }
         verifyRequest?.let { request ->
             PolicyVerifyPinDialog(
@@ -1766,6 +1835,19 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     PolicyModeCoordinator.markParentVerified(pin)
                     request.onVerified(pin)
                 },
+            )
+        }
+
+        // PHONE-SEAM: the light confirm that fronts turning child mode off. The verified PIN
+        // from the gate is reused by requestDisable(), so this does not ask twice.
+        if (showPhoneDisableConfirm) {
+            PhoneParentDisableDialog(
+                busy = switching,
+                onConfirm = {
+                    showPhoneDisableConfirm = false
+                    requestDisable()
+                },
+                onDismiss = { showPhoneDisableConfirm = false },
             )
         }
     }

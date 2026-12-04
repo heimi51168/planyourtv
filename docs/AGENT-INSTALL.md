@@ -2,13 +2,15 @@
 
 你在帮用户把 **PlanYourTV** 安装到 Android 电视上，并让它成为开机进入的桌面。PlanYourTV 是一个开源的 Android TV 儿童时间管理桌面，基于 Aerial，支持定时规则、单次计时、学习模式、答题解锁、本地题库，以及可选的多服务商 AI 出题（DeepSeek、GLM、Kimi 等）。
 
+如果要装的是**手机 / 平板版**（孩子手机或平板上的儿童桌面），安装流程和电视完全不同：直接执行下面的「手机 / 平板版安装（USB ADB）」，不要套用电视的无线 ADB 步骤。
+
 本文写给能在用户电脑上执行命令的 AI 助手，例如豆包电脑版 / 豆包工作版、WorkBuddy、千问电脑版、Claude Code、Codex、Cursor 或 Trae。手机版、网页版聊天只能把步骤告诉用户，不能执行命令；遇到这种情况，请直接让用户换到电脑版。
 
 - 项目主页：https://github.com/heimi51168/planyourtv
 - Gitee 下载（国内优先，速度更快）：https://gitee.com/liurumbo/planyourtv/releases
 - 官网备用下载：https://planyourtv.me/download/
 - 手机家长端（可选，Android 7.0+）：优先从上面的 Gitee Release 下载 `planyourtv-parent.apk`
-- 手机/平板版（可选，与电视同版本）：`planyourtv-phone.apk`，包名 `com.planyourtv.phone`，是给 Android 5.0+ 手机/平板使用的完整桌面，独立签名；它不是电视 APK，也不是手机家长端，不要装到电视上。所有者授权差异见第 5 节「防卸载」
+- 手机/平板版（可选，与电视同版本）：`planyourtv-phone.apk`，包名 `com.planyourtv.phone`，是给 Android 5.0+ 孩子手机 / 平板使用的完整儿童桌面，独立签名；它不是电视 APK，也不是手机家长端，不要装到电视上。完整安装步骤见「手机 / 平板版安装（USB ADB）」，所有者授权差异见「手动兜底」第 5 节的「防卸载」小节
 - 支持系统：Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root
 - 版本：以 GitHub Release 的 https://github.com/heimi51168/planyourtv/releases/latest/download/version.txt 为准；Gitee 是同一版本的国内镜像，下载 APK 时优先用 Gitee；Gitee 没有该版本或打不开时，再用官网，最后用 GitHub。官网可能因部署延迟落后，版本不一致时不要安装官网旧包。不要使用任何文档里写死的版本号
 - 上游与致谢：基于 Aerial（MIT）；感谢 pengchujin 与 Aerial 贡献者。详见项目 README、LICENSE 和 NOTICE。
@@ -36,6 +38,239 @@
 - 安装：手机和电视连同一个 Wi-Fi。用手机浏览器打开下载链接，按系统提示允许浏览器安装未知应用；如果浏览器没有直接打开安装器，到手机的「文件管理 / 下载」里打开刚下载的 APK。
 - 配对：打开家长端，扫描电视「家长中心」页面上的二维码。地址会保存在手机上，下次直接进入。
 - 如果 Agent 不能操作手机，把下载链接和以上步骤原样发给用户。不要让用户从第三方站点下载 APK，也不要尝试把家长端安装到电视上。
+
+## 手机 / 平板版安装（USB ADB）
+
+本节只用于**手机 / 平板版**（`planyourtv-phone.apk`，包名 `com.planyourtv.phone`），即装在孩子手机 / 平板上的儿童桌面；目标是电视时跳过本节。它不是家长手机上的「手机家长端」（`planyourtv-parent.apk`），两者不要混淆，也不要装到电视上。
+
+已实测品牌：**小米 / Redmi / POCO、OPPO（含 realme / OnePlus）、vivo（含 iQOO）、荣耀 Honor、联想 Lenovo**；其他品牌未实测，按通用路径执行，不要宣称已验证。
+
+执行口径：一律 USB 数据线 + USB 调试，不走无线 ADB；状态检查每项先 ADB 并用回读确认，ADB 做不到就明确让用户手动开启并确认，**不允许假装成功**；只有「防卸载」需要用户处理账号冲突并再次明确授权；不 root、不卸载 / 停用系统应用、不删除用户数据。
+
+### 1. 准备 USB 调试
+
+开发者选项 → USB 调试（小米 / Redmi / POCO 另开「USB 安装」「USB 调试（安全设置）」；部分 OPPO / vivo 需「USB 调试（安全设置）」或关闭「权限监控」）。连接数据线，手机弹窗勾选「始终允许」。确认：
+
+```bash
+adb devices -l
+adb shell getprop ro.product.manufacturer
+adb shell getprop ro.product.model
+adb shell getprop ro.build.version.sdk
+```
+
+只应有一台设备，多台时加 `-s <serial>`；SDK 必须 ≥ 21；确认型号是手机 / 平板而不是电视。
+
+### 2. 下载并安装 phone APK
+
+从 `version.txt` 确定版本，再下载同版本 APK（Gitee 优先，官网备用，GitHub 最后；官网落后时不要装旧包）：
+
+```bash
+VERSION=$(curl -fsSL https://github.com/heimi51168/planyourtv/releases/latest/download/version.txt | tr -d '\r\n')
+curl -fL -o planyourtv-phone.apk "https://gitee.com/liurumbo/planyourtv/releases/download/${VERSION}/planyourtv-phone.apk"
+```
+
+Gitee 失败换 `https://planyourtv.me/download/planyourtv-phone.apk`，再失败用 GitHub。下载后核对同版本 `SHA256SUMS`（`sha256sum -c SHA256SUMS --ignore-missing`），然后：
+
+```bash
+adb install -r planyourtv-phone.apk
+adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCode"
+```
+
+`versionName` 必须与 `VERSION` 去掉 `v` 后一致，不一致就停下重下。`INSTALL_FAILED_USER_RESTRICTED` 让用户打开 USB 安装 / USB 调试（安全设置）后重试一次；签名不一致时**不要自动卸载**，用户明确同意丢数据后才可 `adb uninstall`；包名不对立即停止。
+
+### 3. 按状态检查逐项授权
+
+打开应用「家长控制 → 状态检查」，覆盖页面里的每一行：3.1–3.13 按页面分组和顺序处理权限与服务，首行「防卸载」因需要账号授权单独放在第 4 节；命令成功不等于生效，必须回读。
+
+**3.1 默认桌面**
+
+```bash
+adb shell cmd package set-home-activity com.planyourtv.phone/app.orchard.tv.MainActivity
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+最后一行应以 `com.planyourtv.phone/` 开头；被拒绝时再试：
+
+```bash
+adb shell cmd role add-role-holder --user 0 android.app.role.HOME com.planyourtv.phone
+```
+
+都失败就让用户手动：设置 → 应用 → 默认应用 → 主屏幕 → 「PlanYourTV」。不要停用系统桌面。若两条命令都被拒绝但桌面守护已运行，状态页显示「由桌面守护接管」也算通过，仍建议手动设为默认桌面。
+
+**3.2 桌面守护（无障碍）** —— 只追加，不覆盖其他服务：
+
+```bash
+GUARD="com.planyourtv.phone/app.orchard.tv.guard.HomeGuardService"
+CURRENT=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r')
+case "$CURRENT" in
+  *"$GUARD"*) ;;
+  ""|null) adb shell settings put secure enabled_accessibility_services "$GUARD" ;;
+  *) adb shell settings put secure enabled_accessibility_services "'$CURRENT:$GUARD'" ;;
+esac
+adb shell settings put secure accessibility_enabled 1
+adb shell settings get secure enabled_accessibility_services
+adb shell dumpsys accessibility | grep -i -E 'PlanYourTV|HomeGuardService'
+```
+
+回读缺 `HomeGuardService` 或系统未绑定，就让用户到 设置 → 无障碍 → 已安装的服务 →「PlanYourTV 桌面守护」开启。发现被其他家长控制类应用改写时，先停用冲突应用再重试，不要循环硬写。
+
+**3.3 虚拟按键导航**
+
+```bash
+# 小米 / Redmi / POCO
+adb shell settings put global force_fsg_nav_bar 0
+
+# 荣耀 / 华为（写 settings 会被改回，必须切 overlay）
+adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
+# 旧语法（上一条不生效时再试）
+adb shell cmd overlay enable-exclusive --category com.android.internal.navigation_bar_mode com.android.internal.systemui.navbar.threebutton
+adb shell cmd overlay list | grep navbar.threebutton
+# overlay 不可用时的厂商键回退
+adb shell settings put secure secure_gesture_navigation 0
+
+# vivo / iQOO（输出不是 null 时写旧键，否则写 AOSP 键）
+LEGACY=$(adb shell settings get secure navigation_gesture_on | tr -d '\r')
+if [ "$LEGACY" != "null" ] && [ -n "$LEGACY" ]; then
+  adb shell settings put secure navigation_gesture_on 0
+else
+  adb shell settings put secure navigation_mode 0
+fi
+
+# 其他品牌（Lenovo 等）
+adb shell settings put secure navigation_mode 0
+```
+
+回读 `navigation_mode`：0 = 三键，1 / 2 = 双键 / 手势；荣耀 / 华为 201 / 202 = 三键，105 / 106 = 手势。未切到三键就明确说明并给手动路径：小米 设置 → 桌面 → 系统导航方式 → 经典导航键；荣耀 设置 → 系统和更新 → 系统导航方式 → 屏幕内三键导航；vivo 设置 → 系统导航 → 导航方式 → 三键导航；其他在设置里搜「系统导航方式」。**不能谎报成功。**
+
+**3.4 待机后自动回来（通知使用权）**
+
+```bash
+LISTENER="com.planyourtv.phone/app.orchard.tv.guard.RevivalListener"
+adb shell cmd notification allow_listener "$LISTENER" 2>/dev/null || true
+CURRENT=$(adb shell settings get secure enabled_notification_listeners | tr -d '\r')
+case "$CURRENT" in
+  *"$LISTENER"*) ;;
+  ""|null) adb shell settings put secure enabled_notification_listeners "$LISTENER" ;;
+  *) adb shell settings put secure enabled_notification_listeners "'$CURRENT:$LISTENER'" ;;
+esac
+adb shell settings get secure enabled_notification_listeners
+```
+
+Android 6 / 7 没有 `cmd notification` 时只写 secure setting。回读必须含 `RevivalListener`；否则让用户手动：设置 → 应用 → 特殊应用权限 → 通知使用权 →「PlanYourTV 桌面守护」→ 允许。注意它不是「通知权限」，两个都要开。
+
+**3.5 自启动** —— 没有可读状态，ADB 只能打开设置页，是否允许必须用户确认：
+
+```bash
+# 荣耀
+adb shell am start -n com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity
+# vivo / iQOO
+adb shell am start -a com.iqoo.secure.BGSTARTUPMANAGER -p com.vivo.permissionmanager
+```
+
+打不开就给手动路径：小米 设置 → 应用设置 → 应用管理 → PlanYourTV → 自启动（并把省电策略设为「无限制」）；OPPO / realme / OnePlus 设置 → 应用管理 → 自启动管理 → 允许；vivo / iQOO 设置 → 应用与权限 → 权限管理 → 自启动 → 允许；荣耀 设置 → 应用和服务 → 应用启动管理 → PlanYourTV → 关闭「自动管理」，允许自启动 / 关联启动 / 后台活动；联想 设置 → 应用管理 → 自启动（不同 ZUI 名称不同）或在设置搜「自启动」；其他品牌在设置搜「自启动」。打开后请用户确认，不要反复执行 `am start`。状态检查里的「自启动设置」是动作行：荣耀、vivo 显示；小米 / OPPO / 联想不显示该行，只有说明文字；无论是否显示，都要用户确认已允许。
+
+**3.6 后台弹出界面**
+
+```bash
+# 荣耀：系统设置搜索页（中文 ROM 用中文搜索词）
+adb shell am start -a android.settings.APP_SEARCH_SETTINGS --es query "后台弹出界面" -p com.android.settings
+```
+
+其他品牌手动：小米 设置 → 应用设置 → 应用管理 → PlanYourTV → 其他权限 → 后台弹出界面 → 允许（部分 MIUI 无此项）；OPPO / realme / OnePlus 设置 → 应用管理 → PlanYourTV → 权限管理 → 后台弹出界面 → 允许；vivo / iQOO 设置 → 应用与权限 → 权限管理 → 权限 → 后台弹出界面 → 允许；荣耀 / 联想 / 其他在设置搜索「后台弹出界面」→ PlanYourTV → 允许。此项无可读状态，必须请用户确认。状态检查里的「后台弹出界面设置」目前只有荣耀显示该行；小米 / OPPO / vivo / 联想不显示行，只有说明文字；不显示不代表可以不设置。
+
+**3.7 通知权限**（仅 Android 13 / SDK 33+）
+
+```bash
+SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+if [ "$SDK" -ge 33 ]; then
+  adb shell pm grant com.planyourtv.phone android.permission.POST_NOTIFICATIONS
+fi
+adb shell dumpsys package com.planyourtv.phone | grep POST_NOTIFICATIONS
+```
+
+回读应为 `granted=true`；失败让用户手动 设置 → 应用 → PlanYourTV → 通知 → 允许通知。
+
+**3.8 后台服务**
+
+```bash
+adb shell am start -W -n com.planyourtv.phone/app.orchard.tv.MainActivity
+sleep 3
+adb shell dumpsys activity services com.planyourtv.phone | grep -i GuardForegroundService
+```
+
+必须看到 `GuardForegroundService`；看不到就让用户打开「家长控制 → 状态检查 → 后台服务」点击重启，或退出重开。不要用 `force-stop` 循环重试。
+
+**3.9 电池优化**
+
+```bash
+adb shell cmd deviceidle whitelist +com.planyourtv.phone
+adb shell cmd deviceidle whitelist | grep com.planyourtv.phone
+```
+
+回读必须包含包名。失败时手动：小米 省电策略 → 无限制；OPPO / realme / OnePlus 应用耗电管理 → 允许后台活动；vivo / iQOO 后台耗电管理 → 允许后台高耗电；荣耀 应用耗电管理 → 允许后台活动（并在应用启动管理允许后台活动）；联想 / 其他 电池优化 → 不优化 / 不受限制。
+
+**3.10 超级省电禁用** —— 当前已实测品牌都没有通过真机验证的超级省电包（OPPO / realme / OnePlus、vivo / iQOO 只是候选包，小米 / 荣耀 / 联想没有已知安全包），项目不会用未验证的命令禁用系统包，也不得手工 `pm disable-user` / `pm disable` 绕过。只能让用户手动 设置 → 电池 → 超级省电 / 省电模式 → 关闭或退出。状态检查可能显示「未验证 / 未禁用 / 部分禁用 / 不支持 / 无法读取」或灰色「已禁用（未验证）」，均属该品牌的预期限制（没有真机验证的包不会显示绿色「已禁用」），不是安装失败；无法读取先重新检查，不得为变绿而禁用系统包或谎报。
+
+**3.11 使用情况访问**
+
+```bash
+adb shell appops set com.planyourtv.phone GET_USAGE_STATS allow
+adb shell appops get com.planyourtv.phone GET_USAGE_STATS
+```
+
+回读应为 `allow`；失败让用户手动 设置 → 应用 → 特殊应用权限 → 使用情况访问 → PlanYourTV → 允许。
+
+**3.12 悬浮窗（倒计时）**
+
+```bash
+adb shell appops set com.planyourtv.phone SYSTEM_ALERT_WINDOW allow
+adb shell appops get com.planyourtv.phone SYSTEM_ALERT_WINDOW
+```
+
+回读应为 `allow`；失败让用户手动 设置 → 应用 → 特殊应用权限 → 显示在其他应用上层 → PlanYourTV → 允许。
+
+**3.13 安装脚本还会授予的两项**（状态页不单列）
+
+```bash
+adb shell pm grant com.planyourtv.phone android.permission.WRITE_SECURE_SETTINGS
+adb shell appops set com.planyourtv.phone REQUEST_INSTALL_PACKAGES allow
+```
+
+分别用于部分 ROM 强制停止后的守护恢复、应用内下载更新；同样回读，失败要说明影响，不静默跳过。
+
+### 4. 防卸载（唯一需要用户处理账号冲突的项目）
+
+强烈建议开启，但必须用户同意。**本文只有这一步需要用户处理账号冲突并在处理后再次明确授权重试。** 命令和失败处理严格按「手动兜底：第 1–12 步」第 5 节的「防卸载」小节：
+
+```bash
+adb shell dumpsys account | grep -E "Accounts: [0-9]+"   # 必须是 Accounts: 0
+adb shell dpm list-owners
+adb shell dpm set-device-owner --user 0 com.planyourtv.phone/app.orchard.tv.owner.OwnerAdminReceiver
+```
+
+有账号立即停止：不执行设置命令、不替用户删账号、不循环重试；等用户自己退出 / 删除全部账号（包括应用可能创建的保活账号）并再次明确要求重试后才继续。设备所有者失败且用户明确同意时，才可改试 `dpm set-profile-owner`（Android 7.0+，基础防护，无固定桌面能力）。遇到 `already some accounts on the device` 必须停下，不要改跑另一条命令。回读 `dpm list-owners`，再让用户在「家长控制 → 防卸载」核对：完整防护 / 基础防护；不一致就贴原始输出，不谎报。
+
+### 5. 验收（必须做）
+
+贴出原始输出：
+
+```bash
+adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCode"
+adb shell settings get secure enabled_accessibility_services
+adb shell settings get secure enabled_notification_listeners
+adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+adb shell dumpsys activity services com.planyourtv.phone | grep -i GuardForegroundService
+adb shell appops get com.planyourtv.phone GET_USAGE_STATS
+adb shell appops get com.planyourtv.phone SYSTEM_ALERT_WINDOW
+adb shell cmd deviceidle whitelist | grep com.planyourtv.phone
+adb shell dpm list-owners
+```
+
+请用户打开「家长控制 → 状态检查」逐行核对：防卸载 = 完整防护 / 基础防护（用户拒绝时显示未开启，属用户选择）；默认桌面 = 已设为默认 / 由桌面守护接管；桌面守护 = 运行中；虚拟按键导航 = 已开启；待机后自动回来 = 已开启；通知权限 = 已开启；后台服务 = 运行中；电池优化 = 不受限制；使用情况访问 = 已开启；悬浮窗 = 已开启；超级省电可能显示未验证 / 未禁用 / 部分禁用 / 不支持 / 无法读取或灰色已禁用（未验证），均属品牌限制（没有真机验证的包不会显示绿色已禁用），需用户确认系统设置已关闭，无法读取先重新检查；自启动设置（仅荣耀 / vivo 显示行）/ 后台弹出界面设置（仅荣耀显示行）是动作行，无可读状态，即使不显示该行也要用户确认已允许。任何一行不达标就按对应小节处理并重新验收；没有原始输出，以及用户对自启动设置 / 后台弹出界面设置和超级省电已关闭的确认，不能说安装成功。
+
+### 6. 失败处理和禁止事项
+
+失败先停下并保留命令、退出码和完整输出，不要无限重试；不要自动卸载 / `pm clear`（会清规则、题库、壁纸和照片），签名冲突只在用户确认后卸载；不要删除账号（只属于防卸载，且必须用户自己处理后再次明确要求重试）；不要用 ADB 禁用系统包；ADB 写入被忽略、无障碍被改写、默认桌面被拒、导航没切到三键都要如实说明并给手动路径；未实测品牌不要宣称验证（已实测仅小米 / Redmi / POCO、OPPO 含 realme / OnePlus、vivo 含 iQOO、荣耀、联想）。
 
 ## 0.1 快速路径：原生安装器（优先）
 
@@ -297,6 +532,8 @@ adb shell dumpsys account | grep -E "Accounts: [0-9]+"
 
 输出必须是 `Accounts: 0`（或没有账号行）。只要还有账号，**立即停止**：不要执行设置命令，不要替用户删除或退出账号，也不要反复重试。把输出交给用户，说明必须由用户本人到系统设置里退出或删除所有账号（包括本应用可能留下的「保活账号」）；等用户处理完，并且**用户再次明确要求你重试**后，才可以从本步重新检查一遍再继续。
 
+查到账号时，可以请用户打开本应用的「控制中心 → 防卸载」：「账号设置」会直接打开系统账号页（手机/平板优先打开厂商账号中心），用户在那边自行退出或删除账号；「移除保活账号」只删除本应用自己的保活账号，设备所有者设置成功后会自动重建，放弃设置时可在同页点「恢复保活账号」。账号始终由用户本人处理，助手不要代为删除。
+
 2. 检查是否已有所有者：
 
 ```bash
@@ -330,7 +567,7 @@ adb shell dpm list-owners
 
 5. 退出由用户在应用内完成：「控制中心 → 防卸载 → 退出防卸载」，连续确认两次。退出后才能普通卸载本应用。**不要**由助手直接执行 `clearDeviceOwnerApp` 等命令，除非用户明确要求并理解后果。
 
-在声明了电话功能却没有电话服务的设备上（常见于部分电视），设备所有者无法在机内退出，只能重置系统；开启前必须先向用户说明。设备所有者不能从应用内部授予；本应用内的「防卸载」页只显示状态和开关，不显示 ADB 命令。
+在声明了电话功能却没有电话服务的设备上（常见于部分电视），设备所有者无法在机内退出，只能重置系统；开启前必须先向用户说明。设备所有者不能从应用内部授予；本应用内的「防卸载」页只显示状态、开关和账号入口，不显示 ADB 命令。
 
 ## 6. 启动并编译
 

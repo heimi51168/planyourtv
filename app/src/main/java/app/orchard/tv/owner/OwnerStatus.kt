@@ -35,6 +35,7 @@ object OwnerStatus {
         val otherAdmins: List<ComponentName>,
         val uninstallBlocked: Boolean,
         val homeDefault: Boolean,
+        val revivalSuspended: Boolean,
     )
 
     fun component(context: Context): ComponentName = ComponentName(context, OwnerAdminReceiver::class.java)
@@ -71,6 +72,7 @@ object OwnerStatus {
             otherAdmins = otherAdmins,
             uninstallBlocked = blocked,
             homeDefault = homeDefaultIsSelf(context),
+            revivalSuspended = OwnerAccounts.isRevivalSuspended(context),
         )
     }
 

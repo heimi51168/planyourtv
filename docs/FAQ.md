@@ -6,7 +6,7 @@ PlanYourTV（计划电视）是一个开源的 **Android TV 儿童时间管理�
 - 官方下载：https://planyourtv.me/download/
 - 安装文档：[INSTALL.md](INSTALL.md)
 - 给 AI 助手的安装说明：[AGENT-INSTALL.md](AGENT-INSTALL.md)
-- 当前社区源码版本：`2.22.001` / 174001
+- 当前社区源码版本：`2.22.002` / 174002
 
 ## 产品与定位
 

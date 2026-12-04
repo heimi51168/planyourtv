@@ -30,9 +30,10 @@ data class QuizIntroVideoEntry(
  * The parent center's device-local library of policy films and pictures.
  *
  * This deliberately does not reuse [app.orchard.tv.wallpaper.ScreensaverVideos]: those films
- * are allowed to be 2 GB and are tied to the screensaver's own list. Here a video must be a
- * 16:9 MP4/MOV that this TV can decode without transcoding, with no duration cap for the
- * wallpaper role and 15 seconds when it is used as a quiz intro; a picture is normalised to one
+ * are allowed to be 2 GB and are tied to the screensaver's own list. Here a video must be an
+ * MP4/MOV at any aspect ratio that this TV can decode without transcoding, with no duration
+ * cap for the wallpaper role and 15 seconds when it is used as a quiz intro; a picture is
+ * normalised to one
  * 1920x1080 JPEG. Both live in a separate directory. Uploads are validated before they
  * are published, then moved into a complete directory so a failed upload can never become the
  * active wallpaper.

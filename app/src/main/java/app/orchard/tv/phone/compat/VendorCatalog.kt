@@ -34,7 +34,7 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
 
         private val PROFILE_KEYS = setOf("id", "match", "routes", "flags", "manual", "powerSave")
         private val MATCH_KEYS = setOf("manufacturer", "brand")
-        private val ROUTE_KEYS = setOf("action", "package", "component")
+        private val ROUTE_KEYS = setOf("action", "package", "component", "category")
         private val ROUTE_IDS = RouteKey.entries.map { it.id }.toSet()
         private val FLAG_KEYS = setOf("resetsAccessibilityOnBoot", "requiresBackgroundPopup")
         private val POWER_SAVE_KEYS = setOf("support", "packages", "verifiedOn", "reason", "manual")
@@ -115,15 +115,15 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                 routeJson.rejectUnknownKeys("vendors[$index].routes.$keyText", ROUTE_KEYS)
                 val action = routeJson.optString("action", "").trim()
                 val component = routeJson.optString("component", "").trim()
-                if (action.isEmpty() == component.isEmpty()) {
+                if (action.isEmpty() && component.isEmpty()) {
                     throw IllegalArgumentException(
-                        "vendors[$index].routes.$keyText needs exactly one of action or component",
+                        "vendors[$index].routes.$keyText needs action or component",
                     )
                 }
                 if (component.isNotEmpty()) {
                     if (routeJson.has("package")) {
                         throw IllegalArgumentException(
-                            "vendors[$index].routes.$keyText.package is only valid with action",
+                            "vendors[$index].routes.$keyText.package is not valid with component",
                         )
                     }
                     // Pure string validation: the catalog also parses in local unit tests, where
@@ -149,10 +149,20 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                 } else {
                     null
                 }
+                val category = routeJson.optionalNonEmptyString(
+                    "category",
+                    "vendors[$index].routes.$keyText",
+                )
+                if (category != null && action.isEmpty()) {
+                    throw IllegalArgumentException(
+                        "vendors[$index].routes.$keyText.category is only valid with action",
+                    )
+                }
                 routes[key] = VendorRoute(
                     action = action.ifEmpty { null },
                     packageName = packageName,
                     component = component.ifEmpty { null },
+                    category = category,
                 )
             }
             return routes

@@ -198,8 +198,14 @@ class CustomMediaStoreTest {
     }
 
     @Test
-    fun aVideoWithTheWrongAspectRatioIsRejected() {
+    fun aVideoWithANonStandardAspectRatioIsAccepted() {
         writeEntry(kind = CustomMediaKind.VIDEO, ext = "mp4", width = 1920, height = 1000)
+        assertNotNull(CustomMediaStore.read(context, CustomMediaKind.VIDEO, 55L))
+    }
+
+    @Test
+    fun aVideoLargerThanFullHdIsRejected() {
+        writeEntry(kind = CustomMediaKind.VIDEO, ext = "mp4", width = 3840, height = 1080)
         assertNull(CustomMediaStore.read(context, CustomMediaKind.VIDEO, 55L))
     }
 

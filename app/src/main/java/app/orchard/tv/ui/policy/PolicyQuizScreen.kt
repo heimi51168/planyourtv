@@ -2468,12 +2468,19 @@ private fun QuizExtraPracticeDialog(
             }
             Spacer(Modifier.height(20.dp))
             if (resultVisible) {
+                // PHONE-SEAM: two 200dp buttons plus the gap exceed a portrait phone's card,
+                // squeezing the labels; phones split the row evenly instead.
+                val phonePairWidth = if (ProductTraits.isPhone && !isPhoneWide() && canContinue) {
+                    (minOf(PhoneLayout.dialogMaxWidth, phoneWindowSize().first) - 72.dp - 12.dp) / 2
+                } else {
+                    null
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (canContinue) {
                         LockButton(
                             label = stringResource(R.string.policy_quiz_extra_continue),
                             onClick = ::append,
-                            width = 200.dp,
+                            width = phonePairWidth ?: 200.dp,
                             focusRequester = continueFocus,
                             onKey = linearDpadFocus(next = resultFocus),
                         )
@@ -2481,7 +2488,7 @@ private fun QuizExtraPracticeDialog(
                     LockButton(
                         label = stringResource(R.string.policy_quiz_extra_view_result),
                         onClick = ::finish,
-                        width = 200.dp,
+                        width = phonePairWidth ?: 200.dp,
                         focusRequester = resultFocus,
                         primary = true,
                         onKey = linearDpadFocus(
@@ -2516,18 +2523,6 @@ private fun QuizExtraPracticeDialog(
                     )
                 }
             }
-        }
-        // PHONE-SEAM: the card has a visible "退出闯关" only below the threshold; in the
-        // reached face the only exits are the two result buttons. The top-right close anchor
-        // makes leaving obvious on touch and runs the same onExit as that button.
-        if (ProductTraits.isPhone) {
-            PhoneCloseButton(
-                enabled = true,
-                onClick = onExit,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 8.dp),
-            )
         }
         }
     }
@@ -4477,11 +4472,20 @@ private fun QuizExitConfirm(
                     )
                 }
                 Spacer(Modifier.height(20.dp))
+                // PHONE-SEAM: the TV widths (180dp + 200dp) exceed a portrait phone's card
+                // width, so the primary button kept a wide blank while the exit label wrapped.
+                // Phones share the row evenly; TV and wide windows keep the original widths.
+                val phoneEven = ProductTraits.isPhone && !isPhoneWide()
+                val phoneButtonWidth = if (phoneEven) {
+                    (minOf(PhoneLayout.dialogMaxWidth, phoneWindowSize().first) - 72.dp - 12.dp) / 2
+                } else {
+                    null
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LockButton(
                         label = stringResource(R.string.policy_quiz_keep_going),
                         onClick = onCancel,
-                        width = 180.dp,
+                        width = phoneButtonWidth ?: 180.dp,
                         focusRequester = cancelFocus,
                         primary = true,
                         enabled = !busy,
@@ -4496,21 +4500,12 @@ private fun QuizExitConfirm(
                             },
                         ),
                         onClick = onConfirm,
-                        width = 200.dp,
+                        width = phoneButtonWidth ?: 200.dp,
                         focusRequester = confirmFocus,
                         enabled = !busy,
                         onKey = linearDpadFocus(previous = cancelFocus),
                     )
                 }
-            }
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = !busy,
-                    onClick = onCancel,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
-                )
             }
         }
     }

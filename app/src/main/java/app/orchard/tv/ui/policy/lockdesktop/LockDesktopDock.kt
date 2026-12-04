@@ -140,7 +140,8 @@ internal fun lockDockMetrics(
     val pitchX = tileW + gap
     val pitchY = if (phone) PhoneLayout.rowPitch(tileH, screenW) else tileH + LockDockRowNameRoom
     val plateOn = AerialSettings.homePlate
-    val peek = AerialSettings.peekNextRow
+    // PHONE-SEAM: the phone lock dock does not peek the next row, matching the parent home.
+    val peek = AerialSettings.peekNextRow && !ProductTraits.isPhone
     val top = when {
         peek -> screenH - pitchY - LockDockPeekClearance
         plateOn -> screenH - tileH - (LockDockPlateMarginBottom + PlatePadV)

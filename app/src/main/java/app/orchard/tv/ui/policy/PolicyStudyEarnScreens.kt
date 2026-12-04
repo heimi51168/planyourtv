@@ -85,7 +85,6 @@ import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.phoneWindowSize
 import com.planyourtv.runtime.PolicyInstalledApps
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
@@ -545,13 +544,7 @@ internal fun PolicyUnlockChoiceOverlay(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (ProductTraits.isPhone) {
-                        // PHONE-SEAM: a touch user gets the shared top-right close anchor on
-                        // the card's first row. It runs the overlay's own Back path, exactly
-                        // like a tap on the dimmed scrim behind the card.
-                        Spacer(Modifier.width(6.dp))
-                        PhoneCloseButton(enabled = true, onClick = onBack)
-                    } else {
+                    if (!ProductTraits.isPhone) {
                         MembershipBadge(
                             tierLabel = tierLabel,
                             remainingText = remainingText,
@@ -560,8 +553,8 @@ internal fun PolicyUnlockChoiceOverlay(
                     }
                 }
                 if (ProductTraits.isPhone) {
-                    // Beside the close anchor the badge squeezed the title on a narrow card,
-                    // so it moves to its own line under the title (still right-aligned).
+                    // On a narrow card the badge would squeeze the title, so it moves to its
+                    // own line under the title (still right-aligned).
                     MembershipBadge(
                         tierLabel = tierLabel,
                         remainingText = remainingText,
@@ -1171,19 +1164,6 @@ internal fun PolicyFruitExchangeOverlay(
                         )
                     }
                 }
-            }
-            // PHONE-SEAM: the wheel's close anchor, on the card's top-right corner. The dimmed
-            // backdrop already closes this sheet on a tap and stays tappable while the orchard
-            // processes an exchange, so the button mirrors that path exactly rather than the
-            // Cancel button's submitting guard.
-            if (ProductTraits.isPhone) {
-                PhoneCloseButton(
-                    enabled = true,
-                    onClick = onBack,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
-                )
             }
         }
     }

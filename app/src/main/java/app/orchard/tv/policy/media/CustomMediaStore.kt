@@ -229,8 +229,6 @@ object CustomMediaStore {
                 ) {
                     return null
                 }
-                val aspect = width.toDouble() / height
-                if (kotlin.math.abs(aspect - 16.0 / 9.0) > 0.03) return null
             }
             CustomMediaKind.AUDIO -> {
                 if (duration !in 1..PolicyAudioLibrary.MAX_AUDIO_DURATION_MS) return null

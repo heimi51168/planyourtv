@@ -57,6 +57,7 @@ class VendorCatalogTest {
         assertEquals("com.miui.securitycenter.AUTOSTART", route.action)
         assertNull(route.packageName)
         assertNull(route.component)
+        assertNull(route.category)
         assertEquals(true, xiaomi.flags.resetsAccessibilityOnBoot)
         assertNull(xiaomi.flags.requiresBackgroundPopup)
         assertEquals(listOf("设置 → 授权管理 → 自启动"), xiaomi.manualSteps)
@@ -130,7 +131,7 @@ class VendorCatalogTest {
     }
 
     @Test
-    fun routeWithoutActionIsRejected() {
+    fun routeWithoutActionOrComponentIsRejected() {
         val json = """
             {"vendors":[
               {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},
@@ -161,10 +162,40 @@ class VendorCatalogTest {
     }
 
     @Test
-    fun componentRoutesAreValidatedStrictly() {
-        val both = catalogWithRoute("""{"action":"x","component":"com.a/com.a.B"}""")
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(both) }
+    fun routeCanCarryActionAndComponentTogether() {
+        // Honor's account-center jump activity expects its action even with an explicit
+        // component; both must survive parsing.
+        val route = VendorCatalog.parse(
+            catalogWithRoute(
+                """{"action":"com.hihonor.id.ACTION_MAIN_SETTINGS","component":"com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"}""",
+            ),
+        ).profileFor(PhoneVendor.HONOR).routes.getValue(RouteKey.AUTOSTART)
+        assertEquals("com.hihonor.id.ACTION_MAIN_SETTINGS", route.action)
+        assertNull(route.packageName)
+        assertEquals(
+            "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity",
+            route.component,
+        )
+        assertNull(route.category)
+    }
 
+    @Test
+    fun categoryIsParsedWithActionAndRejectedWithoutIt() {
+        val withAction = VendorCatalog.parse(
+            catalogWithRoute(
+                """{"action":"com.usercenter.action.activity.firstin","category":"android.intent.category.DEFAULT","component":"com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"}""",
+            ),
+        ).profileFor(PhoneVendor.HONOR).routes.getValue(RouteKey.AUTOSTART)
+        assertEquals("android.intent.category.DEFAULT", withAction.category)
+
+        val withoutAction = catalogWithRoute(
+            """{"component":"com.a/com.a.B","category":"android.intent.category.DEFAULT"}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(withoutAction) }
+    }
+
+    @Test
+    fun componentRoutesAreValidatedStrictly() {
         val withPackage = catalogWithRoute("""{"component":"com.a/com.a.B","package":"com.a"}""")
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(withPackage) }
 
@@ -264,6 +295,7 @@ class VendorCatalogTest {
                 PhoneVendor.HUAWEI,
                 PhoneVendor.OPPO,
                 PhoneVendor.VIVO,
+                PhoneVendor.LENOVO,
                 PhoneVendor.GENERIC,
             ),
             catalog.vendors,
@@ -285,6 +317,38 @@ class VendorCatalogTest {
             "com.android.settings",
             honor.routes.getValue(RouteKey.BACKGROUND_POPUP).packageName,
         )
+
+        // Account-center screens carried over from the guardian project, measured on the same
+        // OEM builds (HyperOS 2 V816, MagicOS, ColorOS PJT110, OriginOS V2309A, ZUI TB350FU).
+        assertEquals(
+            "com.xiaomi.account/com.xiaomi.account.ui.AccountSettingsActivity",
+            catalog.profileFor(PhoneVendor.XIAOMI).routes.getValue(RouteKey.ACCOUNTS).component,
+        )
+        val honorAccounts = catalog.profileFor(PhoneVendor.HONOR)
+            .routes.getValue(RouteKey.ACCOUNTS)
+        assertEquals("com.hihonor.id.ACTION_MAIN_SETTINGS", honorAccounts.action)
+        assertEquals(
+            "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity",
+            honorAccounts.component,
+        )
+        val oppoAccounts = catalog.profileFor(PhoneVendor.OPPO)
+            .routes.getValue(RouteKey.ACCOUNTS)
+        assertEquals("com.usercenter.action.activity.firstin", oppoAccounts.action)
+        assertEquals("android.intent.category.DEFAULT", oppoAccounts.category)
+        assertEquals(
+            "com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity",
+            oppoAccounts.component,
+        )
+        assertEquals(
+            "com.bbk.account/com.bbk.account.activity.AccountMainActivity",
+            catalog.profileFor(PhoneVendor.VIVO).routes.getValue(RouteKey.ACCOUNTS).component,
+        )
+        assertEquals(
+            "com.lenovo.lsf/com.lenovo.lsf.lenovoid.ui.AccountSettingActivity",
+            catalog.profileFor(PhoneVendor.LENOVO).routes.getValue(RouteKey.ACCOUNTS).component,
+        )
+        // Huawei account center is not verified yet; the launcher uses the generic settings page.
+        assertNull(catalog.profileFor(PhoneVendor.HUAWEI).routes[RouteKey.ACCOUNTS])
 
         // Only measured profiles may be verified. The first wave has no verified power-save
         // profile: the package lists copied from the guardian project still need PlanYourTV tests.

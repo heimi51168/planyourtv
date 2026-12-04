@@ -69,7 +69,6 @@ import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.PhoneLayout
-import app.orchard.tv.ui.components.PhoneCloseButton
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
@@ -231,26 +230,12 @@ private fun PolicyDialogRoot(
                     .padding(
                         start = if (phone) 20.dp else 28.dp,
                         end = if (phone) 20.dp else 28.dp,
-                        // PHONE-SEAM: a multi-step prompt's title can wrap under the floating
-                        // close button in the longest locales; keep its first line clear of it.
-                        top = if (phone && !compactPhone) PhoneLayout.overlayTitleRoom else 22.dp,
+                        top = 22.dp,
                         bottom = 22.dp,
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 content = content,
             )
-            // PHONE-SEAM: a touch user gets a visible close anchor in the card's top-right
-            // corner. It runs exactly the path of a tap on the dimmed area behind the card:
-            // dismissible() decides both, so a prompt that refuses dismissal refuses both.
-            if (phone) {
-                PhoneCloseButton(
-                    enabled = dismissible(),
-                    onClick = { if (dismissible()) onDismiss() },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 6.dp),
-                )
-            }
         }
     }
 }
@@ -1140,6 +1125,12 @@ internal fun PolicyCloudConsentDialog(
     onAccept: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // PHONE-SEAM: the phone parent center is a light touch page, so it renders the same notice
+    // with the same strings/actions in its own light style. TV keeps this glass dialog exactly.
+    if (ProductTraits.isPhone) {
+        PhoneCloudConsentDialog(onAccept = onAccept, onDismiss = onDismiss)
+        return
+    }
     // 0 = checkbox, 1 = legal link, 2 = stay local, 3 = continue
     var selected by remember { mutableStateOf(2) }
     var accepted by remember { mutableStateOf(false) }
@@ -1625,7 +1616,7 @@ private fun PolicyLegalDialog(
  * firmware has no usable WebView, a plain TextView keeps the text readable. Either way scrolling
  * is driven by the dialog's key handler, so the reader never needs its own focus target.
  */
-private fun buildLegalDocumentView(context: Context): View =
+internal fun buildLegalDocumentView(context: Context): View =
     try {
         createLegalWebView(context)
     } catch (_: Throwable) {
@@ -1635,6 +1626,16 @@ private fun buildLegalDocumentView(context: Context): View =
 private fun createLegalWebView(context: Context): WebView =
     WebView(context).apply {
         setBackgroundColor(android.graphics.Color.WHITE)
+        // PHONE-SEAM: the legal document is white-with-black-text on TV and phone alike. The
+        // page declares color-scheme: light; also switch off WebView's own darkening so a dark
+        // app theme can never turn the agreement into white-on-black.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            settings.setAlgorithmicDarkeningAllowed(false)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
+            settings.forceDark = WebSettings.FORCE_DARK_OFF
+            setForceDarkAllowed(false)
+        }
         settings.javaScriptEnabled = false
         settings.domStorageEnabled = false
         settings.allowContentAccess = false
@@ -1697,7 +1698,10 @@ private fun createLegalTextView(context: Context): View {
         }
     }
     return ScrollView(context).apply {
-        setBackgroundColor(android.graphics.Color.rgb(242, 242, 247))
+        setBackgroundColor(android.graphics.Color.WHITE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            setForceDarkAllowed(false)
+        }
         isFocusable = false
         addView(textView)
     }

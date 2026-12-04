@@ -32,6 +32,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="app.orchard.tv.owner.UninstallProtectionActivity"
+            android:screenOrientation="fullUser"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Aerial.Phone.UninstallProtection"
+            tools:replace="android:screenOrientation,android:theme" />
+
         <service
             android:name="app.orchard.tv.guard.GuardForegroundService"
             android:exported="false"
