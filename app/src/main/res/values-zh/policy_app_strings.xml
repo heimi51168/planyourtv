@@ -224,6 +224,7 @@
     <string name="policy_route_quiz_syncing">正在同步云端题库，请稍候…</string>
     <string name="policy_lock_quiz_syncing_footer">娱乐应用 · 正在同步云端题库</string>
     <string name="policy_quiz_cloud_kicker">答题闯关 · 云端题库</string>
+    <string name="policy_quiz_adult_kicker">答题闯关 · 成人趣味题库</string>
     <string name="policy_quiz_cloud_title">正在准备本轮题目</string>
     <string name="policy_quiz_cloud_body">这台电视已绑定家庭，题目将从云端题库获取。加载期间请保持电视联网。</string>
     <string name="policy_quiz_cloud_loading">正在获取题目…</string>

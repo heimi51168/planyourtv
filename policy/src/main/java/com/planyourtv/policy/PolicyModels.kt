@@ -243,3 +243,15 @@ data class PolicyUiState(
     /** The parent's chosen duration; zero when no lock is active. */
     val forceLockDurationMinutes: Int = 0,
 )
+
+/**
+ * The desktop currently shows a garden adult (大果农). The cloud quiz only has QB learners for
+ * children, so this is a permanent state rather than a transient binding/sync gap.
+ *
+ * <p>A null [CloudMember.isChild] means an older backend did not project the flag: stay
+ * "unknown" and keep the child-style behaviour instead of guessing.
+ */
+fun PolicyUiState.activeMemberIsAdult(): Boolean {
+    val activeId = cloudActiveMemberId ?: return false
+    return cloudMembers.firstOrNull { it.memberId == activeId }?.isChild == false
+}

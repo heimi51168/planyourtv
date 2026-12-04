@@ -3,6 +3,26 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.003] - 2026-12-04
+
+Hosted-mode parent fun quiz, quiz rewards settled in exact seconds, and phone desktop drag
+scrolling. Version code `174003`. The optional parent app is unchanged at `1.2.5` / `11`.
+
+### Fixed
+
+- **Hosted-mode parent quiz.** Switching to the family owner no longer leaves the quiz entry
+  stuck on 「正在同步云端题库」 or reports an empty quiz bank: the member payload carries an
+  explicit child flag, and the parent enters the built-in adult fun quiz (five questions per
+  round) under the same settlement rules as other members.
+- **Quiz rewards in whole seconds.** Hosted manual TVs settle and deliver quiz rewards in exact
+  seconds instead of whole minutes, so a 30-second result grants 30 seconds and starts the
+  timer instead of being truncated to zero with only a back button. The granted seconds are
+  stored on the run for audit and replay; existing records stay compatible through the minute
+  values.
+- **Phone desktop drag to the top edge.** Dragging an icon to the top edge of the phone home
+  screen now scrolls the pages and reveals the Dock row, so the icon can be dropped directly
+  into the Dock, matching AOSP Launcher3 edge scrolling.
+
 ## [2.22.002] - 2026-12-04
 
 Phone/tablet refinements, uninstall-protection and UI polish, and fixes for custom wallpaper

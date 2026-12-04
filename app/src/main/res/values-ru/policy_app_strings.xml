@@ -221,6 +221,7 @@
     <string name="policy_route_quiz_syncing">Синхронизация облачного банка вопросов. Подождите…</string>
     <string name="policy_lock_quiz_syncing_footer">Развлекательное приложение · Синхронизация облачного банка вопросов</string>
     <string name="policy_quiz_cloud_kicker">ВИКТОРИНА · ОБЛАЧНЫЙ БАНК ВОПРОСОВ</string>
+    <string name="policy_quiz_adult_kicker">ВИКТОРИНА · БАНК ДЛЯ ВЗРОСЛЫХ</string>
     <string name="policy_quiz_cloud_title">Подготовка этого раунда</string>
     <string name="policy_quiz_cloud_body">Этот телевизор привязан к семье, поэтому вопросы берутся из облачного банка вопросов. Держите телевизор в сети во время загрузки.</string>
     <string name="policy_quiz_cloud_loading">Получение вопросов…</string>

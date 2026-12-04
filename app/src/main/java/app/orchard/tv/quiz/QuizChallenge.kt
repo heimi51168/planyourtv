@@ -999,7 +999,29 @@ object QuizChallenge {
             Log.w(TAG, "unified finish failed", error)
             return FeedbackOutcome.Failed("SETTLE_RETRY", "答题结算暂时没有完成，请重试")
         }
+        // Field diagnosis (2026-12-04): the settle response is the only place that distinguishes
+        // scored seconds from granted minutes. Log every gate input so a sub-minute round that
+        // lands on the report's 返回 button can be followed with `adb logcat -s PolicyFlow`.
+        PolicyFlowTrace.event(
+            "quiz.settle.result",
+            "runUid" to session.cloudRunUid,
+            "waive" to waive,
+            "earnedMinutes" to result.optInt("earnedMinutes", -1),
+            "earnedSeconds" to result.optInt("earnedSeconds", -1),
+            "grantedSeconds" to result.optInt("grantedSeconds", -1),
+            "pendingSeconds" to result.optInt("pendingSeconds", -1),
+            "delivered" to result.optBoolean("delivered", false),
+            "minUnlockSeconds" to result.optInt("minUnlockSeconds", -1),
+            "maxEarnedSeconds" to result.optInt("maxEarnedSeconds", -1),
+            "message" to result.optString("message", ""),
+        )
         if (result.optString("runUid", "").trim() != session.cloudRunUid) {
+            PolicyFlowTrace.event(
+                "quiz.settle.contract",
+                "reason" to "RUN_UID",
+                "expected" to session.cloudRunUid,
+                "actual" to result.optString("runUid", ""),
+            )
             return FeedbackOutcome.Failed("CONTRACT")
         }
         val earnedMinutes = result.optInt("earnedMinutes", -1)
@@ -1007,6 +1029,12 @@ object QuizChallenge {
         if (earnedMinutes !in 0..QUIZ_MAX_EARNED_MINUTES ||
             earnedSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS
         ) {
+            PolicyFlowTrace.event(
+                "quiz.settle.contract",
+                "reason" to "RANGE",
+                "earnedMinutes" to earnedMinutes,
+                "earnedSeconds" to earnedSeconds,
+            )
             return FeedbackOutcome.Failed("CONTRACT")
         }
         val settling = session.copy(
@@ -1968,11 +1996,26 @@ object QuizChallenge {
             "earnedSeconds" to run.earnedSeconds,
         )
         if (run.earnedMinutes <= 0) {
-            PolicyFlowTrace.event("quiz.settle.skip", "reason" to "NO_EARNED_TIME")
+            // Diagnosis (2026-12-04): this is the branch that turns the report into 返回 and
+            // starts no timer. Keep both amounts on the line so a 30-second score granted as
+            // 0 whole minutes is distinguishable from a truly empty round.
+            PolicyFlowTrace.event(
+                "quiz.settle.skip",
+                "reason" to "NO_EARNED_TIME",
+                "earnedMinutes" to run.earnedMinutes,
+                "earnedSeconds" to run.earnedSeconds,
+                "status" to session.status,
+            )
             QuizSessionStore.clearSession()
             QuizRuntime.refresh()
             return ReviewOutcome.Cleared
         }
+        PolicyFlowTrace.event(
+            "quiz.settle.start",
+            "earnedMinutes" to run.earnedMinutes,
+            "earnedSeconds" to run.earnedSeconds,
+            "target" to targetPackage,
+        )
         if (session.status != QuizSessionStatus.STARTING) {
             val starting = session.copy(status = QuizSessionStatus.STARTING, updatedAt = nowMs)
             if (!QuizSessionStore.saveSession(starting)) return ReviewOutcome.Failed("STORAGE")

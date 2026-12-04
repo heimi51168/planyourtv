@@ -1,8 +1,10 @@
 package com.planyourtv.quiz
 
+import android.util.Log
 import com.planyourtv.runtime.FamilyHub
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.activeMemberIsAdult
 import com.planyourtv.policy.quiz.QuizAnswerScope
 import com.planyourtv.policy.quiz.QuizConfig
 import com.planyourtv.policy.quiz.QuizConfigDocument
@@ -25,6 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
  * may block on Keystore/storage, so callers run them off the frame thread.
  */
 object QuizRuntime {
+    private const val TAG = "QuizRuntime"
+
+    /**
+     * Last cloud-plan signature printed to logcat. Only transitions are logged so the
+     * 5-second refresh loops cannot flood the diagnosis log.
+     */
+    private var lastCloudPlanLog: String? = null
+
     /**
      * One parent-designed level plus how many bank questions it can use now.
      * The level is a package of one or more sources. A single-source course
@@ -42,7 +52,10 @@ object QuizRuntime {
         val available: Int,
         /** Sources in this level's package; 0 for a cloud level. */
         val packageSourceCount: Int = 0,
-        /** Set only for cloud levels; the QB level id used by `serve-next`. Never zero. */
+        /**
+         * Set only for cloud levels; the QB level id used by `serve-next`. Child levels are
+         * never zero; the adult fun bank uses 0 as a display-only sentinel.
+         */
         val qbLevelId: Long? = null,
         /**
          * Questions this level pulls per round. Cloud levels carry the parent's
@@ -114,6 +127,11 @@ object QuizRuntime {
          * The executed payout always comes from the frozen READY session.
          */
         val cloudRewardProfile: QuizRewardProfile? = null,
+        /**
+         * Bound TV and the active member is an adult (大果农): the round uses the adult fun
+         * bank (成人趣味题库). There is no QCD profile and no per-child level table.
+         */
+        val cloudAdultQuiz: Boolean = false,
         val cacheAvailable: Int = 0,
         val sourceConfig: QuizSourceConfig = QuizSourceConfig(),
         val bankCounts: QuizQuestionCache.BankCounts = QuizQuestionCache.BankCounts(),
@@ -219,14 +237,34 @@ object QuizRuntime {
                 is QuizCloudPlanResult.Ready -> cloudPlan = planned.plan
                 is QuizCloudPlanResult.Rejected -> cloudPlanError = planned.code
             }
+            // Log only plan transitions: this refresh runs from several 5-second loops.
+            val signature = cloudPlan?.let { plan ->
+                "READY adult=${plan.adult} member=${plan.memberId} " +
+                    "qbLearner=${plan.qbLearnerId ?: "-"} " +
+                    "levels=" + plan.levels.joinToString(",") {
+                        "${it.id}:${it.available}/${it.questionCount}"
+                    }
+            } ?: "REJECTED code=$cloudPlanError"
+            if (signature != lastCloudPlanLog) {
+                lastCloudPlanLog = signature
+                val member = PolicyRuntime.state.value
+                Log.i(
+                    TAG,
+                    "cloud plan changed: $signature " +
+                        "activeMember=${member.cloudActiveMemberId} " +
+                        "name=${member.cloudActiveMemberName} " +
+                        "adult=${member.activeMemberIsAdult()}",
+                )
+            }
         }
         // Local mode has no quiz feature switch: a legacy document that still
         // says enabled=false is ignored, and the child can always use the quiz
         // entries. The dedicated lock tile is governed by the display switch.
+        // The adult fun bank is always enabled (no QCD to ask).
         val enabled = if (localMode) {
             true
         } else {
-            cloudPlan?.document?.enabled ?: false
+            cloudPlan?.enabled ?: false
         }
         // 设备级「入口展示 → 答题闯关」（2026-11-21）：云端开关与云文档 enabled 取交集。
         // null = 旧后端未投影该字段，沿用既有行为（只看 enabled）；本地模式仍由本机开关决定。
@@ -361,6 +399,7 @@ object QuizRuntime {
             cloudCheckinBlocked = cloudPlan?.checkinBlocked ?: false,
             cloudCheckinMessage = cloudPlan?.checkinMessage,
             cloudRewardProfile = cloudPlan?.profile,
+            cloudAdultQuiz = cloudPlan?.adult ?: false,
             cacheAvailable = bankCounts.unused,
             sourceConfig = sourceConfig,
             bankCounts = bankCounts,

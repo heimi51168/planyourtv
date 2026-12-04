@@ -114,6 +114,7 @@ import app.orchard.tv.ui.components.diagLayer
 import androidx.compose.runtime.snapshotFlow
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.LaunchFallback
+import app.orchard.tv.system.PhoneMoveLog
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.system.SystemProbe
 import androidx.compose.ui.graphics.ImageBitmap
@@ -656,8 +657,12 @@ fun HomeScreen(
         val navBottom = if (ProductTraits.isPhone) {
             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         } else 0.dp
-        val metrics = remember(maxWidth, maxHeight, navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow) {
-            GridMetrics(maxWidth, maxHeight - navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow)
+        // Captured as locals: the item lambdas below sit in a lazy-grid scope, which hides the
+        // BoxWithConstraints implicit receiver that maxWidth/maxHeight come from.
+        val screenW = maxWidth
+        val screenH = maxHeight
+        val metrics = remember(screenW, screenH, navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow) {
+            GridMetrics(screenW, screenH - navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow)
         }
         val collapsePx = with(density) { metrics.collapse.toPx() }
 
@@ -814,6 +819,10 @@ fun HomeScreen(
         fun cancelPhoneDrag(key: String) {
             if (dragKey != key) return
             val from = dragFrom
+            PhoneMoveLog.i(
+                "home cancel key=$key from=$from pos=$dragPos finger=${fingerNow()} " +
+                    "scroll=${scroll.value} maxScroll=$maxScroll lift=$lift folder=$dragFolder",
+            )
             dragLive = false
             dragKey = null
             dragFrom = -1
@@ -826,6 +835,11 @@ fun HomeScreen(
             if (dragKey != key) return
             val from = dragFrom
             dragLive = false
+            PhoneMoveLog.i(
+                "home end key=$key moved=$moved from=$from pos=$dragPos finger=${fingerNow()} " +
+                    "scroll=${scroll.value} maxScroll=$maxScroll lift=$lift dragTo=${dragTo.value} " +
+                    "mergeHover=$mergeHover folder=$dragFolder exit=${folderDragOut.value}",
+            )
             if (!moved) {
                 // Held without travelling: the menu, exactly where the long press opened it.
                 dragKey = null
@@ -846,6 +860,7 @@ fun HomeScreen(
             val merge = folderTargetAt(fingerNow())
             if (merge in apps.indices && merge != from && apps[merge].key != key) {
                 val targetKey = apps[merge].key
+                PhoneMoveLog.i("home end merge key=$key onto=$targetKey slot=$merge")
                 dragFrom = -1
                 val start = dragPos
                 val settle = slotAt(merge)
@@ -869,6 +884,10 @@ fun HomeScreen(
             mergeHover = -1
             val to = dragTo.value
             val target = if (to >= 0) to else from
+            PhoneMoveLog.i(
+                "home end move key=$key to=$to target=$target from=$from " +
+                    (if (target >= 0) "targetKey=${apps.getOrNull(target)?.key}" else ""),
+            )
             // The grid takes its new order at once; the icon settles into its slot from under
             // the finger, so it never snaps back to where the drag started.
             dragFrom = -1
@@ -892,6 +911,10 @@ fun HomeScreen(
         /** PHONE-SEAM: puts an app dragged out of the folder back on its tile inside it. */
         fun returnFolderDrag(key: String) {
             if (dragKey != key) return
+            PhoneMoveLog.i(
+                "home folder return pkg=$key pos=$dragPos finger=${fingerNow()} " +
+                    "scroll=${scroll.value} exit=${folderDragOut.value}",
+            )
             val start = dragPos
             val home = dragBounds?.let { Offset(it.left, it.top + scroll.value + lift) }
             dragFrom = -1
@@ -929,6 +952,10 @@ fun HomeScreen(
             if (dragKey != key) return
             val folder = dragFolder ?: return
             dragLive = false
+            PhoneMoveLog.i(
+                "home folder end pkg=$key moved=$moved folder=$folder pos=$dragPos " +
+                    "finger=${fingerNow()} scroll=${scroll.value} exit=${folderDragOut.value}",
+            )
             if (!moved) {
                 // Held without travelling: the app's menu, the folder still open underneath.
                 dragKey = null
@@ -965,6 +992,7 @@ fun HomeScreen(
             val start = dragPos
             // The app has left the folder from here on; no second gesture reaches these states.
             dragFrom = -1
+            PhoneMoveLog.i("home folder end merge=$merge finger=$finger")
             if (merge in apps.indices) {
                 // Onto another tile: the folder it makes (or joins) takes the target's slot.
                 val targetKey = apps[merge].key
@@ -994,6 +1022,7 @@ fun HomeScreen(
             }
             // Open Home: the app takes the slot under the lifted icon.
             val to = metrics.nearestSlot(finger, appCount, !inGrid, density)
+            PhoneMoveLog.i("home folder drop pkg=$key to=$to")
             if (to !in apps.indices || apps[to].key == FOLDER_KEY_PREFIX + folder) {
                 returnFolderDrag(key)
                 return
@@ -1032,12 +1061,15 @@ fun HomeScreen(
         // A finger held near the top or bottom edge scrolls the grid while an icon is picked up;
         // the icon stays under the finger, because its content offset moves with the scroll
         // (the tiles draw at `content - scroll`, so the icon's own offset must grow by the same
-        // amount the scroll grew). Two rules keep the scroll from stealing a drop. While the
-        // finger lines up with a row of icons the grid holds still: the tile under it is what a
-        // release would fold into (AOSP Launcher3's Workspace.onDrop), and the bottom row sits
-        // inside the bottom zone, so scrolling it away would turn the fold into a reorder. And
-        // scrolling starts only after the finger has rested in an open gap of the edge zone for
-        // a moment, so brushing past the zone on the way somewhere does not nudge the grid.
+        // amount the scroll grew). The scroll follows the drag position alone, like AOSP
+        // Launcher3's scroll zones (Workspace's DragScroller); it used to stop whenever the
+        // finger lined up with a row, because a release there folds into the tile (Launcher3's
+        // Workspace.onDrop). On the phone a row fills almost the whole pitch (icon, name, a
+        // narrow gutter), so that rule stalled the drag at the screen edge and the dock row —
+        // row 0, scrolled off above the grid — could never be brought back down (`PhoneMove`
+        // report, 2026-12-04). The dwell below still separates a passing touch from an aimed
+        // hold: a fold pops and ticks at 180 ms, before the 400 ms dwell, so an intended fold
+        // lands without the grid moving under it.
         LaunchedEffect(dragLive, maxScroll) {
             if (!dragLive) return@LaunchedEffect
             val edge = with(density) { 110.dp.toPx() }
@@ -1045,6 +1077,8 @@ fun HomeScreen(
             val viewport = with(density) { (maxHeight - navBottom).toPx() }
             val dwell = 400_000_000L
             var inZoneSince = -1L
+            var lastState = ""
+            var lastLog = 0L
             var last = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
@@ -1052,10 +1086,7 @@ fun HomeScreen(
                 last = now
                 // PHONE-SEAM: a drag from the folder may scroll Home only once it has left the
                 // card; while the finger is still over the popup, the popup owns the finger.
-                if (dragFolder != null && !folderDragOut.value) {
-                    inZoneSince = -1L
-                    continue
-                }
+                val folderBlocked = dragFolder != null && !folderDragOut.value
                 // The finger, not the lifted icon: the shelf lift moves icon and finger together.
                 val centre = dragPos.y + dragGrab.y - lift - scroll.value
                 val direction = when {
@@ -1063,7 +1094,34 @@ fun HomeScreen(
                     centre > viewport - edge -> (centre - (viewport - edge)) / edge
                     else -> 0f
                 }.coerceIn(-1f, 1f)
-                if (direction == 0f || fingerOnARow(fingerNow())) {
+                val onRow = fingerOnARow(fingerNow())
+                // TEMPORARY (vivo top-edge report): every decision the scroll makes is repeated
+                // on a change and once a second while the finger is at an edge, so a gesture
+                // that stalls in the edge zone says why — folder overlay, dwell, or clamp.
+                // `onRow` is logged but no longer gates the scroll.
+                val state = when {
+                    folderBlocked -> "folder"
+                    direction == 0f -> "idle"
+                    inZoneSince < 0L -> "enter"
+                    now - inZoneSince < dwell -> "dwell"
+                    else -> "scroll"
+                }
+                if (state != lastState || (direction != 0f && now - lastLog > 1_000_000_000L)) {
+                    PhoneMoveLog.i(
+                        "home edge state=$state centre=${with(density) { centre.toDp() }}dp " +
+                            "dir=$direction onRow=$onRow finger=${fingerNow()} " +
+                            "scroll=${scroll.value} maxScroll=$maxScroll lift=$lift " +
+                            "inZoneMs=${if (inZoneSince < 0L) -1 else (now - inZoneSince) / 1_000_000} " +
+                            "viewport=${with(density) { viewport.toDp() }}dp",
+                    )
+                    lastState = state
+                    lastLog = now
+                }
+                if (folderBlocked) {
+                    inZoneSince = -1L
+                    continue
+                }
+                if (direction == 0f) {
                     inZoneSince = -1L
                     continue
                 }
@@ -1074,7 +1132,18 @@ fun HomeScreen(
                 if (now - inZoneSince < dwell) continue
                 val next = (scroll.value + direction * speed * dt).coerceIn(0f, maxScroll)
                 val applied = next - scroll.value
-                if (applied == 0f) continue
+                if (applied == 0f) {
+                    PhoneMoveLog.throttled("home-edge-clamp", 500) {
+                        "home edge clamp scroll=${scroll.value} maxScroll=$maxScroll " +
+                            "dir=$direction centre=${with(density) { centre.toDp() }}dp"
+                    }
+                    continue
+                }
+                PhoneMoveLog.throttled("home-edge-scroll", 150) {
+                    "home edge scroll applied=${with(density) { applied.toDp() }}dp " +
+                        "scroll=${scroll.value} dir=$direction " +
+                        "centre=${with(density) { centre.toDp() }}dp"
+                }
                 scroll.snapTo(next)
                 dragPos += Offset(0f, applied)
             }
@@ -1474,12 +1543,34 @@ fun HomeScreen(
                                         dragLive = true
                                         mergeHover = -1
                                         dragPos = slotAt(index)
+                                        PhoneMoveLog.i(
+                                            "home pick key=${app.key} index=$index slot=${slotAt(index)} " +
+                                                "grab=$grab tile=${metrics.tileW}x${metrics.tileH} " +
+                                                "cellH=${metrics.tileH + PhoneLayout.nameRoom} cols=$columns " +
+                                                "rows=${(appCount + columns - 1) / columns} " +
+                                                "screen=${screenW}x${screenH} nav=$navBottom " +
+                                                "topRowY=${metrics.topRowY} restY=${metrics.restY} " +
+                                                "pitchY=${metrics.pitchY} scroll=${scroll.value} " +
+                                                "maxScroll=$maxScroll lift=$lift oneRow=$oneRow inGrid=$inGrid",
+                                        )
                                     }
                                 }
                             } else null,
                             onDrag = if (canDragTiles) {
                                 { delta ->
-                                    if (dragKey == app.key) dragPos += delta
+                                    if (dragKey == app.key) {
+                                        dragPos += delta
+                                        PhoneMoveLog.throttled("home-move-${app.key}", 200) {
+                                            "home move key=${app.key} delta=$delta pos=$dragPos " +
+                                                "finger=${fingerNow()} scroll=${scroll.value} " +
+                                                "to=${dragTo.value} " +
+                                                "merge=${folderTargetAt(fingerNow())} lift=$lift"
+                                        }
+                                    } else {
+                                        PhoneMoveLog.throttled("home-miss-${app.key}", 500) {
+                                            "home move ignored key=${app.key} dragKey=$dragKey"
+                                        }
+                                    }
                                 }
                             } else null,
                             onDragEnd = if (canDragTiles) {
@@ -1644,9 +1735,22 @@ fun HomeScreen(
                         // The popup reports window bounds; the drag lives in the grid's content
                         // coordinates, where the shelf lift and the scroll move both planes.
                         dragPos = Offset(bounds.left, bounds.top + scroll.value + lift)
+                        PhoneMoveLog.i(
+                            "home folder pick pkg=${app.key} folder=$openFolder grab=$grab " +
+                                "bounds=$bounds pos=$dragPos scroll=${scroll.value} lift=$lift",
+                        )
                     }
                 },
-                onDrag = { app, delta -> if (dragKey == app.key) dragPos += delta },
+                onDrag = { app, delta ->
+                    if (dragKey == app.key) {
+                        dragPos += delta
+                        PhoneMoveLog.throttled("home-folder-move-${app.key}", 200) {
+                            "home folder move pkg=${app.key} delta=$delta pos=$dragPos " +
+                                "finger=${fingerNow()} scroll=${scroll.value} " +
+                                "merge=${folderTargetAt(fingerNow())} exit=${folderDragOut.value}"
+                        }
+                    }
+                },
                 onDragEnd = { app, moved -> endFolderDrag(app.key, moved) },
                 onDragCancel = { app -> cancelPhoneDrag(app.key) },
                 onCardBounds = { folderCardBounds = it },

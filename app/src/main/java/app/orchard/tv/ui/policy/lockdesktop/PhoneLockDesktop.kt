@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.system.PhoneMoveLog
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.home.AppTile
@@ -184,6 +185,10 @@ internal fun PhoneLockDesktop(
     /** Puts the picked-up icon back where it came from, without dropping it anywhere. */
     fun cancelDrag() {
         val from = state.dragFrom
+        PhoneMoveLog.i(
+            "child cancel key=${state.dragKey} from=$from pos=${state.dragPos} " +
+                "finger=${fingerNow()} scroll=${state.scroll.value}",
+        )
         clearDrag()
         if (from >= 0) state.dragPos = slotAt(from)
     }
@@ -224,9 +229,18 @@ internal fun PhoneLockDesktop(
     }
 
     fun startDrag(item: LockDockItem, bounds: Rect?, grab: Offset) {
-        if (state.dragKey != null || !interactive) return
+        if (state.dragKey != null || !interactive) {
+            PhoneMoveLog.i(
+                "child pick ignored key=${item.key} dragKey=${state.dragKey} " +
+                    "interactive=$interactive",
+            )
+            return
+        }
         val index = items.indexOfFirst { it.key == item.key }
-        if (index < 0) return
+        if (index < 0) {
+            PhoneMoveLog.i("child pick ignored key=${item.key} (not among the dock's items)")
+            return
+        }
         state.dragBounds = bounds
         state.dragKey = item.key
         state.dragFrom = index
@@ -236,11 +250,28 @@ internal fun PhoneLockDesktop(
         state.dragGhost = null
         state.dragFolderId = null
         state.dragPos = slotAt(index)
+        PhoneMoveLog.i(
+            "child pick key=${item.key} index=$index slot=${state.dragPos} grab=$grab " +
+                "tile=${metrics.tileW}x${metrics.tileH} " +
+                "cellH=${metrics.tileH + PhoneLayout.nameRoom} cols=${metrics.columns} " +
+                "rows=${(items.size + metrics.columns - 1) / metrics.columns} " +
+                "screenH=${metrics.screenH} top=${metrics.top} restY=${metrics.restY} " +
+                "pitchY=${metrics.pitchY} scroll=${state.scroll.value} " +
+                "maxScroll=${metrics.maxScroll}",
+        )
     }
 
     fun endDrag(item: LockDockItem, moved: Boolean) {
-        if (state.dragKey != item.key) return
+        if (state.dragKey != item.key) {
+            PhoneMoveLog.i("child end ignored key=${item.key} dragKey=${state.dragKey}")
+            return
+        }
         val from = state.dragFrom
+        PhoneMoveLog.i(
+            "child end key=${item.key} moved=$moved from=$from pos=${state.dragPos} " +
+                "finger=${fingerNow()} scroll=${state.scroll.value} " +
+                "nearest=${nearestTileIndex(fingerNow())} merge=${folderTargetAt(fingerNow())}",
+        )
         val source = item.storeKey ?: run { cancelDrag(); return }
         state.dragLive = false
         state.mergeHover = -1
@@ -253,6 +284,7 @@ internal fun PhoneLockDesktop(
             // Let go on a tile: the two fold into a folder (or into the folder there), and the
             // icon settles onto that tile first so the folder forms where it visibly landed.
             val target = items[merge]
+            PhoneMoveLog.i("child end merge key=${item.key} onto=${target.key} slot=$merge")
             settle(merge) {
                 val result = data.store.applyDrop(source, null, target, merge = true, ::folderName)
                 state.dragKey = null
@@ -262,6 +294,10 @@ internal fun PhoneLockDesktop(
             return
         }
         val to = nearestTileIndex(fingerNow()).let { if (it >= 0) it else from }
+        PhoneMoveLog.i(
+            "child end move key=${item.key} to=$to from=$from " +
+                "targetKey=${items.getOrNull(to)?.key}",
+        )
         if (to < 0 || to == from) {
             cancelDrag()
             return
@@ -290,11 +326,19 @@ internal fun PhoneLockDesktop(
         state.mergeHover = -1
         // The popup reports window bounds; the drag lives in the tiles' content coordinates.
         state.dragPos = Offset(bounds.left, bounds.top + state.scroll.value)
+        PhoneMoveLog.i(
+            "child folder pick pkg=${app.packageName} folder=$folderKey grab=$grab " +
+                "bounds=$bounds pos=${state.dragPos} scroll=${state.scroll.value}",
+        )
     }
 
     /** Puts an app dragged out of the folder back on its tile inside it. */
     fun returnFolderDrag(app: AppEntry) {
         if (state.dragKey != app.packageName) return
+        PhoneMoveLog.i(
+            "child folder return pkg=${app.packageName} pos=${state.dragPos} " +
+                "finger=${fingerNow()} scroll=${state.scroll.value} exit=${folderExit.value}",
+        )
         val start = state.dragPos
         val home = state.dragBounds?.let { Offset(it.left, it.top + state.scroll.value) }
         // The drop means "stay": the card is back at once, the app flies home.
@@ -336,6 +380,11 @@ internal fun PhoneLockDesktop(
         if (state.dragKey != app.packageName) return
         state.dragLive = false
         state.mergeHover = -1
+        PhoneMoveLog.i(
+            "child folder end pkg=${app.packageName} moved=$moved folder=$folderKey " +
+                "pos=${state.dragPos} finger=${fingerNow()} scroll=${state.scroll.value} " +
+                "exit=${folderExit.value} merge=${folderTargetAt(fingerNow())}",
+        )
         if (!moved) {
             clearDrag()
             return
@@ -382,9 +431,12 @@ internal fun PhoneLockDesktop(
     }
 
     // A finger held near the top or bottom edge scrolls the grid while an icon is picked up; the
-    // icon stays under the finger because its content offset grows with the scroll. While the
-    // finger lines up with a row the grid holds still, so a fold is never turned into a reorder;
-    // scrolling starts only after the finger rested in an open gap for a moment.
+    // icon stays under the finger because its content offset grows with the scroll. The scroll
+    // follows the drag position alone (as Launcher3's scroll zones): it used to stop while the
+    // finger lined up with a row, so a fold was never turned into a reorder, but on the phone a
+    // row fills almost the whole pitch, so that stalled the drag at the edge and row 0 — the
+    // dock row — could never be reached (`PhoneMove` report, 2026-12-04). The 400 ms dwell still
+    // separates a passing touch from an aimed hold, and a fold pops and ticks at 180 ms first.
     val maxScrollPx = with(density) { metrics.maxScroll.toPx() }
     LaunchedEffect(state.dragLive, maxScrollPx) {
         if (!state.dragLive) return@LaunchedEffect
@@ -393,16 +445,15 @@ internal fun PhoneLockDesktop(
         val viewport = with(density) { metrics.screenH.toPx() }
         val dwell = 400_000_000L
         var inZoneSince = -1L
+        var lastState = ""
+        var lastLog = 0L
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
             last = now
             // A drag from the folder may scroll only once it has left the card.
-            if (state.dragFolderId != null && !folderExit.value) {
-                inZoneSince = -1L
-                continue
-            }
+            val folderBlocked = state.dragFolderId != null && !folderExit.value
             // The finger, not the lifted icon: both move together with the scroll.
             val centre = state.dragPos.y + state.dragGrab.y - state.scroll.value
             val direction = when {
@@ -410,7 +461,33 @@ internal fun PhoneLockDesktop(
                 centre > viewport - edge -> (centre - (viewport - edge)) / edge
                 else -> 0f
             }.coerceIn(-1f, 1f)
-            if (direction == 0f || fingerOnARow(fingerNow())) {
+            val onRow = fingerOnARow(fingerNow())
+            // TEMPORARY (vivo top-edge report): as on the phone home, repeat the decision on a
+            // change and once a second at an edge, so a stalled edge scroll shows its reason.
+            // `onRow` is logged but no longer gates the scroll.
+            val stateName = when {
+                folderBlocked -> "folder"
+                direction == 0f -> "idle"
+                inZoneSince < 0L -> "enter"
+                now - inZoneSince < dwell -> "dwell"
+                else -> "scroll"
+            }
+            if (stateName != lastState || (direction != 0f && now - lastLog > 1_000_000_000L)) {
+                PhoneMoveLog.i(
+                    "child edge state=$stateName centre=${with(density) { centre.toDp() }}dp " +
+                        "dir=$direction onRow=$onRow finger=${fingerNow()} " +
+                        "scroll=${state.scroll.value} maxScroll=$maxScrollPx " +
+                        "inZoneMs=${if (inZoneSince < 0L) -1 else (now - inZoneSince) / 1_000_000} " +
+                        "viewport=${with(density) { viewport.toDp() }}dp",
+                )
+                lastState = stateName
+                lastLog = now
+            }
+            if (folderBlocked) {
+                inZoneSince = -1L
+                continue
+            }
+            if (direction == 0f) {
                 inZoneSince = -1L
                 continue
             }
@@ -421,7 +498,18 @@ internal fun PhoneLockDesktop(
             if (now - inZoneSince < dwell) continue
             val next = (state.scroll.value + direction * speed * dt).coerceIn(0f, maxScrollPx)
             val applied = next - state.scroll.value
-            if (applied == 0f) continue
+            if (applied == 0f) {
+                PhoneMoveLog.throttled("child-edge-clamp", 500) {
+                    "child edge clamp scroll=${state.scroll.value} maxScroll=$maxScrollPx " +
+                        "dir=$direction centre=${with(density) { centre.toDp() }}dp"
+                }
+                continue
+            }
+            PhoneMoveLog.throttled("child-edge-scroll", 150) {
+                "child edge scroll applied=${with(density) { applied.toDp() }}dp " +
+                    "scroll=${state.scroll.value} dir=$direction " +
+                    "centre=${with(density) { centre.toDp() }}dp"
+            }
             state.scroll.snapTo(next)
             state.dragPos += Offset(0f, applied)
         }
@@ -442,7 +530,19 @@ internal fun PhoneLockDesktop(
         LockDockDrag(
             onStart = { item, bounds, grab -> startDrag(item, bounds, grab) },
             onDrag = { item, delta ->
-                if (state.dragKey == item.key) state.dragPos += delta
+                if (state.dragKey == item.key) {
+                    state.dragPos += delta
+                    PhoneMoveLog.throttled("child-move-${item.key}", 200) {
+                        "child move key=${item.key} delta=$delta pos=${state.dragPos} " +
+                            "finger=${fingerNow()} scroll=${state.scroll.value} " +
+                            "nearest=${nearestTileIndex(fingerNow())} " +
+                            "merge=${folderTargetAt(fingerNow())}"
+                    }
+                } else {
+                    PhoneMoveLog.throttled("child-miss-${item.key}", 500) {
+                        "child move ignored key=${item.key} dragKey=${state.dragKey}"
+                    }
+                }
             },
             onEnd = { item, moved -> endDrag(item, moved) },
             onCancel = { item -> if (state.dragKey == item.key) cancelDrag() },

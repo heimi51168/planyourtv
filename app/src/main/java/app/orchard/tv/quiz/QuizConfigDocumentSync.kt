@@ -3,6 +3,7 @@ package app.orchard.tv.quiz
 import com.planyourtv.quiz.*
 import com.planyourtv.log.TvLog
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.activeMemberIsAdult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -172,6 +173,21 @@ object QuizConfigDocumentSync {
             if (!cloud.bound || cloud.deviceNo.isBlank()) {
                 ensureCacheSchema(bound = false)
                 return@withLock publish(QuizDocSyncStatus(state = STATE_UNBOUND))
+            }
+            // 大果农没有 QB 孩子档案（QB 的 deviceLearners 只列小果农），这是永久状态，
+            // 不是新绑定后的短暂空档。必须在这里直接结束：若落入 learner 重试窗口，每次
+            // 配置轮询都会重新武装重试，答题入口会长期停在「正在同步云端题库」。
+            // 上一个孩子的 active 文档原样保留，切回孩子后随正常同步立即恢复。
+            if (cloud.activeMemberIsAdult()) {
+                synchronized(lock) { cancelRetryLocked() }
+                // 成人不读 QCD，同步态必须显式收尾：否则残留的 syncing=true（上一次
+                // 孩子同步未走完 finally）会让答题入口一直显示「正在同步云端题库」。
+                syncing = false
+                TvLog.i(TAG, "skip cloud sync: active member is an adult (adult fun bank)")
+                val status = fail(STATE_BOUND_NO_LEARNER, "ADULT_MEMBER", null)
+                // 与正常同步收尾一致：状态变化后重算答题入口，让页面立刻显示成人提示。
+                QuizRuntime.refresh()
+                return@withLock status
             }
             val waitedMs = (System.nanoTime() - queuedAtNs) / 1_000_000L
             val startedNs = System.nanoTime()

@@ -224,6 +224,7 @@
     <string name="policy_route_quiz_syncing">Syncing the cloud question bank. Please wait…</string>
     <string name="policy_lock_quiz_syncing_footer">Entertainment app · Syncing the cloud question bank</string>
     <string name="policy_quiz_cloud_kicker">QUIZ CHALLENGE · CLOUD BANK</string>
+    <string name="policy_quiz_adult_kicker">QUIZ CHALLENGE · ADULT FUN BANK</string>
     <string name="policy_quiz_cloud_title">Preparing this round</string>
     <string name="policy_quiz_cloud_body">This TV is linked to your family, so the questions come from the cloud question bank. Keep the TV online while it loads.</string>
     <string name="policy_quiz_cloud_loading">Fetching questions…</string>

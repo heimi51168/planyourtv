@@ -138,7 +138,17 @@ object CloudQuizPreparer {
             )
         }
 
+        // 取题链路排查：这一轮据以开题的云端计划（成人题库无 QCD，document 为 null）。
         val document = plan.document
+        Log.i(
+            TAG,
+            "cloud round plan: adult=${plan.adult} member=${plan.memberId} " +
+                "device=${cloud.deviceNo} level=${selected.id} qbLevel=${selected.qbLevelId} " +
+                "sources=${selected.sources} types=${selected.questionTypes} " +
+                "scope=${selected.runScope} count=${selected.questionCount} " +
+                "revision=${document?.revision ?: "-"} dayType=${plan.dayType ?: "-"} " +
+                "profile=${plan.profile != null}",
+        )
         val roundConfig = plan.config.copy(pullCount = selected.questionCount)
 
         var session = QuizRuntime.refresh().session
@@ -234,6 +244,7 @@ object CloudQuizPreparer {
 
         // The QB-snapshot question keeps the server's own answer window and type;
         // the TV must not re-time or re-type it.
+        // 成人题库没有 QCD：文档版本 / ETag / 日类型按空值冻结，reuse 判定同口径。
         val prepared = QuizSession(
             id = unifiedSessionId(opened.runUid),
             source = QbClient.CLOUD_SESSION_SOURCE,
@@ -242,10 +253,10 @@ object CloudQuizPreparer {
             expiresAt = opened.runExpiresAt,
             status = QuizSessionStatus.READY,
             config = roundConfig.copy(pullCount = items.size),
-            docRevision = document.revision,
-            docEtag = document.etag,
-            levelsEtag = document.levelsEtag,
-            dayType = plan.dayType.name,
+            docRevision = document?.revision ?: 0L,
+            docEtag = document?.etag.orEmpty(),
+            levelsEtag = document?.levelsEtag.orEmpty(),
+            dayType = plan.dayType?.name.orEmpty(),
             rewardProfile = plan.profile,
             cloudMemberId = plan.memberId,
             qbLearnerId = plan.qbLearnerId,
@@ -255,6 +266,14 @@ object CloudQuizPreparer {
             cloudRunTokenExpiresAt = opened.credential.tokenExpiresAt,
             cloudRunRequest = opened.requestJson,
             items = items,
+        )
+        Log.i(
+            TAG,
+            "cloud session frozen: adult=${plan.adult} session=${prepared.id} " +
+                "run=${opened.runUid} level=${selected.id} questions=${items.size} " +
+                "revision=${prepared.docRevision} dayType=${prepared.dayType} " +
+                "profile=${prepared.rewardProfile != null} " +
+                "expiresIn=${(opened.runExpiresAt - nowMs) / 1_000L}s",
         )
         if (!QuizSessionStore.saveSession(prepared)) {
             return Outcome.Unavailable("题目保存失败，请重试")
@@ -268,12 +287,13 @@ object CloudQuizPreparer {
             "run" to opened.runUid,
             "level" to selected.id,
             "questions" to items.size,
-            "revision" to document.revision,
+            "revision" to (document?.revision ?: 0L),
         )
         Log.i(
             TAG,
             "cloud round prepared: run=${opened.runUid} level=${selected.id} " +
-                "questions=${items.size} revision=${document.revision}",
+                "questions=${items.size} revision=${document?.revision ?: 0L} " +
+                "adult=${plan.adult}",
         )
         return Outcome.Ready
     }
@@ -298,10 +318,10 @@ object CloudQuizPreparer {
             session.cloudMemberId == plan.memberId &&
             session.qbLearnerId == plan.qbLearnerId &&
             session.preparedLevelId == selected.id &&
-            session.docRevision == document.revision &&
-            session.docEtag == document.etag &&
-            session.levelsEtag == document.levelsEtag &&
-            session.dayType == plan.dayType.name &&
+            session.docRevision == (document?.revision ?: 0L) &&
+            session.docEtag == document?.etag.orEmpty() &&
+            session.levelsEtag == document?.levelsEtag.orEmpty() &&
+            session.dayType == plan.dayType?.name.orEmpty() &&
             session.rewardProfile == plan.profile &&
             session.config.copy(pullCount = roundConfig.pullCount) == roundConfig &&
             session.items.isNotEmpty() &&
@@ -413,9 +433,6 @@ fun cloudPlanMessage(code: String): String = when (code) {
 
     QuizCloudRoundPlanner.MEMBER_SWITCH_PENDING ->
         "正在切换孩子的答题题库，请稍等几秒再试"
-
-    QuizCloudRoundPlanner.ADULT_UNSUPPORTED ->
-        "家长账号暂时没有电视题库，请切换到孩子后再答题"
 
     else -> "答题设置暂时不可用，请让家长在 App 里重新保存一次"
 }

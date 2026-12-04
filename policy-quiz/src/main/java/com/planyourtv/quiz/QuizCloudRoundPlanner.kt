@@ -3,6 +3,7 @@ package com.planyourtv.quiz
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.activeMemberIsAdult
 import com.planyourtv.policy.quiz.QuizConfig
 import com.planyourtv.policy.quiz.QuizConfigDocument
 import com.planyourtv.policy.quiz.QuizConfigDocumentValidator
@@ -12,13 +13,17 @@ import com.planyourtv.policy.quiz.QuizDocOrigin
 import com.planyourtv.policy.quiz.QuizLevelOrigin
 import com.planyourtv.policy.quiz.QuizRewardProfile
 import com.planyourtv.policy.quiz.QuizRewardResolver
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** One enabled cloud level plus the QB availability that arrived with the QCD. */
 data class QuizCloudLevel(
     /** QCD level id, `cloud:<qbLevelId>`. */
     val id: String,
-    /** QB level id; built-in default levels are negative, never zero. */
+    /**
+     * QB level id; built-in default levels are negative, never zero. The adult fun bank is
+     * not a QCD level and uses 0 only as a display sentinel (the server picks its scope).
+     */
     val qbLevelId: Long,
     val name: String,
     val questionCount: Int,
@@ -36,18 +41,31 @@ data class QuizCloudLevel(
  * The document, member identity, day type and reward profile are frozen into the
  * READY session by [CloudQuizPreparer], so a parent edit during the round cannot
  * change its questions or payout.
+ *
+ * The adult fun bank (大果农) has no QCD and no reward profile: [document],
+ * [qbLearnerId], [dayType] and [profile] stay null and [adult] is true. The TV must
+ * not read those fields without checking [adult] first.
  */
 data class QuizCloudRoundPlan(
-    val document: QuizConfigDocument,
+    /** Null for the adult fun bank. */
+    val document: QuizConfigDocument?,
     val memberId: Long,
-    val qbLearnerId: Long,
+    /** Null for the adult fun bank: the QB run is created from the device entry. */
+    val qbLearnerId: Long?,
     val config: QuizConfig,
-    val dayType: QuizDayType,
-    val profile: QuizRewardProfile,
+    /** Null for the adult fun bank. */
+    val dayType: QuizDayType?,
+    /** Null for the adult fun bank (no child reward document). */
+    val profile: QuizRewardProfile?,
     val levels: List<QuizCloudLevel>,
     val checkinBlocked: Boolean,
     val checkinMessage: String?,
-)
+    /** True = 成人趣味题库; the runtime must not treat it as a child QCD round. */
+    val adult: Boolean = false,
+) {
+    /** The adult bank is always enabled; a child plan follows its QCD. */
+    val enabled: Boolean get() = adult || document?.enabled == true
+}
 
 sealed interface QuizCloudPlanResult {
     data class Ready(val plan: QuizCloudRoundPlan) : QuizCloudPlanResult
@@ -75,12 +93,30 @@ object QuizCloudRoundPlanner {
     const val LEVEL_ORIGIN_INVALID = "LEVEL_ORIGIN_INVALID"
     const val MEMBER_UNKNOWN = "MEMBER_UNKNOWN"
     const val MEMBER_SWITCH_PENDING = "MEMBER_SWITCH_PENDING"
-    const val ADULT_UNSUPPORTED = "ADULT_UNSUPPORTED"
+
+    /** 成人趣味题库：大果农没有 QB 孩子档案，也没有按孩子的 QCD。 */
+    const val ADULT_LEVEL_ID = "cloud:0"
+    const val ADULT_QUESTION_COUNT = 5
+    private const val ADULT_LEVEL_NAME = "趣味题库"
+    private const val ADULT_SUBJECT = "ADULT"
+    private val ADULT_SOURCES = listOf(ADULT_SUBJECT)
+    private val ADULT_QUESTION_TYPES = listOf("SINGLE", "MULTIPLE")
 
     private val DOCUMENT_ID = Regex("^quizcfg:family:([0-9]+):member:([0-9]+)$")
 
-    /** Reads the active document and its envelope; null active is an explicit refusal. */
+    /**
+     * Reads the active document and its envelope; null active is an explicit refusal.
+     *
+     * 大果农（成人）走成人趣味题库：主后端 `quiz-unlock/runs` + QB `SOURCE_ADULT` 已支持，
+     * 不读孩子的 QCD（QB 的 deviceLearners 只列小果农，等文档同步只会永远停在「正在同步」）。
+     */
     fun plan(nowMs: Long = System.currentTimeMillis()): QuizCloudPlanResult {
+        val state = PolicyRuntime.state.value
+        if (state.activeMemberIsAdult()) {
+            val memberId = state.cloudActiveMemberId?.takeIf { it > 0L }
+                ?: return QuizCloudPlanResult.Rejected(MEMBER_UNKNOWN)
+            return QuizCloudPlanResult.Ready(adultPlan(memberId))
+        }
         if (QuizConfigDocumentStore.activeDocument() == null) {
             return QuizCloudPlanResult.Rejected(NO_ACTIVE_DOCUMENT)
         }
@@ -88,19 +124,46 @@ object QuizCloudRoundPlanner {
             ?: return QuizCloudPlanResult.Rejected(CLOUD_ENVELOPE_MISSING)
         // 果园切换用户后，上一个孩子的 active QCD 不能再执行（题库按孩子不同）：
         // 等 QuizConfigDocumentSync 把新用户的文档同步并激活后再放行。
-        // 家长 / 孩子只影响文案；memberId 相同时照常执行（家长 QCD 接入后无需再改这里）。
         val documentMemberId = memberIdOf(active.cloud.document)
-        val activeMemberId = PolicyRuntime.state.value.cloudActiveMemberId
+        val activeMemberId = state.cloudActiveMemberId
         if (documentMemberId != null && activeMemberId != null &&
             activeMemberId != documentMemberId
         ) {
-            val adult = PolicyRuntime.state.value.cloudMembers
-                .firstOrNull { it.memberId == activeMemberId }?.isChild == false
-            return QuizCloudPlanResult.Rejected(
-                if (adult) ADULT_UNSUPPORTED else MEMBER_SWITCH_PENDING,
-            )
+            return QuizCloudPlanResult.Rejected(MEMBER_SWITCH_PENDING)
         }
         return plan(active, nowMs)
+    }
+
+    /**
+     * 成人趣味题库的固定计划：一个合成关卡，范围只有 `ADULT`，题数固定。
+     * 奖励档案 / 日类型为空：成人轮次的结算金额完全以服务端为准。
+     */
+    private fun adultPlan(memberId: Long): QuizCloudRoundPlan {
+        val scope = JSONObject().put("subjects", JSONArray().put(ADULT_SUBJECT))
+        return QuizCloudRoundPlan(
+            document = null,
+            memberId = memberId,
+            qbLearnerId = null,
+            config = QuizConfig(pullCount = ADULT_QUESTION_COUNT),
+            dayType = null,
+            profile = null,
+            levels = listOf(
+                QuizCloudLevel(
+                    id = ADULT_LEVEL_ID,
+                    qbLevelId = 0L,
+                    name = ADULT_LEVEL_NAME,
+                    questionCount = ADULT_QUESTION_COUNT,
+                    sources = ADULT_SOURCES,
+                    questionTypes = ADULT_QUESTION_TYPES,
+                    runScope = scope,
+                    available = ADULT_QUESTION_COUNT,
+                    unavailableReason = null,
+                ),
+            ),
+            checkinBlocked = false,
+            checkinMessage = null,
+            adult = true,
+        )
     }
 
     @VisibleForTesting

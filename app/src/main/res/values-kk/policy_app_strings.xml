@@ -221,6 +221,7 @@
     <string name="policy_route_quiz_syncing">Бұлттық сұрақ қоры синхрондалуда. Күте тұрыңыз…</string>
     <string name="policy_lock_quiz_syncing_footer">Ойын-сауық қолданбасы · Бұлттық сұрақ қоры синхрондалуда</string>
     <string name="policy_quiz_cloud_kicker">ВИКТОРИНА · БҰЛТТЫҚ СҰРАҚ ҚОРЫ</string>
+    <string name="policy_quiz_adult_kicker">ВИКТОРИНА · ЕРЕСЕКТЕР СҰРАҚ ҚОРЫ</string>
     <string name="policy_quiz_cloud_title">Осы айналым дайындалуда</string>
     <string name="policy_quiz_cloud_body">Бұл теледидар отбасыңызға байланған, сондықтан сұрақтар бұлттық сұрақ қорынан алынады. Жүктелу кезінде теледидарды интернетке қосып ұстаңыз.</string>
     <string name="policy_quiz_cloud_loading">Сұрақтар алынуда…</string>

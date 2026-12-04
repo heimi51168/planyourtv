@@ -1,5 +1,8 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.policy.CloudMember
+import com.planyourtv.policy.PolicyRuntime
+import com.planyourtv.policy.PolicySyncSnapshot
 import com.planyourtv.policy.TvStore
 import com.planyourtv.quiz.*
 import com.planyourtv.policy.quiz.QuizConfig
@@ -10,7 +13,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,18 +36,97 @@ class QuizCloudRoundPlannerTest {
         TvStore.init(RuntimeEnvironment.getApplication())
     }
 
+    @After
+    fun tearDown() {
+        PolicyRuntime.debugUnbind()
+        QuizConfigDocumentStore.clearActiveDocument()
+        QuizConfigDocumentStore.clearCloudDocuments()
+    }
+
+    /**
+     * 大果农（成人）没有 QCD，也没有按孩子的关卡表：直接给出成人趣味题库的固定计划，
+     * 绝不停在「答题设置还没有同步」（2026-12-04）。
+     */
+    @Test
+    fun anAdultWithoutADocumentGetsTheAdultFunBankPlan() {
+        seedFamily(
+            activeMemberId = 5L,
+            members = listOf(CloudMember(memberId = 5L, name = "妈妈", isChild = false)),
+        )
+        QuizConfigDocumentStore.clearActiveDocument()
+
+        val result = QuizCloudRoundPlanner.plan(at(2026, Calendar.NOVEMBER, 14, 10))
+        assertTrue("expected Ready, got $result", result is QuizCloudPlanResult.Ready)
+        val plan = (result as QuizCloudPlanResult.Ready).plan
+        assertTrue(plan.adult)
+        assertNull(plan.document)
+        assertNull(plan.profile)
+        assertNull(plan.qbLearnerId)
+        assertNull(plan.dayType)
+        assertEquals(5L, plan.memberId)
+        assertEquals(5, plan.config.pullCount)
+        assertFalse(plan.checkinBlocked)
+
+        val level = plan.levels.single()
+        assertEquals(QuizCloudRoundPlanner.ADULT_LEVEL_ID, level.id)
+        assertEquals(0L, level.qbLevelId)
+        assertEquals("趣味题库", level.name)
+        assertEquals(5, level.questionCount)
+        assertEquals(5, level.available)
+        assertEquals(listOf("ADULT"), level.sources)
+        assertEquals(listOf("SINGLE", "MULTIPLE"), level.questionTypes)
+        assertNull(level.unavailableReason)
+        val scope = level.runScope!!
+        assertEquals(
+            listOf("ADULT"),
+            (0 until scope.getJSONArray("subjects").length())
+                .map { scope.getJSONArray("subjects").getString(it) },
+        )
+    }
+
+    /** The previous child's document mismatch keeps its existing adult branch (helper-tested). */
+    @Test
+    fun aChildWithoutADocumentKeepsTheExistingSyncReason() {
+        seedFamily(
+            activeMemberId = 9L,
+            members = listOf(CloudMember(memberId = 9L, name = "小明", isChild = true)),
+        )
+        QuizConfigDocumentStore.clearActiveDocument()
+
+        assertEquals(
+            QuizCloudPlanResult.Rejected(QuizCloudRoundPlanner.NO_ACTIVE_DOCUMENT),
+            QuizCloudRoundPlanner.plan(at(2026, Calendar.NOVEMBER, 14, 10)),
+        )
+    }
+
+    /** A backend without the child flag keeps the existing behaviour instead of guessing. */
+    @Test
+    fun anUnknownMemberFlagKeepsTheSyncReason() {
+        seedFamily(
+            activeMemberId = 5L,
+            members = listOf(CloudMember(memberId = 5L, name = "妈妈", isChild = null)),
+        )
+        QuizConfigDocumentStore.clearActiveDocument()
+
+        assertEquals(
+            QuizCloudPlanResult.Rejected(QuizCloudRoundPlanner.NO_ACTIVE_DOCUMENT),
+            QuizCloudRoundPlanner.plan(at(2026, Calendar.NOVEMBER, 14, 10)),
+        )
+    }
+
     @Test
     fun plansTheFrozenWeekendProfileAndItsLevelAvailability() {
         val result = QuizCloudRoundPlanner.plan(active(), at(2026, Calendar.NOVEMBER, 14, 10))
 
         assertTrue("expected Ready, got $result", result is QuizCloudPlanResult.Ready)
         val plan = (result as QuizCloudPlanResult.Ready).plan
+        val profile = requireNotNull(plan.profile)
         assertEquals(QuizDayType.WEEKEND, plan.dayType)
         // The local defaults are frozen into the active document by the assembler.
-        assertEquals(60, plan.profile.correctSeconds.easy)
-        assertEquals(120, plan.profile.correctSeconds.medium)
-        assertEquals(300, plan.profile.correctSeconds.hard)
-        assertEquals(3600, plan.profile.maxEarnedSeconds)
+        assertEquals(60, profile.correctSeconds.easy)
+        assertEquals(120, profile.correctSeconds.medium)
+        assertEquals(300, profile.correctSeconds.hard)
+        assertEquals(3600, profile.maxEarnedSeconds)
         assertEquals(9L, plan.memberId)
         assertEquals(7L, plan.qbLearnerId)
         assertEquals(5, plan.config.pullCount)
@@ -94,6 +178,23 @@ class QuizCloudRoundPlannerTest {
                 levelsSource = bundle.levelsSource,
                 checkin = JSONObject().put("blocked", false),
                 levelStatus = levelStatus,
+            ),
+        )
+    }
+
+    /** Bound cloud TV whose desktop has [activeMemberId] and the shipped roster. */
+    private fun seedFamily(activeMemberId: Long, members: List<CloudMember>) {
+        val app = RuntimeEnvironment.getApplication()
+        TvStore.init(app)
+        PolicyRuntime.start(app, active = true)
+        PolicyRuntime.debugUnbind()
+        PolicyRuntime.onCloudBound()
+        PolicyRuntime.onCloudMembers(
+            PolicySyncSnapshot(
+                grant = null,
+                remotePolicy = null,
+                activeMemberId = activeMemberId,
+                members = members,
             ),
         )
     }

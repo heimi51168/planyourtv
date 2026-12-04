@@ -110,6 +110,7 @@ import app.orchard.tv.ui.components.frozen
 import app.orchard.tv.ui.components.smoothMask
 import app.orchard.tv.ui.components.smoothRectPath
 import app.orchard.tv.system.DiagLog
+import app.orchard.tv.system.PhoneMoveLog
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Type
@@ -502,17 +503,28 @@ fun AppTile(
                                 travel = Offset.Zero
                                 travelling = false
                                 pressed = false
+                                PhoneMoveLog.i(
+                                    "tile pick pkg=${app.packageName} label=${app.label} grab=$grab " +
+                                        "bounds=$bounds enabled=$enabled",
+                                )
                                 runCatching { focusRequester.requestFocus() }
                                 Sounds.select()
                                 dragStart?.invoke(bounds, grab)
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                if (travelling) dragMove?.invoke(dragAmount)
-                                else {
+                                if (travelling) {
+                                    PhoneMoveLog.throttled("tile-move-${app.packageName}", 200) {
+                                        "tile move pkg=${app.packageName} amount=$dragAmount travel=$travel"
+                                    }
+                                    dragMove?.invoke(dragAmount)
+                                } else {
                                     travel += dragAmount
                                     if (travel.getDistance() > slop) {
                                         travelling = true
+                                        PhoneMoveLog.i(
+                                            "tile trip pkg=${app.packageName} travel=$travel slop=$slop",
+                                        )
                                         dragMove?.invoke(travel)
                                     }
                                 }
@@ -521,11 +533,18 @@ fun AppTile(
                                 pressed = false
                                 val moved = travelling
                                 travelling = false
+                                PhoneMoveLog.i(
+                                    "tile release pkg=${app.packageName} moved=$moved travel=$travel",
+                                )
                                 dragEnd?.invoke(moved)
                             },
                             onDragCancel = {
                                 pressed = false
                                 travelling = false
+                                PhoneMoveLog.i(
+                                    "tile cancel pkg=${app.packageName} travel=$travel " +
+                                        "(pointer stream ended without an up)",
+                                )
                                 dragCancel?.invoke()
                             },
                         )

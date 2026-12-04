@@ -177,8 +177,12 @@ object CloudRunClient {
             )
             Log.i(
                 TAG,
-                "cloud run opened: run=$runUid status=$runStatus " +
-                    "qb=$qbStatus questions=${state.optJSONArray("items")?.length().orZero()}",
+                "cloud run opened: run=$runUid status=$runStatus qb=$qbStatus " +
+                    "adult=${run.optBoolean("adult", false)} " +
+                    "source=${run.optString("source", "-")} " +
+                    "sources=${run.optJSONArray("sources")} " +
+                    "questions=${state.optJSONArray("items")?.length().orZero()} " +
+                    "expiresAt=$expiresAt",
             )
             return OpenedRun(
                 runUid = runUid,
@@ -389,6 +393,12 @@ object CloudRunClient {
             QbClient.parseImageUrl(raw)?.let { imageUrls[item.questionId] = it }
             item
         }
+        // 取题链路排查：题数 / 首题题型 / 首题题干前缀（不含答案）。
+        Log.i(
+            TAG,
+            "run items parsed: run=$runUid count=${items.size} " +
+                "figures=${imageUrls.size} first=${items.first().prompt.take(30)}",
+        )
         return RunItems(items = items, imageUrls = imageUrls)
     }
 
@@ -490,7 +500,17 @@ object CloudRunClient {
     private fun createRun(request: JSONObject): JSONObject {
         val entry = createDeviceEntry(request.optLong("learnerId", 0L))
         val sessionToken = createSession(entry.ticket)
-        return requireResult(
+        Log.i(
+            TAG,
+            "run request: learner=${request.optLong("learnerId", 0L)} " +
+                "device=${request.optString("deviceNo", "-")} " +
+                "source=${request.optString("source", "-")} " +
+                "sources=${request.optJSONArray("sources")} " +
+                "questionCount=${request.optInt("questionCount", 0)} " +
+                "questionTypes=${request.optJSONArray("questionTypes")} " +
+                "scope=${request.optJSONObject("scope")}",
+        )
+        val result = requireResult(
             CloudRunHttp.post(
                 url = "${QbClient.mainApiBase()}/quiz-unlock/runs",
                 token = sessionToken,
@@ -499,6 +519,22 @@ object CloudRunClient {
             ),
             "quiz-unlock runs",
         )
+        // 取题链路排查：主后端实际给出的轮次 / 来源 / 范围 / 题数。票据只记存在性。
+        Log.i(
+            TAG,
+            "run response: run=${result.optString("runUid", "-")} " +
+                "status=${result.optString("status", "-")} " +
+                "adult=${result.optBoolean("adult", false)} " +
+                "manualTiming=${result.optBoolean("manualTiming", false)} " +
+                "source=${result.optString("source", "-")} " +
+                "sources=${result.optJSONArray("sources")} " +
+                "device=${result.optJSONObject("device")?.optString("deviceNo", "-")} " +
+                "planQuestionCount=${result.optJSONObject("plan")?.optInt("questionCount", 0)} " +
+                "planGrade=${result.optJSONObject("plan")?.optString("grade", "-")} " +
+                "scope=${result.optJSONObject("scope")} " +
+                "qbTicket=${if (result.optString("qbTicket", "").isBlank()) "missing" else "ok"}",
+        )
+        return result
     }
 
     private data class DeviceEntry(
@@ -524,14 +560,20 @@ object CloudRunClient {
         val ticket = result.optString("ticket", "").trim()
         if (ticket.isEmpty()) throw QbClient.QbContractException("device entry ticket is empty")
         val entryLearnerId = result.optLong("learnerId", 0L)
-        if (!result.optBoolean("isChild", false)) {
-            throw RunRejectedException("家长账号暂时没有电视题库，请切换到孩子后再答题")
-        }
+        // 成人（大果农）同样允许：主后端 device-entry 只对练字拒绝非孩子，答题走 ADULT 题库。
+        val isChild = result.optBoolean("isChild", false)
         if (entryLearnerId != learnerId) {
             throw QbClient.QbContractException("device entry learner mismatch")
         }
         val familyId = result.optLong("familyId", 0L)
         if (familyId <= 0L) throw QbClient.QbContractException("device entry family is missing")
+        // 取题链路排查：身份链第一步实际拿到的成员身份。票据只记长度，不记内容。
+        Log.i(
+            TAG,
+            "device entry: requested=$learnerId learner=$entryLearnerId isChild=$isChild " +
+                "name=${result.optString("learnerName", "-")} family=$familyId " +
+                "ticketLength=${ticket.length}",
+        )
         return DeviceEntry(ticket, entryLearnerId, familyId)
     }
 
@@ -551,6 +593,7 @@ object CloudRunClient {
         if (result.optLong("expiresIn", 0L) <= 0L) {
             throw QbClient.QbContractException("quiz session ttl is invalid")
         }
+        Log.i(TAG, "quiz session: ttl=${result.optLong("expiresIn", 0L)}s length=${token.length}")
         return token
     }
 
@@ -583,6 +626,11 @@ object CloudRunClient {
         }
         val expiresIn = result.optLong("expiresIn", 0L)
         if (expiresIn <= 0L) throw QbClient.QbContractException("qb run token ttl is invalid")
+        Log.i(
+            TAG,
+            "qb auth: run=$runUid scope=${scope.ifEmpty { "QUIZ_RUN" }} " +
+                "expiresIn=${expiresIn}s tokenLength=${token.length}",
+        )
         return Credential(
             runUid = runUid,
             token = token,
@@ -608,7 +656,32 @@ object CloudRunClient {
         if (status !in QB_RUN_STATUSES) {
             throw QbClient.QbContractException("qb run status is invalid")
         }
+        val items = result.optJSONArray("items")
+        // 取题链路排查：QB 快照实际返回的题集摘要（序号 / 题型 / 科目 / 难度 / 限时）。
+        Log.i(
+            TAG,
+            "qb start: run=$runUid status=$status " +
+                "answered=${result.optInt("answeredCount", 0)} " +
+                "items=${items?.length() ?: 0} detail=${describeItems(items)}",
+        )
         return result
+    }
+
+    /** 题集摘要，最多 10 题；只记元数据，不记选项与答案。 */
+    private fun describeItems(items: JSONArray?): String {
+        if (items == null) return "missing"
+        val head = (0 until minOf(items.length(), 10)).joinToString(",") { index ->
+            val raw = items.optJSONObject(index)
+            if (raw == null) {
+                "#$index=bad"
+            } else {
+                "#${raw.optInt("orderNo", 0)}/${raw.optString("questionType", "-")}/" +
+                    "${raw.optString("subject", "-")}/${raw.optString("difficulty", "-")}/" +
+                    "limit=${raw.optInt("timeLimitSec", 0)}s" +
+                    if (raw.optBoolean("hasListen", false)) "/listen" else ""
+            }
+        }
+        return if (items.length() > 10) "$head,…+${items.length() - 10}" else head
     }
 
     // ------------------------------------------------------------------

@@ -101,6 +101,7 @@ import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.quiz.CloudQuizPreparer
 import app.orchard.tv.quiz.QuizChallenge
 import app.orchard.tv.quiz.QuizConfigDocumentSync
+import com.planyourtv.policy.PolicyFlowTrace
 import com.planyourtv.runtime.FamilyHub
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.QuizAudioGate
@@ -1610,7 +1611,13 @@ private fun QuizCloudSetupScreen(
                 GlyphIcon(Glyph.Cloud, Palette.Label, 20.dp)
                 Spacer(Modifier.width(10.dp))
                 BasicText(
-                    stringResource(R.string.policy_quiz_cloud_kicker),
+                    stringResource(
+                        if (state.cloudAdultQuiz) {
+                            R.string.policy_quiz_adult_kicker
+                        } else {
+                            R.string.policy_quiz_cloud_kicker
+                        },
+                    ),
                     style = Type.Caption.copy(color = Palette.SecondaryLabel),
                 )
             }
@@ -1620,13 +1627,19 @@ private fun QuizCloudSetupScreen(
                 style = Type.LargeTitle,
             )
             Spacer(Modifier.height(10.dp))
-            // The cloud payout is exact seconds, so the table uses the frozen
-            // day profile instead of the minute mirrors kept for legacy paths.
-            QuizScoringRules(
-                config = config,
-                roundCount = roundCount,
-                profile = state.cloudRewardProfile,
-            )
+            if (state.cloudAdultQuiz) {
+                // 成人趣味题库没有按孩子的奖励档案：只说明题数与结算方式，
+                // 不展示按月镜像推导的分钟表（那会把成人轮次说成孩子的奖励规则）。
+                QuizAdultRules(roundCount = roundCount)
+            } else {
+                // The cloud payout is exact seconds, so the table uses the frozen
+                // day profile instead of the minute mirrors kept for legacy paths.
+                QuizScoringRules(
+                    config = config,
+                    roundCount = roundCount,
+                    profile = state.cloudRewardProfile,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             QuizLevelWheel(
                 levels = levels,
@@ -1900,6 +1913,29 @@ private fun QuizReadyScreen(
                 )
             }
         }
+    }
+}
+
+/**
+ * 成人趣味题库的开始卡片：没有按孩子的奖励档案，只说明题数与结算方式。
+ * 分钟奖励表由本地兼容镜像推导，对成人轮次不成立，不能展示。
+ */
+@Composable
+private fun QuizAdultRules(
+    roundCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Palette.Fill)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        BasicText(
+            stringResource(R.string.policy_quiz_rules_summary, roundCount),
+            style = Type.Caption.copy(color = Palette.SecondaryLabel),
+        )
     }
 }
 
@@ -3308,6 +3344,43 @@ private fun QuizReviewScreen(
         localGrantedSeconds?.let { it > 0 }
             ?: (run.earnedMinutes > 0 || run.earnedSeconds > 0)
     }
+    // Diagnosis (2026-12-04): one line per report/decision change. When a unified round
+    // shows "30 秒" but the button says 返回, this event carries every gate input.
+    val actionKey = when {
+        failed -> "EXIT"
+        busy || starting -> "STARTING"
+        unlocked -> "START"
+        else -> "RETURN"
+    }
+    LaunchedEffect(
+        session.id,
+        session.status,
+        run.earnedMinutes,
+        run.earnedSeconds,
+        localGrantedSeconds,
+        scoreUnlocked,
+        unlocked,
+        actionKey,
+    ) {
+        PolicyFlowTrace.event(
+            "quiz.review.gate",
+            "session" to session.id,
+            "status" to session.status,
+            "originSchema" to session.originSchemaVersion,
+            "difficultyScoring" to difficultyScoring,
+            "scoreV6" to (scoreV6 != null),
+            "score" to (score != null),
+            "rawEarnedSeconds" to rawEarnedSeconds,
+            "localGrantedSeconds" to localGrantedSeconds,
+            "earnedMinutes" to run.earnedMinutes,
+            "earnedSeconds" to run.earnedSeconds,
+            "scoreMinutes" to scoreMinutes,
+            "scoreUnlocked" to scoreUnlocked,
+            "unified" to unifiedRun,
+            "cloudRunUid" to session.cloudRunUid,
+            "action" to actionKey,
+        )
+    }
     // The reward film hands an unlocked round to its session on its own. The button below
     // already starts early; this only saves the extra press once the film has finished.
     var filmEnded by remember(session.id) { mutableStateOf(false) }
@@ -3345,6 +3418,19 @@ private fun QuizReviewScreen(
                     }
                 }
                 busy = false
+                PolicyFlowTrace.event(
+                    "quiz.review.outcome",
+                    "unified" to QuizChallenge.isCloudSession(session),
+                    "action" to actionKey,
+                    "earnedMinutes" to run.earnedMinutes,
+                    "earnedSeconds" to run.earnedSeconds,
+                    "outcome" to when (outcome) {
+                        QuizChallenge.ReviewOutcome.Started -> "STARTED"
+                        QuizChallenge.ReviewOutcome.Cleared -> "CLEARED"
+                        is QuizChallenge.ReviewOutcome.Failed -> "FAILED:" + outcome.code
+                        is QuizChallenge.ReviewOutcome.Rejected -> "REJECTED"
+                    },
+                )
                 when (outcome) {
                     QuizChallenge.ReviewOutcome.Started -> onStarted()
                     QuizChallenge.ReviewOutcome.Cleared -> onComplete()
