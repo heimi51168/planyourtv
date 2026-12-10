@@ -117,6 +117,7 @@ object QuizLocalConfigDocument {
                     autoNext = false,
                 ),
                 shuffleOptions = config.shuffleOptions,
+                showPinyin = config.showPinyin,
                 legacy = QuizLegacyRules(
                     minCorrectCount = config.minCorrectCount,
                     minutesPerPoint = config.minutesPerPoint,
@@ -223,6 +224,13 @@ fun QuizConfigDocument.localLevels(): List<QuizLevel>? {
 fun QuizConfigDocument.toLegacyConfig(): QuizConfig? {
     val profile = reward.profiles.default ?: return null
     if (rules.questionCount !in QUIZ_MIN_LOCAL_PULL_COUNT..QUIZ_MAX_PULL_COUNT) return null
+    val local = extensions.optJSONObject("local")
+    // The Web switch did not exist when local documents were first written;
+    // every one of them carries showPinyin=false. Treat that as on until the
+    // new page saves an explicit choice (which marks pinyinConfigured).
+    // Annotations only exist on grade 0-2 questions, so this default cannot
+    // surface pinyin on higher-grade content.
+    val pinyinConfigured = local?.optBoolean("pinyinConfigured", false) == true
     return QuizConfig(
         defaultTimeLimitSec = rules.timeLimitSec,
         minutesPerPoint = rules.legacy?.minutesPerPoint ?: 5,
@@ -232,7 +240,7 @@ fun QuizConfigDocument.toLegacyConfig(): QuizConfig? {
         shuffleOptions = rules.shuffleOptions,
         // Display only: the old page echoes the value it saved before the
         // upgrade. It never drives feedback timing again.
-        answerDisplaySec = extensions.optJSONObject("local")
+        answerDisplaySec = local
             ?.optInt("legacyAnswerDisplaySec", QUIZ_DEFAULT_ANSWER_DISPLAY_SEC)
             ?: QUIZ_DEFAULT_ANSWER_DISPLAY_SEC,
         feedbackExtraHoldSec = rules.feedback.extraHoldSec,
@@ -247,6 +255,7 @@ fun QuizConfigDocument.toLegacyConfig(): QuizConfig? {
         hardPenaltyMinutes = profile.penaltySeconds.hard / 60,
         minUnlockMinutes = profile.minUnlockSeconds / 60,
         extraPracticeEnabled = rules.extraPractice.enabled,
+        showPinyin = if (pinyinConfigured) rules.showPinyin else true,
     )
 }
 

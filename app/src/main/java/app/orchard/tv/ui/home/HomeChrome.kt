@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -682,6 +683,13 @@ fun ShelfClock(
     now: LocalDateTime,
     modifier: Modifier = Modifier,
     alignEnd: Boolean = false,
+    /**
+     * PHONE-SEAM: how large the clock is drawn. The phone shell passes
+     * [app.orchard.tv.ui.phoneClockScale]: a short landscape window has no room for the reference
+     * clock above its one-row dock, and a portrait phone's clock left the member face hugging the
+     * screen edge. TV and tablets keep 1.0.
+     */
+    scale: Float = 1f,
     /** How far the time has moved to the screensaver's place ([toSaverClock]); the date and weather go. */
     toSaver: () -> Float = { 0f },
     /** The screensaver is up over Home, carrying this clock: it wanders as the screensaver's does. */
@@ -690,6 +698,11 @@ fun ShelfClock(
     away: Boolean = false,
 ) {
     val drift = heldDrift(saving, now)
+    val dateStyle = if (scale == 1f) Type.ClockDate else Type.ClockDate.copy(fontSize = Type.ClockDate.fontSize * scale)
+    val timeStyle = shelfClockTimeStyle(scale)
+    val detailStyle = if (scale == 1f) Type.ClockDetail else Type.ClockDetail.copy(fontSize = Type.ClockDetail.fontSize * scale)
+    val timeGap = 16.dp * scale
+    val detailGap = 18.dp * scale
     val shadow = Shadow(Color.Black.copy(alpha = 0.28f), Offset(0f, 2f), blurRadius = 18f)
     // The Chinese calendar's date and the weather's details in white too, only lighter in weight:
     // dimmed, they faded into an unshaded film (the owner, Xiaomi MiTV-MFTR0).
@@ -719,18 +732,18 @@ fun ShelfClock(
                 append(dateText(now))
                 if (lunar != null) withStyle(second) { append("  $lunar") }
             },
-            style = Type.ClockDate.copy(shadow = shadow),
-            modifier = aside.capBox(Type.ClockDate.fontSize),
+            style = dateStyle.copy(shadow = shadow),
+            modifier = aside.capBox(dateStyle.fontSize),
         )
         val context = LocalContext.current
         val softDigits = remember { DiagLog.softClock(context) }
         var timeLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
         BasicText(
             timeText(now),
-            style = Type.Clock.copy(shadow = shadow),
-            modifier = Modifier.padding(top = 16.dp)
-                .toSaverClock(toSaver, Type.Clock.fontSize, 0.dp, drift)
-                .capBox(Type.Clock.fontSize)
+            style = timeStyle.copy(shadow = shadow),
+            modifier = Modifier.padding(top = timeGap)
+                .toSaverClock(toSaver, timeStyle.fontSize, 0.dp, drift)
+                .capBox(timeStyle.fontSize)
                 .then(if (softDigits) Modifier.softwareText({ timeLayout }, toSaver) else Modifier),
             onTextLayout = { timeLayout = it },
         )
@@ -740,19 +753,26 @@ fun ShelfClock(
             val range = if (w.high != null && w.low != null) stringResource(R.string.weather_high_low, w.high, w.low) else null
             val age = Weather.hoursOld(w, atMs)?.let { stringResource(R.string.weather_hours_ago, it) }
             val detail = listOfNotNull(place, stringResource(conditionName(w.kind)), range, age).joinToString(" · ")
-            Row(aside.padding(top = 18.dp).capBox(Type.ClockDetail.fontSize), verticalAlignment = Alignment.CenterVertically) {
-                GlyphIcon(glyphFor(w), Color.White, 18.dp, Modifier.padding(end = 7.dp))
+            Row(aside.padding(top = detailGap).capBox(detailStyle.fontSize), verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(glyphFor(w), Color.White, 18.dp * scale, Modifier.padding(end = 7.dp * scale))
                 BasicText(
                     buildAnnotatedString {
                         append(stringResource(R.string.weather_temperature, w.celsius))
                         withStyle(second) { append("  $detail") }
                     },
-                    style = Type.ClockDetail.copy(shadow = shadow),
+                    style = detailStyle.copy(shadow = shadow),
                 )
             }
         }
     }
 }
+
+/**
+ * The large clock's time style at [scale] (see [ShelfClock]). Home and the lock desktop measure
+ * their face anchor with the same style the clock draws, so the face keeps the time's edge.
+ */
+internal fun shelfClockTimeStyle(scale: Float): TextStyle =
+    if (scale == 1f) Type.Clock else Type.Clock.copy(fontSize = Type.Clock.fontSize * scale)
 
 /**
  * How far the clock has wandered with the screensaver ([saverDrift]), held once it ends: the time

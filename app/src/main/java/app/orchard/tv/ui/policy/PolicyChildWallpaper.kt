@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,8 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.planyourtv.runtime.FamilyHub
-import app.orchard.tv.policy.media.HostedMediaRoute
 import app.orchard.tv.policy.media.PolicyMediaKind
 import app.orchard.tv.policy.media.PolicyVideoLibrary
 import app.orchard.tv.policy.media.PolicyVideoSource
@@ -171,13 +168,10 @@ private val loadLock = Mutex()
 @Composable
 internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyChildWallpaper {
     val context = LocalContext.current.applicationContext
-    // Each child-mode member owns a rotation. Switching the TV's member changes this id, so the
-    // rotation must be resolved again even though no preference key was touched.
-    val family by FamilyHub.state.collectAsState()
-    // V50: in CLOUD the library answers from the hosted snapshot instead of SharedPreferences.
-    // The snapshot is published by a background sync, so this revision is the re-read trigger
-    // that a preference listener cannot provide. It stays 0 in LOCAL/NONE.
-    val hostedRevision by HostedMediaRoute.revision.collectAsState()
+    // Each child-mode subject owns a rotation. Switching the TV's member (local or cloud)
+    // changes this key, so the rotation must be resolved again even though no preference key
+    // was touched.
+    val subjectKey = rememberPolicyMediaSubjectKey()
     // The parent center is an overlay above the lock screen: choosing a wallpaper there must
     // update the picture underneath it without waiting for the next lock entry.
     var roleRevision by remember(context) { mutableIntStateOf(0) }
@@ -189,7 +183,6 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val activeUserId = family.activeUserId
     // These are deliberately not keyed by the member: a member switch must keep the picture that
     // is already on screen until the next member's first frame is decoded. Re-keying reset every
     // one of them, which flashed the bundled default between the two children's wallpapers.
@@ -202,12 +195,12 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
         mutableStateOf<Map<String, CachedWallpaperImage>>(emptyMap())
     }
     var lastShown by remember(context) { mutableStateOf<CachedWallpaperImage?>(null) }
-    val sound = remember(context, activeUserId, roleRevision, hostedRevision) {
+    val sound = remember(context, subjectKey, roleRevision) {
         // Preferences only. The player checks the item's audio capability separately.
         runCatching { PolicyVideoLibrary.lockSoundPreference(context) }.getOrDefault(true)
     }
 
-    LaunchedEffect(context, activeUserId, roleRevision, hostedRevision) {
+    LaunchedEffect(context, subjectKey, roleRevision) {
         // Keep the current picture when an unrelated preference (e.g. sound) changes; only
         // restart at the first item when the active one was removed or replaced.
         val previousId = selection?.items?.getOrNull(activeIndex)?.id
@@ -226,7 +219,7 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
         if (PolicyFlowTrace.enabled()) {
             PolicyFlowTrace.event(
                 "wallpaper.ui.selection",
-                "user" to activeUserId,
+                "subject" to subjectKey,
                 "items" to loaded.items.size,
                 "index" to activeIndex,
                 "active" to (loaded.items.getOrNull(activeIndex)?.id ?: "-"),
@@ -341,7 +334,7 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
     // stopped activity). Keep that event instead of dropping it, and apply it when playback
     // resumes. The URI identifies the item, so a late callback from a released player cannot
     // skip the item that replaced it.
-    var pendingAdvance by remember(context, activeUserId) { mutableStateOf<String?>(null) }
+    var pendingAdvance by remember(context, subjectKey) { mutableStateOf<String?>(null) }
     // Reads the live index, so a natural end and a timer cannot advance the same item twice.
     val advance: (Int) -> Unit = { expected ->
         if (activeIndex == expected && items.size > 1) {

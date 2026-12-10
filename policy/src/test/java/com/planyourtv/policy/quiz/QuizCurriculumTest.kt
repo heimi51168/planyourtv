@@ -96,6 +96,22 @@ class QuizCurriculumTest {
     }
 
     @Test
+    fun referenceBankIsGoneEverywhere() {
+        // 2026-12-08: the TV reference bank is offline now that every junior
+        // subject has real textbooks; it must not be offered or resolvable.
+        val data = QuizCurriculum.current()!!
+        (1..9).forEach { grade ->
+            listOf("CHINESE", "MATH", "ENGLISH", "SCIENCE",
+                "BIOLOGY", "GEOGRAPHY", "HISTORY", "POLITICS", "PHYSICS", "CHEMISTRY")
+                .forEach { subject ->
+                    assertEquals("$subject grade $grade must not offer REF_TV", false,
+                        data.textbooksFor(grade, subject).contains("REF_TV"))
+                }
+        }
+        assertFalse(data.textbookIds().contains("REF_TV"))
+    }
+
+    @Test
     fun primaryCatalogAddsRegionalEditionsWithoutChangingDefaults() {
         val data = QuizCurriculum.current()!!
         assertEquals("RENJIAO", data.defaultTextbook(1, "MATH"))

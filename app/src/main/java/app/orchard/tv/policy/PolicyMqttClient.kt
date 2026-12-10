@@ -4,8 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import app.orchard.tv.BuildConfig
-import app.orchard.tv.policy.media.CloudMediaCommands
-import app.orchard.tv.policy.media.CloudMediaSync
 import com.planyourtv.policy.Activation
 import com.planyourtv.policy.ForceLockRejectReason
 import com.planyourtv.policy.ForceLockStartResult
@@ -341,9 +339,6 @@ object PolicyMqttClient {
             // now so the TV reacts immediately instead of waiting for the next poll. Concurrent
             // fetches are deduped inside requestSync.
             PolicyRuntime.requestSync()
-            // V50: the same notice also covers the child media page, which is not part of the
-            // policy config. The sync coalesces overlapping notices and is a no-op outside CLOUD.
-            CloudMediaSync.request("config-changed")
             // 2026-11-26: 果时可用性（余额/路线开关）不在 config 快照里，由独立接口提供。
             // config_changed 需同时刷新，否则家长改完「果时解锁」要等下一次轮询才生效。
             PolicyModeCoordinator.refreshHostedFruitFacts()
@@ -494,10 +489,11 @@ object PolicyMqttClient {
                         // Starting it here keeps the backend's record and the timer atomic: a
                         // refusal below ACKs false and rolls the booking back.
                         val autoStart = when (initiator) {
-                            "free_unlock" ->
-                                PolicyModeCoordinator.consumeHostedDirectDispatch(memberId)
-                            "study_reward" ->
-                                PolicyModeCoordinator.consumeHostedStudyDispatch(memberId)
+                            // Direct start and study rewards are TV-initiated and now start
+                            // locally; no backend dispatch carries these markers anymore. A
+                            // stale delivery goes through the normal pending gate instead of
+                            // auto-starting.
+                            "free_unlock", "study_reward" -> false
                             // Legacy fruit exchanges may still arrive as start_session;
                             // start_fruit_session remains the primary fruit command.
                             else -> PolicyModeCoordinator.consumeHostedFruitDispatch(
@@ -601,8 +597,8 @@ object PolicyMqttClient {
             "force_lock" -> {
                 // Phone/MQTT control for the hosted rule guard. The signed envelope is the parent
                 // proof, so this path skips the LOCAL Web PIN and setup checks; the runtime still
-                // refuses a temporary unlock and any non-child phase. The phone reads
-                // success + data.endAt for its countdown.
+                // requires a child-mode guard phase and supersedes a temporary unlock. The phone
+                // reads success + data.endAt for its countdown.
                 val minutes = data?.optInt("durationMinutes", 0) ?: 0
                 val result = PolicyModeCoordinator.beginForceLockFromRemote(minutes)
                 val success = result is ForceLockStartResult.Started ||
@@ -690,25 +686,13 @@ object PolicyMqttClient {
                 // sync and the local admission finish.
                 true
             }
-            "wallpaper_preload" -> {
-                // V52 assets-first: ack acceptance immediately, download in the background.
-                // Progress arrives over the device HTTP report endpoint, not this channel.
-                val accepted = CloudMediaSync.onPreloadCommand(data)
-                ack(correlationId, accepted, command)
-                accepted
-            }
-            "wallpaper_media" -> {
-                // V56 media center: ack only means the command was accepted. Downloads run in
-                // the background and the page reads real state from the HTTP report snapshot.
-                val context = appContext
-                val accepted = if (context == null) {
-                    Log.w(TAG, "wallpaper_media command without a context")
-                    false
-                } else {
-                    CloudMediaCommands.handle(context, data)
-                }
-                ack(correlationId, accepted, command)
-                accepted
+            "wallpaper_preload", "wallpaper_media" -> {
+                // Kids wallpaper is now configured from the device-local personalization
+                // service, so the old uniapp/cloud media chain must not download anything.
+                // Rejecting explicitly keeps a stale backend from believing it succeeded.
+                Log.w(TAG, "legacy cloud wallpaper command rejected command=$command")
+                ack(correlationId, false, command)
+                false
             }
             "tmp_unlock_monitor", "pause_guard" -> {
                 if (stale) {
@@ -736,6 +720,14 @@ object PolicyMqttClient {
                 }
                 ack(correlationId, ok, command)
                 ok
+            }
+            "request_status_check" -> {
+                // Read-only: the parent opened the remote status page and wants fresh data.
+                // The heartbeat is the only report path, so run one now; it carries a fresh
+                // GuardHealth snapshot. Nothing on the device changes.
+                PolicyModeCoordinator.reportStatusCheckNow()
+                ack(correlationId, true, command)
+                true
             }
             else -> {
                 Log.i(TAG, "ignore command: $command")
@@ -836,7 +828,6 @@ object PolicyMqttClient {
         ForceLockRejectReason.NOT_READY -> "电视守护服务正在启动，请稍后重试"
         ForceLockRejectReason.NOT_LOCAL -> "电视当前不在远程守护模式，无法强制锁屏"
         ForceLockRejectReason.NOT_CHILD_MODE -> "电视当前不处于可锁屏的守护状态"
-        ForceLockRejectReason.PARENT_OVERRIDE -> "电视当前处于临时解锁状态，请先结束临时解锁"
         ForceLockRejectReason.SETUP_REQUIRED -> "电视尚未完成家长设置，请先在电视上完成设置"
         ForceLockRejectReason.PIN_NOT_SET -> "电视尚未设置家长密码，请先在电视上设置"
         ForceLockRejectReason.INVALID_DURATION -> "锁屏时长需在 1-1440 分钟之间"

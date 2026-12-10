@@ -1,10 +1,12 @@
 package com.planyourtv.quiz
 
 import com.planyourtv.policy.TvStore
+import com.planyourtv.policy.quiz.QuizAnswerScope
 import com.planyourtv.policy.quiz.QuizConfig
 import com.planyourtv.policy.quiz.QuizConfigDocument
 import com.planyourtv.policy.quiz.QuizDifficultySeconds
 import com.planyourtv.policy.quiz.QuizEngineConfig
+import com.planyourtv.policy.quiz.QuizLevel
 import com.planyourtv.policy.quiz.QuizReward
 import com.planyourtv.policy.quiz.QuizRewardProfile
 import com.planyourtv.policy.quiz.QuizRewardProfiles
@@ -124,6 +126,41 @@ class QuizLocalConfigProjectionTest {
     }
 
     @Test
+    fun legacyPinyinDefaultsOnUntilTheParentChooses() {
+        // A document from before the Web switch carries showPinyin=false
+        // without a parent choice. It projects as on regardless of the stored
+        // levels: annotations only exist on grade 0-2 questions, so the
+        // default cannot surface pinyin on higher-grade content.
+        assertTrue(requireNotNull(document().toLegacyConfig()).showPinyin)
+        val gradeOne = document().copy(levels = listOf(levelDoc(1)))
+        assertTrue(requireNotNull(gradeOne.toLegacyConfig()).showPinyin)
+        val gradeThree = document().copy(levels = listOf(levelDoc(3)))
+        assertTrue(requireNotNull(gradeThree.toLegacyConfig()).showPinyin)
+    }
+
+    @Test
+    fun explicitPinyinChoiceWinsOverTheLegacyDefault() {
+        val base = document()
+        val off = base.copy(
+            rules = base.rules.copy(showPinyin = false),
+            extensions = JSONObject()
+                .put("local", JSONObject()
+                    .put("legacyAnswerDisplaySec", 30)
+                    .put("pinyinConfigured", true)),
+        )
+        assertTrue(!requireNotNull(off.toLegacyConfig()).showPinyin)
+
+        val on = base.copy(
+            rules = base.rules.copy(showPinyin = true),
+            extensions = JSONObject()
+                .put("local", JSONObject()
+                    .put("legacyAnswerDisplaySec", 30)
+                    .put("pinyinConfigured", true)),
+        )
+        assertTrue(requireNotNull(on.toLegacyConfig()).showPinyin)
+    }
+
+    @Test
     fun engineProjectionMatchesTheLegacyConfigItDerivesFrom() {
         val config = requireNotNull(document().toLegacyConfig())
         val engine = QuizEngineConfig.from(config)
@@ -147,6 +184,25 @@ class QuizLocalConfigProjectionTest {
         legacyAnswerDisplaySec = 30,
         levels = emptyList(),
         migrated = false,
+    )
+
+    private fun levelDoc(grade: Int) = QuizLocalConfigDocument.levelDoc(
+        QuizLevel.create(
+            requireNotNull(
+                QuizAnswerScope.create(
+                    grade = grade,
+                    semester = 1,
+                    subject = "CHINESE",
+                    textbook = "BUBIAN",
+                    scopeType = "REVIEW",
+                    unitNo = null,
+                    difficulty = null,
+                ),
+            ),
+            "测试关卡",
+            "lvl-test",
+        )!!,
+        0,
     )
 
     private fun profile(

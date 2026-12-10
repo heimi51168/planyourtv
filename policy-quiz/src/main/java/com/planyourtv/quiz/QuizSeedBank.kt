@@ -6,7 +6,12 @@ import android.util.JsonToken
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.planyourtv.policy.TvStore
+import com.planyourtv.policy.quiz.QuizAnswerKind
+import com.planyourtv.policy.quiz.QuizDictationSpec
+import com.planyourtv.policy.quiz.QuizDictationText
+import com.planyourtv.policy.quiz.QuizDictationTiming
 import com.planyourtv.policy.quiz.QuizItem
+import com.planyourtv.policy.quiz.QuizPresentation
 import com.planyourtv.policy.quiz.QuizPresetBank
 import com.planyourtv.policy.quiz.QuizSessionCodec
 import com.planyourtv.quiz.QuizQuestionCache
@@ -40,21 +45,47 @@ import java.io.StringReader
  */
 object QuizSeedBank {
     /** Bump together with assets/quiz/seed_bank.json. */
-    const val SEED_VERSION = 5
+    const val SEED_VERSION = 6
     /** Bump together with assets/quiz/seed_bank_multi.json. */
-    const val MULTI_SEED_VERSION = 2
+    const val MULTI_SEED_VERSION = 3
     /** Bump together with assets/quiz/parent_fun_bank.json. */
     const val PARENT_FUN_VERSION = 2
+    /**
+     * Bump together with the shared assets/quiz/read_aloud_bank.json.
+     * This bank has its own asset, marker and source tag so shipping an updated
+     * reading set never deletes and reimports the choice banks. Every shell
+     * bundles the asset (dictation derives from it); only the phone imports the
+     * read-aloud rows.
+     */
+    const val READ_ALOUD_SEED_VERSION = 2
+    /**
+     * Dictation rows are derived from [READ_ALOUD_ASSET] at import time; there
+     * is no second asset. Bump this when the derivation itself changes. The
+     * effective version below also follows the read-aloud version, so shipping
+     * an updated bank refreshes both chains.
+     */
+    const val DICTATION_SEED_VERSION = 1
 
     private const val TAG = "QuizSeedBank"
     private const val ASSET = "quiz/seed_bank.json"
     private const val MULTI_ASSET = "quiz/seed_bank_multi.json"
     private const val PARENT_FUN_ASSET = "quiz/parent_fun_bank.json"
+    private const val READ_ALOUD_ASSET = "quiz/read_aloud_bank.json"
     private const val KEY_VERSION = "quiz.seedBankVersion"
     private const val KEY_MULTI_VERSION = "quiz.seedMultiBankVersion"
     private const val KEY_PARENT_FUN_VERSION = "quiz.parentFunBankVersion"
+    private const val KEY_READ_ALOUD_VERSION = "quiz.seedReadAloudVersion"
+    private const val KEY_DICTATION_VERSION = "quiz.seedDictationVersion"
     private const val SEED_TAG = "preset-v"
     private const val MULTI_SEED_TAG = "preset-multi-v"
+    private const val READ_ALOUD_TAG = "preset-ra-v"
+    private const val DICTATION_SEED_TAG = "preset-dict-v"
+    private const val READ_ALOUD_ID_PREFIX = "ra-"
+    private const val DICTATION_ID_PREFIX = "rd-"
+
+    /** Read-aloud asset upgrades also refresh the derived dictation rows. */
+    private val DICTATION_IMPORT_VERSION =
+        maxOf(READ_ALOUD_SEED_VERSION, DICTATION_SEED_VERSION)
 
     /**
      * Stable prefix of the parent life-knowledge bank. It must match
@@ -106,6 +137,40 @@ object QuizSeedBank {
         return installAsset(context, MULTI_ASSET, MULTI_SEED_VERSION, MULTI_SEED_TAG, KEY_MULTI_VERSION)
     }
 
+    /**
+     * Installs the read-aloud rows. Only the phone shell calls this: read-aloud
+     * needs the recording UI and SOE scoring. The asset itself is bundled by
+     * every shell because dictation derives its rows from the same file.
+     */
+    fun installReadAloud(context: Context): Int {
+        if (!TvStore.isReady || !QuizQuestionCache.isReady()) return 0
+        return installAsset(
+            context,
+            READ_ALOUD_ASSET,
+            READ_ALOUD_SEED_VERSION,
+            READ_ALOUD_TAG,
+            KEY_READ_ALOUD_VERSION,
+        )
+    }
+
+    /**
+     * Installs the dictation rows derived from the read-aloud bank. Runs on
+     * every shell (TV answers with the on-screen keyboard or a physical one).
+     * The asset is read under its own marker and source tag, so the two chains
+     * keep independent rows, fingerprints and answer history.
+     */
+    fun installDictation(context: Context): Int {
+        if (!TvStore.isReady || !QuizQuestionCache.isReady()) return 0
+        return installAsset(
+            context,
+            READ_ALOUD_ASSET,
+            DICTATION_IMPORT_VERSION,
+            DICTATION_SEED_TAG,
+            KEY_DICTATION_VERSION,
+            transform = ::deriveDictation,
+        )
+    }
+
     @VisibleForTesting
     internal fun installParentFun(context: Context): Int {
         if (!TvStore.isReady || !QuizQuestionCache.isReady()) return 0
@@ -124,11 +189,19 @@ object QuizSeedBank {
         version: Int,
         tag: String,
         markerKey: String,
+        transform: (QuizItem) -> QuizItem? = { it },
     ): Int {
         if (version <= 0 || TvStore.getInt(markerKey, 0) >= version) return 0
         return try {
             context.applicationContext.assets.open(asset).bufferedReader().use { reader ->
-                importReader(reader, version, System.currentTimeMillis(), tag, markerKey)
+                importReader(
+                    reader,
+                    version,
+                    System.currentTimeMillis(),
+                    tag,
+                    markerKey,
+                    transform,
+                )
             }
         } catch (error: FileNotFoundException) {
             // The multiple-choice bank is generated separately and may not be
@@ -151,11 +224,32 @@ object QuizSeedBank {
     ): Int = importReader(StringReader(raw), version, nowMs, tag, markerKey)
 
     @VisibleForTesting
+    internal fun importDictationJson(
+        raw: String,
+        version: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int = importReader(
+        StringReader(raw),
+        version,
+        nowMs,
+        DICTATION_SEED_TAG,
+        KEY_DICTATION_VERSION,
+        ::deriveDictation,
+    )
+
+    @VisibleForTesting
     internal fun importMultiJson(
         raw: String,
         version: Int,
         nowMs: Long = System.currentTimeMillis(),
     ): Int = importJson(raw, version, nowMs, MULTI_SEED_TAG, KEY_MULTI_VERSION)
+
+    @VisibleForTesting
+    internal fun importReadAloudJson(
+        raw: String,
+        version: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int = importJson(raw, version, nowMs, READ_ALOUD_TAG, KEY_READ_ALOUD_VERSION)
 
     @VisibleForTesting
     internal fun importParentFunJson(
@@ -170,6 +264,7 @@ object QuizSeedBank {
         nowMs: Long,
         tag: String,
         markerKey: String,
+        transform: (QuizItem) -> QuizItem? = { it },
     ): Int {
         if (!TvStore.isReady || !QuizQuestionCache.isReady()) return 0
         if (version <= 0 || TvStore.getInt(markerKey, 0) >= version) return 0
@@ -178,6 +273,7 @@ object QuizSeedBank {
         var skipped = 0
         val items = readItems(
             json,
+            transform,
             onItems = { hasItems = true },
             onSkipped = { skipped++ },
         )
@@ -220,6 +316,7 @@ object QuizSeedBank {
      */
     private fun readItems(
         reader: JsonReader,
+        transform: (QuizItem) -> QuizItem?,
         onItems: () -> Unit,
         onSkipped: () -> Unit,
     ): Sequence<QuizItem> = sequence {
@@ -232,7 +329,7 @@ object QuizSeedBank {
                     reader.beginArray()
                     while (reader.hasNext()) {
                         val encoded = readJsonObject(reader).toString()
-                        val item = QuizSessionCodec.decodeItem(encoded)
+                        val item = QuizSessionCodec.decodeItem(encoded)?.let(transform)
                         if (item == null) onSkipped() else yield(item)
                     }
                     reader.endArray()
@@ -241,6 +338,47 @@ object QuizSeedBank {
             }
         }
         reader.endObject()
+    }
+
+    /**
+     * Derives one dictation row from a read-aloud row. The spelling answer is
+     * the prompt itself; the spec only carries the visible hints. A row that
+     * cannot be spelled on the A–Z keyboard (or lacks its read-aloud spec) is
+     * skipped, never guessed.
+     */
+    @VisibleForTesting
+    internal fun deriveDictation(item: QuizItem): QuizItem? {
+        if (!item.isReadAloud) return null
+        val readAloud = item.readAloud ?: return null
+        if (!QuizDictationText.isValidPrompt(item.prompt)) return null
+        val difficulty = item.difficulty.trim().lowercase()
+        if (difficulty != "easy" && difficulty != "medium" && difficulty != "hard") {
+            return null
+        }
+        val limit = QuizDictationTiming.forDifficulty(difficulty)
+        val id = if (item.questionId.startsWith(READ_ALOUD_ID_PREFIX)) {
+            DICTATION_ID_PREFIX + item.questionId.removePrefix(READ_ALOUD_ID_PREFIX)
+        } else {
+            DICTATION_ID_PREFIX + item.questionId
+        }
+        return item.copy(
+            questionId = id,
+            options = emptyList(),
+            answerIndex = -1,
+            answerIndices = emptyList(),
+            answerKind = QuizAnswerKind.DICTATION,
+            presentation = QuizPresentation.DICTATION,
+            readAloud = null,
+            dictation = QuizDictationSpec(
+                language = "en",
+                phonetic = readAloud.phonetic,
+                meaning = readAloud.meaning,
+                wordPhonetics = readAloud.wordPhonetics,
+            ),
+            timeLimitSec = limit,
+            recommendedTimeSec = limit,
+            optionOrder = emptyList(),
+        )
     }
 
     private fun readJsonObject(reader: JsonReader): JSONObject {
@@ -294,5 +432,7 @@ object QuizSeedBank {
         TvStore.remove(KEY_VERSION)
         TvStore.remove(KEY_MULTI_VERSION)
         TvStore.remove(KEY_PARENT_FUN_VERSION)
+        TvStore.remove(KEY_READ_ALOUD_VERSION)
+        TvStore.remove(KEY_DICTATION_VERSION)
     }
 }

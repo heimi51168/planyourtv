@@ -2,7 +2,6 @@ package app.orchard.tv.policy.media
 
 import android.content.Context
 import android.util.Log
-import app.orchard.tv.BuildConfig
 import app.orchard.tv.update.LegacyUpdateTls
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +91,7 @@ object OfficialMediaCatalog {
         val error: String? = null,
     )
 
-    private fun manifestUrl(): String = BuildConfig.TV_MEDIA_CATALOG_URL.trim()
+    private fun manifestUrl(): String = PolicyMediaProfile.manifestUrl
 
     fun isConfigured(): Boolean = manifestUrl().startsWith("https://")
 
@@ -364,7 +363,12 @@ object OfficialMediaCatalog {
                 ?.takeIf { it in 1..PolicyImageValidation.WIDTH } ?: return null
             val height = root.requiredInt("height")
                 ?.takeIf { it in 1..PolicyImageValidation.HEIGHT } ?: return null
-            if (kotlin.math.abs(width.toDouble() / height - 16.0 / 9.0) > 0.03) return null
+            if (kotlin.math.abs(
+                    width.toDouble() / height - PolicyMediaProfile.aspectRatio,
+                ) > PolicyMediaProfile.ASPECT_TOLERANCE
+            ) {
+                return null
+            }
             val bytes = root.requiredLong("bytes")
                 ?.takeIf { it in 1..PolicyImageValidation.MAX_STORED_BYTES } ?: return null
             return OfficialMediaItem(
@@ -391,7 +395,12 @@ object OfficialMediaCatalog {
             ?: return null
         val height = root.requiredInt("height")?.takeIf { it in 1..PolicyVideoValidation.MAX_HEIGHT }
             ?: return null
-        if (kotlin.math.abs(width.toDouble() / height - 16.0 / 9.0) > 0.03) return null
+        if (kotlin.math.abs(
+                width.toDouble() / height - PolicyMediaProfile.aspectRatio,
+            ) > PolicyMediaProfile.ASPECT_TOLERANCE
+        ) {
+            return null
+        }
         val fps = root.requiredInt("fps")?.takeIf { it in 1..PolicyVideoValidation.MAX_FPS } ?: 0
         val bytes = root.requiredLong("bytes")
             ?.takeIf { it in 1..PolicyVideoValidation.MAX_OFFICIAL_FILE_BYTES } ?: return null

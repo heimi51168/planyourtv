@@ -39,6 +39,10 @@ object QuizConfigDocumentAssembler {
         val checkin: JSONObject,
         val levelStatus: JSONObject,
         val levels: List<CloudLevel>,
+        /** QB learner grade for display; not part of the executable QCD. */
+        val learnerGrade: Int? = null,
+        /** Levels hidden by QB because this device cannot answer their question types. */
+        val excludedLevelCount: Int? = null,
     )
 
     fun assemble(rules: JSONObject, levels: CloudLevelsBundle): Result {
@@ -137,6 +141,8 @@ object QuizConfigDocumentAssembler {
                 checkin = JSONObject(levels.checkin.toString()),
                 levelStatus = status,
                 levels = levels.levels,
+                learnerGrade = levels.learnerGrade,
+                excludedLevelCount = levels.excludedLevelCount,
             ),
         )
     }

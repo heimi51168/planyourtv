@@ -75,7 +75,16 @@ internal class ParentUpdater(private val context: Context) {
     @Volatile
     private var cancelled = false
 
-    /** The last release newer than this build, even if its banner was dismissed. */
+    init {
+        // The old banner stored a permanent per-version "ignore". The daily
+        // prompt replaced it; clear the legacy key so previously ignored
+        // releases are shown again after this update.
+        if (prefs.contains(KEY_LEGACY_DISMISSED_CODE)) {
+            prefs.edit().remove(KEY_LEGACY_DISMISSED_CODE).apply()
+        }
+    }
+
+    /** The last release newer than this build, even while its prompt is snoozed. */
     fun cachedRelease(): Release? {
         val code = prefs.getInt(KEY_VERSION_CODE, 0)
         val name = prefs.getString(KEY_VERSION_NAME, null) ?: return null
@@ -90,11 +99,36 @@ internal class ParentUpdater(private val context: Context) {
         )
     }
 
-    fun isDismissed(release: Release): Boolean =
-        prefs.getInt(KEY_DISMISSED_CODE, 0) == release.versionCode
+    /** Prompt gate state; see [shouldPromptForUpdate]. */
+    fun promptState(): UpdatePromptState = UpdatePromptState(
+        lastPromptDate = prefs.getString(KEY_LAST_PROMPT_DATE, null),
+        snoozeVersionCode = prefs.getInt(KEY_SNOOZE_VERSION_CODE, 0),
+        snoozeUntilMs = prefs.getLong(KEY_SNOOZE_UNTIL_MS, 0L),
+    )
 
-    fun dismiss(release: Release) {
-        prefs.edit().putInt(KEY_DISMISSED_CODE, release.versionCode).apply()
+    fun shouldPrompt(
+        release: Release,
+        today: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = shouldPromptForUpdate(
+        releaseVersionCode = release.versionCode,
+        installedVersionCode = BuildConfig.VERSION_CODE,
+        today = today,
+        nowMs = nowMs,
+        state = promptState(),
+    )
+
+    /** Records that the automatic prompt was shown today. */
+    fun recordPrompt(today: String) {
+        prefs.edit().putString(KEY_LAST_PROMPT_DATE, today).apply()
+    }
+
+    /** "Update later": suppress the exact release for seven days. */
+    fun snooze(release: Release, nowMs: Long = System.currentTimeMillis()) {
+        prefs.edit()
+            .putInt(KEY_SNOOZE_VERSION_CODE, release.versionCode)
+            .putLong(KEY_SNOOZE_UNTIL_MS, nowMs + SNOOZE_INTERVAL_MS)
+            .apply()
     }
 
     /**
@@ -419,8 +453,14 @@ internal class ParentUpdater(private val context: Context) {
         const val KEY_SHA256 = "sha256"
         const val KEY_SIZE = "size"
         const val KEY_RELEASE_TAG = "release_tag"
-        const val KEY_DISMISSED_CODE = "dismissed_code"
+        const val KEY_LAST_PROMPT_DATE = "last_prompt_date"
+        const val KEY_SNOOZE_VERSION_CODE = "snooze_version_code"
+        const val KEY_SNOOZE_UNTIL_MS = "snooze_until_ms"
+
+        /** Retired: the old banner's permanent per-version ignore. */
+        const val KEY_LEGACY_DISMISSED_CODE = "dismissed_code"
         const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+        const val SNOOZE_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
         const val MAX_METADATA_CHARS = 256 * 1024
 
         val METADATA_URLS = listOf("$SITE_BASE/notes.json", "$GITHUB_BASE/notes.json")

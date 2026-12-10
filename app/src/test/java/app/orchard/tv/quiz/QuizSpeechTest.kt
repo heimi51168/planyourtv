@@ -424,7 +424,7 @@ class QuizSpeechTest {
             QuizCloudSpeechParts.question(item, paused, manual = true).map { it.name },
         )
         assertEquals(
-            listOf("answer"),
+            listOf("answerText"),
             QuizCloudSpeechParts.answer(
                 item,
                 paused.copy(readAnswer = true),
@@ -474,7 +474,7 @@ class QuizSpeechTest {
 
         // Answer reading still speaks the answer and the explanation.
         assertEquals(
-            listOf("answer", "explanation"),
+            listOf("answerText", "explanation"),
             QuizCloudSpeechParts.answer(
                 listening.copy(explanation = "It is eight."),
                 QuizSpeechSettings(),
@@ -486,12 +486,15 @@ class QuizSpeechTest {
     fun cloudAnswerPartsUseTheAnswerTextAndSkipMissingExplanation() {
         val withExplanation = item.copy(explanation = "  two plus two is four  ")
         val parts = QuizCloudSpeechParts.answer(withExplanation, QuizSpeechSettings())
-        assertEquals(listOf("answer", "explanation"), parts.map { it.name })
+        assertEquals(listOf("answerText", "explanation"), parts.map { it.name })
         assertEquals("4", parts[0].cacheText)
+        // The answer sits at screen position B; QB speaks that letter with the
+        // answer text in one sentence instead of using its published letter.
+        assertEquals("B", parts[0].letters)
         assertEquals("two plus two is four", parts[1].cacheText)
 
         val noExplanation = QuizCloudSpeechParts.answer(item, QuizSpeechSettings())
-        assertEquals(listOf("answer"), noExplanation.map { it.name })
+        assertEquals(listOf("answerText"), noExplanation.map { it.name })
 
         assertTrue(
             QuizCloudSpeechParts.answer(
@@ -505,6 +508,51 @@ class QuizSpeechTest {
                 QuizSpeechSettings(),
             ).isEmpty(),
         )
+    }
+
+    @Test
+    fun cloudMultipleChoiceAnswerJoinsEveryCorrectOptionInPublishedOrder() {
+        // Display [C, A, B]; published [A, B, C]. The correct published options A
+        // and C sit at display 1 and 0; answerIndices stores display positions.
+        val multiple = item.copy(
+            options = listOf("C", "A", "B"),
+            optionOrder = listOf(2, 0, 1),
+            answerIndex = 1,
+            answerIndices = listOf(0, 1),
+        )
+        val parts = QuizCloudSpeechParts.answer(multiple, QuizSpeechSettings())
+        assertEquals(listOf("answerText"), parts.map { it.name })
+        assertEquals("A；C", parts[0].cacheText)
+        // Display C (position A, published 2) and A (position B, published 0):
+        // paired in published order, the letters read "B,A" with texts "A；C".
+        assertEquals("B,A", parts[0].letters)
+    }
+
+    @Test
+    fun cloudAnswerLettersFollowTheShuffledScreenOrder() {
+        // Published order 3,4,5 shown as 5,4,3 puts the correct option 4 at
+        // screen position B; another arrangement shows it at position A. QB must
+        // hear the screen letter, and the cache key must differ so a reshuffle
+        // can never replay a clip that announced another letter (2026-12-07).
+        val shownB = item.copy(
+            options = listOf("5", "4", "3"),
+            optionOrder = listOf(2, 1, 0),
+            answerIndex = 1,
+        )
+        val atB = QuizCloudSpeechParts.answer(shownB, QuizSpeechSettings())[0]
+        assertEquals("4", atB.cacheText)
+        assertEquals("B", atB.letters)
+
+        val shownA = item.copy(
+            options = listOf("4", "3", "5"),
+            optionOrder = listOf(1, 0, 2),
+            answerIndex = 0,
+        )
+        val atA = QuizCloudSpeechParts.answer(shownA, QuizSpeechSettings())[0]
+        assertEquals("4", atA.cacheText)
+        assertEquals("A", atA.letters)
+
+        assertNotEquals(QuizTtsCache.keyFor(atB), QuizTtsCache.keyFor(atA))
     }
 
 }

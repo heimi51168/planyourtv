@@ -1748,6 +1748,19 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                         }
                     }
                 },
+                // PHONE-SEAM: on the touch page BACK returns to the previous screen. Before the
+                // notice is accepted there is nowhere behind it inside the parent center, so
+                // respect the key and leave the center instead of swallowing it.
+                onBack = if (ProductTraits.isPhone) {
+                    {
+                        showCloudConsent = false
+                        phoneBindConsentPending = false
+                        consentForHandoff = false
+                        onClose()
+                    }
+                } else {
+                    null
+                },
             )
         }
         // PHONE-SEAM: every prompt in the enable-child chain keeps the same strings and the

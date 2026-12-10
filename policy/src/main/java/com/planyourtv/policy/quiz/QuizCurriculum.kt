@@ -14,10 +14,12 @@ import java.util.Locale
  */
 object QuizCurriculum {
     /**
-     * Bound TVs still depend on the backend whitelist and cloud question bank.
-     * Keep junior selections local-only until those are ready.
+     * Junior (7-9) cloud quiz is enabled: the backend subject whitelist accepts
+     * junior subjects and the question bank ships formal textbooks for every
+     * junior subject (the temporary REF_TV reference edition was retired on
+     * 2026-12-08). An app build with this flag needs that catalogue deployed.
      */
-    const val CLOUD_JUNIOR_READY = false
+    const val CLOUD_JUNIOR_READY = true
 
     private const val RESOURCE = "quiz/curriculum.json"
     private const val SUPPORTED_SCHEMA = 1

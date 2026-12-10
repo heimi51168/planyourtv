@@ -1,13 +1,18 @@
 package app.orchard.tv.policy
 
 import com.planyourtv.quiz.*
+import android.app.Application
 import android.content.Context
-import app.orchard.tv.policy.media.CloudMediaSync
+import app.orchard.tv.apps.LayoutStore
 import app.orchard.tv.policy.media.HostedMediaStore
+import app.orchard.tv.policy.media.PolicyMediaSubject
 import app.orchard.tv.policy.media.PolicyVideoLibrary
+import app.orchard.tv.policy.esc.EscBackSetup
+import app.orchard.tv.policy.web.KidsWallLibraryHost
 import app.orchard.tv.policy.web.ParentWebCenter
 import app.orchard.tv.quiz.TvQuizHost
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import com.planyourtv.log.TvLog
 import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.quiz.QuizUnitCatalog
@@ -15,9 +20,11 @@ import com.planyourtv.quiz.QuizQuestionCache
 import com.planyourtv.quiz.QuizHostHolder
 import com.planyourtv.quiz.QuizOwnershipMigration
 import app.orchard.tv.quiz.QuizRecovery
+import app.orchard.tv.quiz.QuizResultReporter
 import com.planyourtv.quiz.QuizRuntime
 import com.planyourtv.quiz.QuizSeedBank
 import com.planyourtv.runtime.FamilyHub
+import com.planyourtv.web.KidsWallAdmin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,8 +46,26 @@ object PolicyProduct {
 
     private var appContext: Context? = null
 
+    /**
+     * The layout store for the environment currently on screen. Aerial's HomeViewModel reads it
+     * through a getter, so the owner's Home and every child's Home use separate preferences
+     * without a second launcher or an Aerial LayoutStore change.
+     */
+    fun layoutStore(app: Application): LayoutStore = HomeLayoutStores.store(app)
+
+    /**
+     * Commits the pending layout scope while Home arranges. Kept separate from [layoutStore] so
+     * an in-flight action on the old layout can never write the next member's store.
+     */
+    fun commitLayoutScope() {
+        HomeLayoutStores.commit()
+    }
+
     fun install(context: Context) {
         appContext = context.applicationContext
+        // The keyboard-Escape service is product-owned and knows nothing of Aerial's own code;
+        // turn it on with the guard path instead of teaching Aerial files about it.
+        EscBackSetup.ensure(context.applicationContext)
         // The shared quiz stores read the mode and the parent-page session through this seam;
         // install it before any quiz key is resolved.
         QuizHostHolder.install(TvQuizHost)
@@ -79,10 +104,15 @@ object PolicyProduct {
             BuildConfig.VERSION_NAME,
         )
         // Wallpaper and quiz-intro selections are child-mode member settings, not device
-        // settings. The provider lets the media library resolve them without depending on the
-        // runtime; an unready roster keeps the legacy device-wide keys until a member is known.
-        PolicyVideoLibrary.installMemberScope {
-            FamilyHub.state.value.activeUserId.takeIf { it.isNotBlank() }
+        // settings. The product mode is the coordinator's (the runtime can read LOCAL while
+        // the hosted rule guard is active), and the two modes use separate namespaces so a
+        // local roster id and a garden member id can never share a selection.
+        PolicyVideoLibrary.installSubjectScope {
+            if (PolicyModeCoordinator.isCloud()) {
+                PolicyMediaSubject.cloud(PolicyRuntime.state.value.cloudActiveMemberId)
+            } else {
+                PolicyMediaSubject.local(FamilyHub.state.value.activeUserId)
+            }
         }
         // V50 hosted cache. The directory is separate from every local library; installing it
         // only removes interrupted downloads and over-budget member directories.
@@ -90,6 +120,9 @@ object PolicyProduct {
         // The quiz engine reads only this cache. A failure here is logged by the
         // caller at first use (CACHE_UNAVAILABLE); it is never silently replaced.
         QuizQuestionCache.init(context.applicationContext)
+        // Durable result outbox: finished rounds upload from SQLite in the background,
+        // so a network drop only delays the record and never blocks local play.
+        QuizResultReporter.start(context)
         // The shared content rows carry one child's answer state. Adopt the upgraded
         // single-child state, or repair a pointer/state mismatch, before recovery reads it.
         if (familyReady) {
@@ -133,13 +166,24 @@ object PolicyProduct {
             context,
             debugPin = if (BuildConfig.DEBUG) "123456" else null,
         )
-        // After the coordinator so its restored CLOUD choice is readable at install. The sync
-        // only reads mode/member flows from then on and never drives enforcement.
-        if (cloudEnabled) CloudMediaSync.install(context.applicationContext)
+        // The launcher's layout is partitioned by the active child environment. Install after
+        // the coordinator so the first store read already sees the saved policy state; the
+        // observer only moves the pending scope until Home's arrange step commits it.
+        HomeLayoutStores.install(context.applicationContext)
+        // TV-only voice-assistant policy: feed the always-on assistant blocklist into the
+        // runtime. The tablet/phone shell has no TV remote microphone path.
+        if (!ProductTraits.isPhone) PolicyAssistant.install(context.applicationContext)
+        // CloudMediaSync is intentionally not installed: kids wallpaper is configured from
+        // the device-local personalization service and never downloads media through the
+        // uniapp/cloud chain. The class stays for the old hosted cache and rollback only.
         // Stop media an app left playing once the lock desktop is in front.
         LockAudioGate.install(context.applicationContext)
         PolicyLockWatcher.install(context.applicationContext)
         ParentWebCenter.install(context.applicationContext)
+        // The independent children-wallpaper service shares the phone-page server but not the
+        // parent center: each QR scan opens a session bound to one child, and both LOCAL and
+        // CLOUD modes edit that child's own namespaced selections.
+        KidsWallAdmin.install(KidsWallLibraryHost)
         // Ship a usable local bank so the quiz works before an AI key or the
         // network exists. After the coordinator because the durable marker
         // lives in TvStore, which it initializes. The bundled set is now large
@@ -158,6 +202,24 @@ object PolicyProduct {
             runCatching { QuizSeedBank.install(appContext) }
                 .onSuccess { added -> if (added > 0) QuizRuntime.refresh() }
                 .onFailure { error -> TvLog.w("PolicyProduct", "quiz seed import failed", error) }
+            // Read-aloud stays phone-only: it records through the microphone and
+            // scores with Tencent SOE. Every shell bundles the bank asset because
+            // dictation derives its rows from the same file.
+            if (ProductTraits.isPhone) {
+                runCatching { QuizSeedBank.installReadAloud(appContext) }
+                    .onSuccess { added -> if (added > 0) QuizRuntime.refresh() }
+                    .onFailure { error ->
+                        TvLog.w("PolicyProduct", "read-aloud seed import failed", error)
+                    }
+            }
+            // Dictation runs on every shell. A TV has no microphone, but it only
+            // needs to play the prompt and read typed letters from the on-screen
+            // keyboard (remote) or a physical keyboard.
+            runCatching { QuizSeedBank.installDictation(appContext) }
+                .onSuccess { added -> if (added > 0) QuizRuntime.refresh() }
+                .onFailure { error ->
+                    TvLog.w("PolicyProduct", "dictation seed import failed", error)
+                }
         }, "quiz-seed-import").apply {
             isDaemon = true
             start()

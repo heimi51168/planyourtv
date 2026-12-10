@@ -28,4 +28,14 @@ class PolicyAccessPolicyTest {
         assertTrue(policy.isAllowed("com.example.anything"))
         assertTrue(policy.isAllowed("com.example.video"))
     }
+
+    @Test fun productBlocklistAppliesWithoutAnActiveSession() {
+        PolicyRuntime.setProductBlocklist(setOf("com.example.assistant"))
+        try {
+            assertFalse(PolicyRuntime.allowsPackage("com.example.assistant"))
+            assertTrue(PolicyRuntime.allowsPackage("com.example.video"))
+        } finally {
+            PolicyRuntime.setProductBlocklist(emptySet())
+        }
+    }
 }

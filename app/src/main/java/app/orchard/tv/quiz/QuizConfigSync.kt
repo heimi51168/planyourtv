@@ -55,7 +55,7 @@ object QuizConfigSync {
         .put("quizMaxLevels", QuizDeviceCapabilities.MAX_LEVELS)
         .put("quizMaxQuestionsPerRound", QuizDeviceCapabilities.CLOUD_MAX_QUESTIONS)
         .put("quizSupportsRewardProfiles", true)
-        .put("quizSupportsPinyin", false)
+        .put("quizSupportsPinyin", true)
         .put("quizSupportsCheckinGate", true)
         .put("quizSupportsVoiceHold", true)
         .put("quizSupportsExtraHold", true)

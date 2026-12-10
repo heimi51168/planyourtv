@@ -7,29 +7,27 @@ import com.planyourtv.policy.quiz.QuizSession
 /**
  * Exact payout of a round, in seconds.
  *
- * A v6 round — local or cloud — pays the profile frozen at start, so the report
- * shows exactly what the member config promised. The backend recomputes the
- * same formula from the document it owns at settlement time. A v5 record keeps
- * the minute engine it was created with. Null means the record settles
- * elsewhere: cloud v5 rounds stay backend-authoritative and v2/v3/v4 records
- * use the legacy fields handled directly by [QuizChallenge].
+ * A v6 round — local bank or cloud pack — pays the profile frozen at start, so
+ * the report shows exactly what the member config promised and both sides use
+ * the same formula; cloud rounds keep the pack's per-round cap, local rounds
+ * leave that job to the day's quota. A v5 record keeps the minute engine it was
+ * created with, and null means v2/v3/v4 records use the legacy fields handled
+ * directly by [QuizChallenge].
  */
 object QuizSettlement {
     fun earnedSeconds(session: QuizSession): Int? {
         val run = session.run ?: return null
         val profile = session.rewardProfile
-        // Local rounds have no per-round reward cap: the day's quota already limits the
-        // session they can start. Hosted rounds keep the server's cap so both sides agree.
-        val applyCap = QuizChallenge.isCloudSession(session)
         if (session.originSchemaVersion >= 6 && profile != null) {
             return QuizScoringV6.score(
                 session.items,
                 run.submissions,
                 profile,
-                applyCap = applyCap,
+                // 云端题包冻结了主后端的单轮上限，本地题库没有单轮上限（由当日
+                // 额度在启动时收口）；两边只在取包来源上不同，结算口径一致。
+                applyCap = QuizChallenge.isCloudSession(session),
             ).earnedSeconds
         }
-        if (QuizChallenge.isCloudSession(session)) return null
         return when {
             session.originSchemaVersion >= 5 ->
                 QuizScoring.score(

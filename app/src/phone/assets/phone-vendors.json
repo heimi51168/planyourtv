@@ -83,11 +83,13 @@
       "flags": {},
       "manual": [],
       "powerSave": {
-        "support": "candidate",
-        "packages": ["com.oplus.battery", "com.oplus.powermanager"],
+        "support": "unsupported",
+        "packages": [],
         "verifiedOn": [],
-        "reason": "OPPO/realme/OnePlus 的电池管理包尚未在 PlanYourTV 真机验证，暂不自动屏蔽。",
-        "manual": ["设置 → 电池 → 关闭超级省电"]
+        "reason": "ColorOS 14 实测：屏蔽电池管理包不能拦截快捷面板的超级省电入口；快捷设置磁贴改由 QsTileGuard 保活移除（已实测）。",
+        "manual": [
+          "设置 → 电池 → 关闭超级省电（系统设置内的入口仍需手动关闭）"
+        ]
       }
     },
     {

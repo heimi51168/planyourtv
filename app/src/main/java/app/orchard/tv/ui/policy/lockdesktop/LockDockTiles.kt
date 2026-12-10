@@ -94,8 +94,14 @@ internal fun LockDockTiles(
     }
     val maxScrollPx = with(density) { metrics.maxScroll.toPx() }.coerceAtLeast(0f)
     val targetPx = with(density) { metrics.scrollFor(targetRow).toPx() }
-    LaunchedEffect(targetPx, maxScrollPx) {
+    LaunchedEffect(targetPx, maxScrollPx, state.dragLive) {
         state.scroll.updateBounds(0f, maxScrollPx)
+        // PHONE-SEAM: the finger owns the scroll while an icon is picked up, as on Home. The
+        // pick-up takes focus, and retargeting the shelf row here animated the whole layer —
+        // the lifted icon with it — out from under the still finger: a long press "threw" the
+        // icon about three rows above the touch (owner report, 2026-12-05). Home has the same
+        // gate; this dock was missing it. A drag start also cancels an in-flight retarget.
+        if (state.dragLive) return@LaunchedEffect
         if (reducedMotion) {
             state.scroll.snapTo(targetPx)
         } else {

@@ -233,7 +233,9 @@ fun AppTile(
     val dragScale = animateFloatAsState(
         targetValue = when {
             mergeTarget -> 1.12f
-            lifted -> 1.08f
+            // The fold aim is judged at this same size (PhoneLayout.iconOverlapFraction), so
+            // what the fingertip sees is what arms the fold.
+            lifted -> PhoneLayout.dragLiftScale
             else -> 1f
         },
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),

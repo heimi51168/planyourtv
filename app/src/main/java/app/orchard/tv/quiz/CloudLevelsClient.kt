@@ -36,12 +36,18 @@ data class CloudLevel(
     val unavailableReason: String?,
 )
 
-/** QB 当前选中的孩子；`memberId` 用于主后端 quiz-rules。 */
+/**
+ * QB 当前选中的孩子；`memberId` 用于主后端 quiz-rules。
+ *
+ * [grade] 是主后端学业档案（家长在 Web 成员设置里配置的年级）覆盖到 QB 孩子后的值，
+ * 电视只在答题页展示，用于核对题库实际使用的年级。
+ */
 data class CloudLearner(
     val learnerId: Long,
     val memberId: Long?,
     val name: String,
     val selected: Boolean,
+    val grade: Int? = null,
 )
 
 data class CloudLevelsBundle(
@@ -51,6 +57,13 @@ data class CloudLevelsBundle(
     val checkin: JSONObject,
     val revision: String,
     val levelsSource: String,
+    /** QB `learner.grade`；null = 旧题库服务未下发，答题页不展示年级。 */
+    val learnerGrade: Int? = null,
+    /**
+     * 因设备题型能力被整关隐藏的关卡数（电视 = 含朗读的关卡）；null = 旧题库服务未下发，
+     * 电视仍会显示不含数量的通用说明。
+     */
+    val excludedLevelCount: Int? = null,
 )
 
 /** 只映射「是否值得重试」和「凭证/内容是否坏了」，不携带服务器内部细节。 */
@@ -122,6 +135,8 @@ object CloudLevelsClient {
         checkin = JSONObject(),
         revision = "",
         levelsSource = "",
+        learnerGrade = learner.grade,
+        excludedLevelCount = null,
     )
 
     internal fun classify(error: QbClient.QbException): CloudLevelsResult = when {

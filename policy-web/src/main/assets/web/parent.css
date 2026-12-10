@@ -3347,9 +3347,10 @@ body.parent-open #modalRoot { z-index: 70; }
 }
 
 /* ---------------------------------------------------------------------------
-   V56 setup pages: fixed title + tabs, one scrolling column, fixed save bar.
-   The old picker grid is left for the resource library; these pages use large
-   single-column cards so a preview can play inside the card itself.
+   V56 setup pages: fixed title + tabs, one scrolling body, fixed save bar.
+   The cards sit in a two-up grid so a screen shows several choices at once:
+   a phone-shell card is 9:16, and a full-width one was taller than the body.
+   A preview still plays inside its card, just at the smaller cell size.
 --------------------------------------------------------------------------- */
 
 .parent-root.parent-media-config-root { overflow: hidden; }
@@ -3447,13 +3448,14 @@ body.parent-open #modalRoot { z-index: 70; }
 .parent-config-block .parent-switch-row { margin-top: 10px; }
 
 .parent-config-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 12px;
 }
 
 .parent-config-card {
+  min-width: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -3505,12 +3507,12 @@ body.parent-open #modalRoot { z-index: 70; }
   z-index: 3;
   display: grid;
   place-items: center;
-  width: 54px;
-  height: 54px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.52);
   color: #fff;
-  font-size: 21px;
+  font-size: 16px;
   line-height: 1;
   pointer-events: none;
   transform: translate(-50%, -50%);
@@ -3597,6 +3599,17 @@ body.parent-open #modalRoot { z-index: 70; }
   gap: 12px;
   padding: 10px 14px 12px;
 }
+
+/* Half-width grid cells cannot hold the title and the details side by side without
+   truncating both, so they stack. */
+.parent-config-list .parent-config-card-foot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px 10px;
+}
+
+.parent-config-list .parent-config-card-sub { max-width: 100%; }
 
 .parent-config-card-title {
   flex: 1 1 auto;
@@ -4112,3 +4125,14 @@ body.parent-open #modalRoot { z-index: 70; }
 }
 
 body.parent-aerial-open { overflow: hidden; }
+
+/* The phone shell's wallpapers are 9:16 (1080x1920): every media cover, preview and config
+   card follows the same frame, while the TV shell keeps the 16:9 rules above. Only the frame
+   ratio changes here; the same cards, sheets, players and endpoints are reused. */
+body.phone-shell .parent-media-cover,
+body.phone-shell .parent-media-sheet-cover,
+body.phone-shell .parent-media-player,
+body.phone-shell .parent-media-option-cover,
+body.phone-shell .parent-config-card-frame {
+  aspect-ratio: 9 / 16;
+}

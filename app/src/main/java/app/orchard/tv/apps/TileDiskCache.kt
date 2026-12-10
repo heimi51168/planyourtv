@@ -43,7 +43,10 @@ object TileDiskCache {
     private const val ART = 5
 
     fun key(stamp: Long): String =
-        "$stamp|${TileArtFactory.W}|${TileArtFactory.unified}|${Locale.getDefault().toLanguageTag()}|${BuildConfig.VERSION_CODE}|$ART"
+        "$stamp|${TileArtFactory.W}|${TileArtFactory.unified}|${Locale.getDefault().toLanguageTag()}|${BuildConfig.VERSION_CODE}|$ART" +
+            // PHONE-SEAM: the phone home draws each app's own icon where the TV draws Aerial's
+            // tile (AppCatalog), so the two shells must never read each other's files.
+            if (BuildConfig.PHONE_SHELL) "|phone" else ""
 
     private fun file(pkg: String) = File(dir, "$pkg.tile")
 

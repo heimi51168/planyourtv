@@ -279,6 +279,274 @@ class QuizAiAnswerTest {
     }
 
     @Test
+    fun parsesReadAloudItemsOnlyWhenRequested() {
+        val word = JSONObject()
+            .put("type", "read_aloud")
+            .put("prompt", "apple")
+            .put("phonetic", "/ˈæpl/")
+            .put("meaning", "苹果")
+            .put("difficulty", "easy")
+        val parsed = QuizAiClient.parse(
+            envelope("""{"questions":[$word]}"""),
+            request(
+                count = 1,
+                questionType = QuizGeneration.QUESTION_TYPE_READ_ALOUD,
+                difficulty = "easy",
+            ),
+        )
+        assertTrue(parsed is QuizAiClient.Result.Success)
+        val item = (parsed as QuizAiClient.Result.Success).items.single()
+        assertEquals(
+            com.planyourtv.policy.quiz.QuizAnswerKind.READ_ALOUD,
+            item.answerKind,
+        )
+        assertEquals(
+            com.planyourtv.policy.quiz.QuizPresentation.READ_ALOUD,
+            item.presentation,
+        )
+        assertEquals(emptyList<String>(), item.options)
+        assertEquals("easy", item.difficulty)
+        assertEquals(15, item.timeLimitSec)
+        val spec = item.readAloud!!
+        assertEquals("en", spec.language)
+        assertEquals("/ˈæpl/", spec.phonetic)
+        assertEquals("苹果", spec.meaning)
+        assertEquals(
+            com.planyourtv.policy.quiz.QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE,
+            spec.passScore,
+        )
+        assertEquals(8, spec.maxRecordSec)
+
+        // The generation setting is a hard constraint in both directions: a
+        // read-aloud item inside a choice request is dropped, not re-labelled.
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            QuizAiClient.parse(envelope("""{"questions":[$word]}"""), request(count = 1)),
+        )
+    }
+
+    @Test
+    fun readAloudDifficultyControlsTheItemShape() {
+        fun parse(prompt: String, difficulty: String): QuizAiClient.Result =
+            QuizAiClient.parse(
+                envelope(
+                    """{"questions":[{"type":"read_aloud","prompt":"$prompt","phonetic":"/ˈæpl/","meaning":"释义"}]}""",
+                ),
+                request(
+                    count = 1,
+                    questionType = QuizGeneration.QUESTION_TYPE_READ_ALOUD,
+                    difficulty = difficulty,
+                ),
+            )
+
+        val phrase = parse("good morning class", "medium") as QuizAiClient.Result.Success
+        assertEquals(12, phrase.items.single().readAloud!!.maxRecordSec)
+        assertEquals(19, phrase.items.single().timeLimitSec)
+        val sentence = parse("I go to school by bus", "hard") as QuizAiClient.Result.Success
+        assertEquals("hard", sentence.items.single().difficulty)
+        assertEquals(20, sentence.items.single().readAloud!!.maxRecordSec)
+        assertEquals(30, sentence.items.single().timeLimitSec)
+
+        // Words, phrases and sentences stay in their own difficulty lane, and
+        // the English engine cannot score a CJK prompt.
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("apple", "medium"))
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("apple apple", "easy"))
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("苹果", "easy"))
+    }
+
+    @Test
+    fun readAloudRejectsChoiceFieldsAndMissingHints() {
+        fun parse(raw: JSONObject): QuizAiClient.Result = QuizAiClient.parse(
+            envelope("""{"questions":[$raw]}"""),
+            request(
+                count = 1,
+                questionType = QuizGeneration.QUESTION_TYPE_READ_ALOUD,
+                difficulty = "easy",
+            ),
+        )
+        fun base(): JSONObject = JSONObject()
+            .put("type", "read_aloud")
+            .put("prompt", "apple")
+            .put("phonetic", "/ˈæpl/")
+            .put("meaning", "苹果")
+
+        assertTrue(parse(base()) is QuizAiClient.Result.Success)
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().put("options", JSONArray().put("a").put("b"))),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().put("answerLetter", "A")),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().put("difficulty", "medium")),
+        )
+        // Both visible hints are mandatory: a missing phonetic or meaning
+        // leaves the parent and child nothing to review.
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().apply { remove("phonetic") }),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().apply { remove("meaning") }),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(JSONObject().put("type", "read_aloud").put("prompt", "apple")),
+        )
+    }
+
+    @Test
+    fun salvageReadAloudKeepsItemsWithoutOptions() {
+        val content = """{"questions":[
+            {"type":"read_aloud","prompt":"apple","meaning":"苹果"},
+            {"type":"read_aloud","prompt":"pear","meaning":"梨"
+        """.trimIndent()
+        val questions = QuizAiClient.salvageQuestions(content, 5, noOptions = true)!!
+        assertEquals(1, questions.length())
+        assertEquals("apple", questions.getJSONObject(0).getString("prompt"))
+        // The choice-question salvage still requires an options array.
+        assertNull(QuizAiClient.salvageQuestions(content, 5))
+    }
+
+    @Test
+    fun parsesDictationItemsOnlyWhenRequested() {
+        val word = JSONObject()
+            .put("type", "dictation")
+            .put("prompt", "apple")
+            .put("phonetic", "/ˈæpl/")
+            .put("meaning", "苹果")
+            .put("difficulty", "easy")
+        val parsed = QuizAiClient.parse(
+            envelope("""{"questions":[$word]}"""),
+            request(
+                count = 1,
+                questionType = QuizGeneration.QUESTION_TYPE_DICTATION,
+                difficulty = "easy",
+            ),
+        )
+        assertTrue(parsed is QuizAiClient.Result.Success)
+        val item = (parsed as QuizAiClient.Result.Success).items.single()
+        assertEquals(
+            com.planyourtv.policy.quiz.QuizAnswerKind.DICTATION,
+            item.answerKind,
+        )
+        assertEquals(
+            com.planyourtv.policy.quiz.QuizPresentation.DICTATION,
+            item.presentation,
+        )
+        assertEquals("apple", item.prompt)
+        assertEquals(emptyList<String>(), item.options)
+        assertEquals(-1, item.answerIndex)
+        assertEquals("easy", item.difficulty)
+        assertEquals(30, item.timeLimitSec)
+        assertEquals(30, item.recommendedTimeSec)
+        val spec = item.dictation!!
+        assertEquals("en", spec.language)
+        assertEquals("/ˈæpl/", spec.phonetic)
+        assertEquals("苹果", spec.meaning)
+        assertEquals("苹果", item.explanation)
+
+        // The generation setting is a hard constraint in both directions: a
+        // dictation item inside a choice request is dropped, not re-labelled.
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            QuizAiClient.parse(envelope("""{"questions":[$word]}"""), request(count = 1)),
+        )
+    }
+
+    @Test
+    fun dictationDifficultyControlsTheItemShape() {
+        fun parse(prompt: String, difficulty: String): QuizAiClient.Result {
+            val item = JSONObject()
+                .put("type", "dictation")
+                .put("prompt", prompt)
+                .put("phonetic", "/x/")
+                .put("meaning", "释义")
+                .put("difficulty", difficulty)
+            return QuizAiClient.parse(
+                envelope("""{"questions":[$item]}"""),
+                request(
+                    count = 1,
+                    questionType = QuizGeneration.QUESTION_TYPE_DICTATION,
+                    difficulty = difficulty,
+                ),
+            )
+        }
+
+        val word = parse("apple", "easy") as QuizAiClient.Result.Success
+        assertEquals(30, word.items.single().timeLimitSec)
+        val phrase = parse("good morning class", "medium") as QuizAiClient.Result.Success
+        assertEquals(45, phrase.items.single().timeLimitSec)
+        val sentence = parse("I go to school by bus", "hard") as QuizAiClient.Result.Success
+        assertEquals(60, sentence.items.single().timeLimitSec)
+
+        // Words, phrases and sentences stay in their own difficulty lane.
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("apple", "medium"))
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("apple apple", "easy"))
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("苹果", "easy"))
+        // Seeded rows may carry periods; a generated prompt must read as a
+        // spelling, not a sentence.
+        assertEquals(QuizAiClient.Result.Failure("AI_EMPTY"), parse("I go to school.", "hard"))
+    }
+
+    @Test
+    fun dictationRejectsChoiceFieldsAndMissingSpec() {
+        fun parse(raw: JSONObject): QuizAiClient.Result = QuizAiClient.parse(
+            envelope("""{"questions":[$raw]}"""),
+            request(
+                count = 1,
+                questionType = QuizGeneration.QUESTION_TYPE_DICTATION,
+                difficulty = "easy",
+            ),
+        )
+        fun base(): JSONObject = JSONObject()
+            .put("type", "dictation")
+            .put("prompt", "apple")
+            .put("phonetic", "/ˈæpl/")
+            .put("meaning", "苹果")
+            .put("difficulty", "easy")
+
+        assertTrue(parse(base()) is QuizAiClient.Result.Success)
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().put("options", JSONArray().put("a").put("b"))),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().put("answerLetter", "A")),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().put("difficulty", "medium")),
+        )
+        // The phonetic is mandatory for dictation: without it the child only
+        // has the audio and the parent cannot review the batch.
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().apply { remove("phonetic") }),
+        )
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(base().apply { remove("meaning") }),
+        )
+        // A choice item cannot masquerade as a dictation row.
+        assertEquals(
+            QuizAiClient.Result.Failure("AI_EMPTY"),
+            parse(
+                JSONObject()
+                    .put("type", "single")
+                    .put("prompt", "apple")
+                    .put("phonetic", "/x/")
+                    .put("meaning", "苹果"),
+            ),
+        )
+    }
+
+    @Test
     fun fiftyQuestionResponseIsSupported() {
         val questions = (1..50).joinToString(",") { questionJson("q$it").toString() }
         val content = """{"questions":[$questions]}"""
@@ -290,6 +558,7 @@ class QuizAiAnswerTest {
     private fun request(
         count: Int,
         questionType: String = QuizGeneration.QUESTION_TYPE_SINGLE,
+        difficulty: String = "",
     ): QuizAiClient.Request = QuizAiClient.Request(
         count = count,
         options = 4,
@@ -297,7 +566,7 @@ class QuizAiAnswerTest {
         subject = "语文",
         grade = "小学四年级",
         prompt = "第三单元",
-        difficulty = "",
+        difficulty = difficulty,
         points = 1,
         timeLimitSec = 60,
         questionType = questionType,

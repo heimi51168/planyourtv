@@ -95,18 +95,24 @@ internal object PolicyLockWatcher {
      * app with a one-shot lock permit, or an unlimited app may stay in front. Without usage
      * stats, or before the first event arrives, an active lock permit gets the benefit of the
      * doubt: reclaiming it would break the only way into the study app on this TV.
+     *
+     * The app's own visible surface (the phone's children-wallpaper page) counts too: the
+     * activity marks itself, so this needs neither a permit nor usage stats, which a phone
+     * installed over plain adb has.
      */
     private fun lockOwnedAppInFront(context: Context): Boolean {
+        if (LockOwnedSurface.isVisible()) return true
+        val statsReadable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 &&
+            HomeGuardService.usageStatsAllowed(context)
+        val front = if (statsReadable) frontByUsage(context) else null
+        // Aerial may still be the last named activity while the launched app is coming up, and
+        // another activity of this app (the wallpaper page) names the same package. A front
+        // that went away with nothing after it is no surface to keep.
+        if (front != null && !front.closed && front.pkg == context.packageName) return true
         if (!LockLaunchPermit.hasForegroundAllowance()) return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1 ||
-            !HomeGuardService.usageStatsAllowed(context)
-        ) {
-            return true
-        }
-        val front = frontByUsage(context) ?: return true
+        if (!statsReadable) return true
+        if (front == null) return true
         if (front.closed) return false
-        // Aerial may still be the last named activity while the launched app is coming up.
-        if (front.pkg == context.packageName) return true
         return LockLaunchPermit.allowsForeground(front.pkg) ||
             front.pkg in PolicyModeCoordinator.state.value.unlimitedPackages
     }

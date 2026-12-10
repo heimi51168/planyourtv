@@ -15,25 +15,25 @@ import kotlin.math.abs
  * The acceptance contract for policy pictures.
  *
  * A local upload may be JPEG, PNG or WebP. It is decoded with bounds checks first, turned
- * upright, centre-cropped to the TV's 16:9 frame and flattened onto white for transparency, so
- * the stored file is always a single 1920x1080 JPEG without EXIF, GPS or an original filename.
- * Cloud pictures are prepared by the upload tool and are only inspected, never re-encoded: a
- * re-encode would change the SHA-256 the manifest publishes.
+ * upright, centre-cropped to the frame of [PolicyMediaProfile] (16:9 on TV, 9:16 on phone) and
+ * flattened onto white for transparency, so the stored file is always a single JPEG at the
+ * profile size without EXIF, GPS or an original filename. Cloud pictures are prepared by the
+ * upload tool and are only inspected, never re-encoded: a re-encode would change the SHA-256
+ * the manifest publishes.
  *
  * Nothing here trusts an extension or the manifest alone. The magic bytes, dimensions, pixel
- * count and 16:9 frame are all checked before a picture reaches the child wallpaper.
+ * count and frame ratio are all checked before a picture reaches the child wallpaper.
  */
 object PolicyImageValidation {
     /** Raw uploads are allowed to be larger than the stored, normalised picture. */
     const val MAX_UPLOAD_BYTES = 12L * 1024 * 1024
     const val MAX_STORED_BYTES = 4L * 1024 * 1024
-    const val WIDTH = 1920
-    const val HEIGHT = 1080
+    val WIDTH: Int = PolicyMediaProfile.imageWidth
+    val HEIGHT: Int = PolicyMediaProfile.imageHeight
     const val MAX_PIXELS = 40_000_000L
     const val MAX_SOURCE_DIMENSION = 8192
     const val JPEG_QUALITY = 88
     private const val FALLBACK_QUALITY = 80
-    private const val ASPECT_TOLERANCE = 0.03
     private const val HEADER_BYTES = 16
     private const val TAG = "PolicyImageValidation"
 
@@ -43,8 +43,8 @@ object PolicyImageValidation {
     }
 
     /**
-     * Normalises a local upload into [output] as a 1920x1080 JPEG. The caller owns [output] on
-     * success; a partial file is removed on failure.
+     * Normalises a local upload into [output] as a JPEG at the profile frame size. The caller
+     * owns [output] on success; a partial file is removed on failure.
      */
     fun normalize(input: File, output: File): Result {
         val length = input.length()
@@ -127,7 +127,7 @@ object PolicyImageValidation {
             return Result.Rejected("INTRO_IMAGE_INVALID")
         }
         val ratio = width.toDouble() / height
-        if (abs(ratio - 16.0 / 9.0) > ASPECT_TOLERANCE) {
+        if (abs(ratio - PolicyMediaProfile.aspectRatio) > PolicyMediaProfile.ASPECT_TOLERANCE) {
             return Result.Rejected("INTRO_IMAGE_BAD_RATIO")
         }
 

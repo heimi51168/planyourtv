@@ -37,6 +37,13 @@
     <string name="external_unavailable">没有可打开此链接的浏览器。</string>
 
     <string name="device_default_name">电视 %1$d</string>
+    <string name="device_type_parent">家长中心</string>
+    <string name="device_type_personalize">个性化</string>
+    <string name="device_type_suffix">-%1$s</string>
+    <string name="device_entry_label">%1$s-%2$s</string>
+    <string name="device_name_unsupported">电视版本较旧，无法自动读取设备名，可在「我的设备」中重命名。</string>
+    <string name="devices_empty_parent">还没有家长中心入口，扫描电视二维码即可添加。</string>
+    <string name="devices_empty_personalize">还没有个性化入口，请在电视上打开【个性化】后扫码。</string>
     <string name="menu_devices">我的设备</string>
     <string name="devices_title">我的设备</string>
     <string name="devices_add_scan">扫描电视二维码</string>
@@ -51,8 +58,8 @@
     <string name="device_rename_hint">设备名称</string>
     <string name="device_rename_save">保存</string>
     <string name="device_name_required">请输入设备名称。</string>
-    <string name="device_delete_title">移除这台设备？</string>
-    <string name="device_delete_message">“%1$s”将从这台手机中移除，不会更改电视及家长中心设置。</string>
+    <string name="device_delete_title">移除这个入口？</string>
+    <string name="device_delete_message">“%1$s”将从这台手机中移除，不会更改电视及其设置。</string>
     <string name="device_delete_confirm">移除</string>
     <string name="device_delete_cancel">取消</string>
 
@@ -61,7 +68,10 @@
     <string name="update_up_to_date_title">已是最新版本</string>
     <string name="update_failed_message">暂时无法检查更新，请检查网络后重试。</string>
     <string name="update_size_unknown">未知</string>
-    <string name="update_later">稍后</string>
+    <string name="update_later">稍后升级</string>
+    <string name="update_now">立即升级</string>
+    <string name="update_prompt_title">家长端有新版本</string>
+    <string name="update_available_prompt_hint">下载大小：%1$s\n升级不会影响已配对的电视和设置。\n选择「稍后升级」后，7 天后再提醒。</string>
     <string name="update_dismiss">忽略</string>
     <string name="update_dismiss_glyph">×</string>
     <string name="update_banner">发现新版本 %1$s</string>

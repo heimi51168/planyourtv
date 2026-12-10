@@ -37,7 +37,14 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
         private val ROUTE_KEYS = setOf("action", "package", "component", "category")
         private val ROUTE_IDS = RouteKey.entries.map { it.id }.toSet()
         private val FLAG_KEYS = setOf("resetsAccessibilityOnBoot", "requiresBackgroundPopup")
-        private val POWER_SAVE_KEYS = setOf("support", "packages", "verifiedOn", "reason", "manual")
+        private val POWER_SAVE_KEYS = setOf(
+            "support",
+            "packages",
+            "verifiedOn",
+            "models",
+            "reason",
+            "manual",
+        )
 
         fun load(assets: AssetManager, path: String = ASSET_PATH): VendorCatalog {
             val text = assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -204,6 +211,7 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                 )
             val packages = item.requireStringList("packages", context)
             val verifiedOn = item.requireStringList("verifiedOn", context)
+            val models = parseStringList(item.optJSONArray("models"), "$context.models")
             val reason = item.optionalNonEmptyString("reason", context)
             val manual = parseStringList(item.optJSONArray("manual"), "$context.manual")
 
@@ -219,6 +227,11 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                             "$context.verifiedOn must be empty for unsupported",
                         )
                     }
+                    if (models.isNotEmpty()) {
+                        throw IllegalArgumentException(
+                            "$context.models must be empty for unsupported",
+                        )
+                    }
                     if (reason == null) {
                         throw IllegalArgumentException(
                             "$context.reason is required for unsupported",
@@ -229,6 +242,11 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                     if (packages.isEmpty()) {
                         throw IllegalArgumentException(
                             "$context.packages is required for candidate",
+                        )
+                    }
+                    if (models.isNotEmpty()) {
+                        throw IllegalArgumentException(
+                            "$context.models must be empty for candidate",
                         )
                     }
                     if (reason == null) {
@@ -248,12 +266,18 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                             "$context.verifiedOn is required for verified",
                         )
                     }
+                    if (models.isEmpty()) {
+                        throw IllegalArgumentException(
+                            "$context.models is required for verified",
+                        )
+                    }
                 }
             }
             return VendorPowerSave(
                 support = support,
                 packages = packages,
                 verifiedOn = verifiedOn,
+                models = models,
                 reason = reason,
                 manualSteps = manual,
             )

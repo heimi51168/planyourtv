@@ -1,5 +1,9 @@
 package app.orchard.tv.quiz
 
+import com.planyourtv.policy.quiz.QuizAnswerKind
+import com.planyourtv.policy.quiz.QuizDictationSpec
+import com.planyourtv.policy.quiz.QuizPresentation
+import com.planyourtv.policy.quiz.QuizReadAloudSpec
 import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -171,31 +175,246 @@ class CloudQuizClientsTest {
     }
 
     @Test
-    fun runStateItemsCarryTheListenFlagButNeverTheTranscript() {
-        fun itemJson(orderNo: Int, listen: Boolean) = JSONObject()
-            .put("orderNo", orderNo)
-            .put("questionType", "SINGLE")
-            .put("stem", "听录音，选出你所听到的内容。")
-            .put("options", JSONArray(listOf("eight", "nine", "ten")))
-            .put("timeLimitSec", 30)
-            .put("hasListen", listen)
-            .also { if (listen) it.put("listenText", "must not leak into the state") }
+    fun packParserCarriesAnswersAndTheFrozenSettlement() {
+        // 2026-12-08 口径：云端题包就是本地题库 —— 一次取齐题目 + 答案 +
+        // 听力原文 + 冻结结算参数，之后判分与结算完全在设备上完成。
+        val pack = validPackJson()
 
-        val state = JSONObject().put(
-            "items",
-            JSONArray().put(itemJson(1, listen = true)).put(itemJson(2, listen = false)),
-        )
-        val items = CloudRunClient.parseItems(
-            state,
+        val parsed = CloudRunClient.parsePackItems(
+            pack,
             runUid = "run-123",
             expectedStartOrderNo = 1,
-        ).items
+        )
 
-        assertTrue(items[0].hasListen)
-        assertEquals("", items[0].listenText)
-        // A non-listening item stays unflagged even when the field is absent entirely.
-        assertTrue(!items[1].hasListen)
-        assertEquals("", items[1].listenText)
+        assertEquals(2, parsed.items.size)
+        assertTrue(parsed.items.all { it.answerKnown })
+        assertEquals(1, parsed.items[0].answerIndex)
+        // The transcript is part of the offline pack now (it feeds local TTS).
+        assertTrue(parsed.items[0].hasListen)
+        assertEquals("听力原文", parsed.items[0].listenText)
+        assertEquals(0, parsed.items[1].answerIndex)
+        assertEquals(300, parsed.rewardSeconds.easy)
+        assertEquals("", parsed.items[1].listenText)
+        val profile = parsed.rewardProfile()
+        assertEquals(300, profile.correctSeconds.easy)
+        assertEquals(240, profile.correctSeconds.medium)
+        assertEquals(180, profile.correctSeconds.hard)
+        assertEquals(60, profile.penaltySeconds.easy)
+        assertEquals(1_800, profile.maxEarnedSeconds)
+        assertEquals(300, profile.minUnlockSeconds)
+        assertEquals(2, parsed.questionCount)
+        assertEquals(2, parsed.plannedCount)
+        // 10-question budget, none appended yet: another batch is offerable.
+        assertTrue(parsed.canContinueExtra())
+    }
+
+    @Test
+    fun readAloudRoundsCanContinueExtraPractice() {
+        // 2026-12-10 user rule: read-aloud and dictation behave exactly like the
+        // other question kinds at a group end. The paid scoring calls stay
+        // bounded by the frozen extra budget and the family's daily quota.
+        val pack = dictationPack(readAloudItemJson())
+            .put("autoExtraEnabled", true)
+            .put("autoExtraMaxQuestions", 10)
+
+        val parsed = CloudRunClient.parsePackItems(
+            pack,
+            runUid = "run-123",
+            expectedStartOrderNo = 1,
+        )
+
+        assertTrue(parsed.items.single().isReadAloud)
+        assertTrue(parsed.canContinueExtra())
+    }
+
+    @Test
+    fun packParserRejectsAnswersMissingOrOutOfRange() {
+        val missingAnswer = validPackJson()
+        missingAnswer.getJSONArray("items").getJSONObject(0).remove("answerIndex")
+        assertThrows(IOException::class.java) {
+            CloudRunClient.parsePackItems(missingAnswer, runUid = "run-123", expectedStartOrderNo = 1)
+        }
+
+        val outOfRange = validPackJson()
+        outOfRange.getJSONArray("items").getJSONObject(0).put("answerIndex", 9)
+        assertThrows(IOException::class.java) {
+            CloudRunClient.parsePackItems(outOfRange, runUid = "run-123", expectedStartOrderNo = 1)
+        }
+    }
+
+    @Test
+    fun packParserRejectsMissingSettlementParameters() {
+        // 结算参数缺失时整轮显式拒绝：绝不本地补默认值让结算与主后端对不上。
+        val noRewards = validPackJson()
+        noRewards.remove("rewardsSeconds")
+        assertThrows(IOException::class.java) {
+            CloudRunClient.parsePackItems(noRewards, runUid = "run-123", expectedStartOrderNo = 1)
+        }
+
+        val badCount = validPackJson().put("questionCount", 3)
+        assertThrows(IOException::class.java) {
+            CloudRunClient.parsePackItems(badCount, runUid = "run-123", expectedStartOrderNo = 1)
+        }
+
+        val otherRun = validPackJson().put("runUid", "run-999")
+        assertThrows(IOException::class.java) {
+            CloudRunClient.parsePackItems(otherRun, runUid = "run-123", expectedStartOrderNo = 1)
+        }
+    }
+
+    @Test
+    fun packParsesDictationSpellingIntoTheLocalPrompt() {
+        // 云端听写的拼写随题包下发（dictation.answerText），对本地题项是
+        // 「可见答案 + 本地判分」：prompt = 拼写、answerKnown = true、
+        // serverJudged = false，与本地题库听写共用同一套字母槽与判分。
+        val parsed = CloudRunClient.parsePackItems(
+            dictationPack(dictationItemJson()),
+            runUid = "run-123",
+            expectedStartOrderNo = 1,
+        ).items.single()
+
+        assertEquals(QuizAnswerKind.DICTATION, parsed.answerKind)
+        assertEquals(QuizPresentation.DICTATION, parsed.presentation)
+        assertEquals("apple", parsed.prompt)
+        assertTrue(parsed.answerKnown)
+        assertTrue(!parsed.serverJudged)
+        assertTrue(!parsed.hasListen)
+        assertEquals(emptyList<Int>(), parsed.answerIndices)
+        assertEquals(
+            QuizDictationSpec(
+                language = "en",
+                phonetic = "/ˈæpəl/",
+                meaning = "苹果",
+                wordPhonetics = listOf("/ˈæpəl/"),
+            ),
+            parsed.dictation,
+        )
+    }
+
+    @Test
+    fun packParsesPerWordPhoneticsForPhraseDictation() {
+        val item = dictationItemJson().apply {
+            getJSONObject("dictation")
+                .put("phonetic", "")
+                .put("answerText", "red panda")
+                .put("wordPhonetics", JSONArray(listOf("/red/", "/ˈpændə/")))
+        }
+        val parsed = CloudRunClient.parsePackItems(
+            dictationPack(item),
+            runUid = "run-123",
+            expectedStartOrderNo = 1,
+        ).items.single()
+
+        assertEquals("red panda", parsed.prompt)
+        assertEquals(listOf("/red/", "/ˈpændə/"), parsed.dictation?.wordPhonetics)
+    }
+
+    @Test
+    fun packRejectsMalformedPerWordPhonetics() {
+        fun assertRejected(mutate: JSONObject.() -> Unit) {
+            val pack = dictationPack(
+                dictationItemJson().apply { getJSONObject("dictation").apply(mutate) },
+            )
+            assertThrows(QbClient.QbContractException::class.java) {
+                CloudRunClient.parsePackItems(pack, runUid = "run-123", expectedStartOrderNo = 1)
+            }
+        }
+
+        // 逐词音标只有「缺失 = 来源没有数据」与「完整对齐」两种合法形态；
+        // 传了就必须是等长、非空的字符串数组，否则整题显式失败。
+        assertRejected { put("wordPhonetics", "æpəl") }
+        assertRejected { put("wordPhonetics", JSONArray(listOf("/ˈæpəl/", 3))) }
+        assertRejected { put("wordPhonetics", JSONArray(listOf("  "))) }
+        assertRejected { put("wordPhonetics", JSONArray()) }
+        // Two hints for a one-word answer would shift every later word.
+        assertRejected { put("wordPhonetics", JSONArray(listOf("/red/", "/panda/"))) }
+    }
+
+    @Test
+    fun packParsesReadAloudPerWordPhonetics() {
+        val hints = listOf(
+            "/ðiː;ðə/", "/'ləʊtəs/", "/sˈiːdz/", "/ə/", "/'lɪtl/", "/ənd;ænd/", "/raʊnd/",
+        )
+        val parsed = CloudRunClient.parsePackItems(
+            dictationPack(readAloudItemJson()),
+            runUid = "run-123",
+            expectedStartOrderNo = 1,
+        ).items.single()
+
+        assertEquals(QuizAnswerKind.READ_ALOUD, parsed.answerKind)
+        assertEquals(QuizPresentation.READ_ALOUD, parsed.presentation)
+        assertEquals("", parsed.readAloud?.phonetic)
+        assertEquals(hints, parsed.readAloud?.wordPhonetics)
+        assertEquals(
+            QuizReadAloudSpec(
+                language = "en",
+                phonetic = "",
+                meaning = "莲子又小又圆。",
+                passScore = 90,
+                maxRecordSec = 18,
+                wordPhonetics = hints,
+            ),
+            parsed.readAloud,
+        )
+    }
+
+    @Test
+    fun packAllowsReadAloudWithoutPerWordPhonetics() {
+        val item = readAloudItemJson().apply {
+            getJSONObject("readAloud").remove("wordPhonetics")
+        }
+        val parsed = CloudRunClient.parsePackItems(
+            dictationPack(item),
+            runUid = "run-123",
+            expectedStartOrderNo = 1,
+        ).items.single()
+
+        assertEquals(emptyList<String>(), parsed.readAloud?.wordPhonetics)
+    }
+
+    @Test
+    fun packRejectsMalformedReadAloudPerWordPhonetics() {
+        fun assertRejected(mutate: JSONObject.() -> Unit) {
+            val pack = dictationPack(
+                readAloudItemJson().apply { getJSONObject("readAloud").apply(mutate) },
+            )
+            assertThrows(QbClient.QbContractException::class.java) {
+                CloudRunClient.parsePackItems(pack, runUid = "run-123", expectedStartOrderNo = 1)
+            }
+        }
+
+        assertRejected { put("wordPhonetics", "not-an-array") }
+        assertRejected { put("wordPhonetics", JSONArray(listOf("/a/", 3))) }
+        assertRejected { put("wordPhonetics", JSONArray()) }
+        assertRejected { put("wordPhonetics", JSONArray(listOf("/a/"))) }
+        assertRejected {
+            put(
+                "wordPhonetics",
+                JSONArray(listOf("/a/", " ", "/a/", "/a/", "/a/", "/a/", "/a/")),
+            )
+        }
+    }
+
+    @Test
+    fun packRejectsDictationThatLeaksSpellingOrDropsItsSpec() {
+        fun assertRejected(mutate: JSONObject.() -> Unit) {
+            val pack = dictationPack(dictationItemJson().apply(mutate))
+            assertThrows(QbClient.QbContractException::class.java) {
+                CloudRunClient.parsePackItems(pack, runUid = "run-123", expectedStartOrderNo = 1)
+            }
+        }
+
+        assertRejected { put("stem", "apple") }
+        assertRejected { put("options", JSONArray(listOf("apple", "pear"))) }
+        assertRejected { put("hasListen", true) }
+        assertRejected { put("timeLimitSec", 0) }
+        assertRejected { remove("dictation") }
+        assertRejected { getJSONObject("dictation").put("language", "zh") }
+        assertRejected { getJSONObject("dictation").put("meaning", "  ") }
+        // 没有可判分的拼写就只能是契约错误，绝不猜答案或退回服务端判分。
+        assertRejected { getJSONObject("dictation").remove("answerText") }
+        assertRejected { getJSONObject("dictation").put("answerText", "  ") }
+        assertRejected { getJSONObject("dictation").put("answerText", "apple1") }
     }
 
     @Test
@@ -244,6 +463,42 @@ class CloudQuizClientsTest {
         }
     }
 
+    private fun validPackJson(): JSONObject = JSONObject()
+        .put("runUid", "run-123")
+        .put("status", "IN_PROGRESS")
+        .put("questionCount", 2)
+        .put("plannedCount", 2)
+        .put("maxEarnedSeconds", 1_800)
+        .put("minUnlockMinutes", 5)
+        .put("autoExtraEnabled", true)
+        .put("autoExtraMaxQuestions", 10)
+        .put(
+            "rewardsSeconds",
+            JSONObject().put("EASY", 300).put("MEDIUM", 240).put("HARD", 180),
+        )
+        .put(
+            "penaltiesSeconds",
+            JSONObject().put("EASY", 60).put("MEDIUM", 60).put("HARD", 60),
+        )
+        .put(
+            "items",
+            JSONArray()
+                .put(packItemJson(1, listen = true))
+                .put(packItemJson(2, listen = false)),
+        )
+
+    private fun packItemJson(orderNo: Int, listen: Boolean): JSONObject = JSONObject()
+        .put("orderNo", orderNo)
+        .put("questionType", "SINGLE")
+        .put("stem", "听录音，选出你所听到的内容。")
+        .put("options", JSONArray(listOf("eight", "nine", "ten")))
+        .put("answerIndex", if (orderNo == 1) 1 else 0)
+        .put("difficulty", "easy")
+        .put("subject", "ENGLISH")
+        .put("timeLimitSec", 30)
+        .put("hasListen", listen)
+        .also { if (listen) it.put("listenText", "听力原文") }
+
     private fun validResult(): JSONObject = JSONObject()
         .put("learner", JSONObject().put("learnerId", 7).put("memberId", 9).put("name", "小明"))
         .put("levels", JSONArray().put(levelJson(11)))
@@ -287,6 +542,73 @@ class CloudQuizClientsTest {
         .put("difficulty", "easy")
         .put("points", 1)
         .put("timeLimitSec", 60)
+
+    private fun dictationItemJson(): JSONObject = JSONObject()
+        .put("orderNo", 1)
+        .put("questionType", "DICTATION")
+        .put("stem", JSONObject.NULL)
+        .put("options", JSONArray())
+        .put("subject", "ENGLISH")
+        .put("source", "EN_DICTATION")
+        .put("difficulty", "easy")
+        .put("timeLimitSec", 30)
+        .put(
+            "dictation",
+            JSONObject()
+                .put("language", "en")
+                .put("phonetic", "/ˈæpəl/")
+                .put("meaning", "苹果")
+                .put("wordPhonetics", JSONArray(listOf("/ˈæpəl/")))
+                .put("answerText", "apple"),
+        )
+
+    private fun readAloudItemJson(): JSONObject = JSONObject()
+        .put("orderNo", 1)
+        .put("questionType", "READ_ALOUD")
+        .put("stem", "The lotus seeds are little and round.")
+        .put("options", JSONArray())
+        .put("subject", "ENGLISH")
+        .put("source", "EN_READ_ALOUD")
+        .put("difficulty", "hard")
+        .put("timeLimitSec", 20)
+        .put(
+            "readAloud",
+            JSONObject()
+                .put("language", "en")
+                .put("phonetic", "")
+                .put("meaning", "莲子又小又圆。")
+                .put("passScore", 90)
+                .put("maxRecordSec", 18)
+                .put(
+                    "wordPhonetics",
+                    JSONArray(
+                        listOf(
+                            "/ðiː;ðə/", "/'ləʊtəs/", "/sˈiːdz/", "/ə/",
+                            "/'lɪtl/", "/ənd;ænd/", "/raʊnd/",
+                        ),
+                    ),
+                )
+                .put("remainingAttempts", 5),
+        )
+
+    private fun dictationPack(item: JSONObject): JSONObject = JSONObject()
+        .put("runUid", "run-123")
+        .put("status", "IN_PROGRESS")
+        .put("questionCount", 1)
+        .put("plannedCount", 1)
+        .put("maxEarnedSeconds", 1_800)
+        .put("minUnlockMinutes", 5)
+        .put("autoExtraEnabled", false)
+        .put("autoExtraMaxQuestions", 0)
+        .put(
+            "rewardsSeconds",
+            JSONObject().put("EASY", 300).put("MEDIUM", 240).put("HARD", 180),
+        )
+        .put(
+            "penaltiesSeconds",
+            JSONObject().put("EASY", 60).put("MEDIUM", 60).put("HARD", 60),
+        )
+        .put("items", JSONArray().put(item))
 
     @Test
     fun ttsResultAcceptsAStrictPublicMp3Url() {

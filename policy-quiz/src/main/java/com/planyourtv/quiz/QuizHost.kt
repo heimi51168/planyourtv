@@ -23,6 +23,13 @@ interface QuizHost {
      * prompt; a shell without a cloud document source keeps the default false.
      */
     fun cloudQuizSyncing(): Boolean = false
+
+    /**
+     * True when the shell can present read-aloud questions (microphone capture and SOE
+     * scoring). A TV shell keeps the default false and never imports that bank, so it must
+     * not receive a starter level it cannot run.
+     */
+    fun readAloudSupported(): Boolean = false
 }
 
 object QuizHostHolder {

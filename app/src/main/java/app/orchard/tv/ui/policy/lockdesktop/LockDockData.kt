@@ -1,29 +1,33 @@
 package app.orchard.tv.ui.policy.lockdesktop
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import app.orchard.tv.R
+import app.orchard.tv.HomeViewModel
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.policy.HomeLayoutStores
 
 /**
- * Everything both child desktop shells draw: the device's own arrangement store, the policy
- * catalog of the member in front, and the tiles built from the two. The host composes this once,
- * so the TV dock and the phone desktop always agree on the item count and the store they arrange.
+ * Everything both child desktop shells draw: the active environment's Home arrangement, the
+ * policy catalog of the member in front, and the tiles built from the two. The host composes
+ * this once, so the TV dock and the phone desktop always agree on the item count and the
+ * arrangement they rearrange.
  */
 @Stable
 internal class LockDockData(
-    val store: LockDockLayoutStore,
+    val layout: ChildDesktopLayout,
     val catalog: LockDockCatalog,
     val items: List<LockDockItem>,
 )
 
 /**
- * Builds the child desktop's tiles: the fixed actions first, then the saved arrangement filtered
- * to the apps the current member can see. [revision] is bumped by every move or merge so the
- * arrangement is read again.
+ * Builds the child desktop's tiles: the fixed actions first, then the active environment's
+ * arrangement filtered to the apps the current member can see. The item list is read again
+ * whenever Home's arrangement changes, so a move made here, on the launcher or from the parent's
+ * phone shows up in place.
  */
 @Composable
 internal fun rememberLockDockData(
@@ -32,44 +36,30 @@ internal fun rememberLockDockData(
     gatewayEnabled: Boolean,
     studyApps: List<AppEntry>,
     unlimitedApps: List<AppEntry>,
-    revision: Int,
+    vm: HomeViewModel,
 ): LockDockData {
     val context = LocalContext.current
     val catalog = remember(gatewayApps, gatewayEnabled, studyApps, unlimitedApps) {
         buildLockDockCatalog(gatewayApps, gatewayEnabled, studyApps, unlimitedApps)
     }
-    val store = remember(context) { LockDockLayoutStore(context) }
-    return remember(slots, catalog, revision, context) {
-        // The first seed is the policy's own order, which is what the dock has always drawn;
-        // afterwards new apps append and missing ones keep their place.
-        store.arrange(catalog.seed)
+    val activeScope by HomeLayoutStores.activeScope.collectAsState()
+    val layout = remember(vm, activeScope) { HomeChildDesktopLayout(vm, activeScope) }
+    // Read through the port so Compose tracks Home's own state: a move made elsewhere, a folder
+    // edited on the phone page or a policy change all recompose the desktop.
+    val home = layout.home
+    val folderApps = layout.folderApps
+    val items = remember(slots, catalog, home, folderApps) {
         val actions = slots.map { LockDockItem.Action(it, LockDockArt.entry(context, it)) }
         LockDockData(
-            store = store,
+            layout = layout,
             catalog = catalog,
             items = buildLockDockItems(
                 actions,
-                store.visibleHome(catalog.apps.keys),
+                visibleLockSlots(home, folderApps, catalog.apps.keys),
                 catalog,
                 ::lockDockFolderEntry,
             ),
         )
     }
-}
-
-/** A new folder's name, the way Home names one: after the firmware app it folds, else "Folder". */
-internal fun lockDockFolderName(
-    context: Context,
-    store: LockDockLayoutStore,
-    target: AppEntry,
-): String {
-    val base = if (!target.removable && target.source == null) {
-        context.resources.getStringArray(R.array.folder_names)[0]
-    } else {
-        context.getString(R.string.folder_default)
-    }
-    val taken = store.folders().map { it.name }.toSet()
-    return generateSequence(1) { it + 1 }
-        .map { if (it == 1) base else "$base $it" }
-        .first { it !in taken }
+    return items
 }

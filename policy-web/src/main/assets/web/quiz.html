@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#eaf4ff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)">
   <title>家长网页</title>
-  <link rel="stylesheet" href="quiz.css?v=64">
+  <link rel="stylesheet" href="quiz.css?v=65">
   <link rel="stylesheet" href="parent.css?v=65">
 </head>
 <body>
@@ -86,6 +86,12 @@
                     <span class="level-add-title" data-i18n="levelAddPackageTitle"></span>
                   </span>
                 </button>
+                <button id="addReadAloudTemplate" class="level-add-card hidden" type="button">
+                  <span class="level-add-plus" aria-hidden="true">+</span>
+                  <span class="level-add-copy">
+                    <span class="level-add-title" data-i18n="readAloudTemplateAdd"></span>
+                  </span>
+                </button>
               </div>
               <p id="levelMaxHint" class="hint level-max-hint hidden" data-i18n="levelMaxHint"></p>
 
@@ -154,7 +160,15 @@
             </div>
 
             <div class="field">
-              <span class="field-label" data-i18n="scoringTitle"></span>
+              <div class="scoring-head">
+                <span class="field-label" data-i18n="scoringTitle"></span>
+                <div class="unit-switch" role="group" data-i18n-aria="scoringUnitAria">
+                  <button id="scoringUnitMin" class="unit-btn" type="button"
+                          data-scoring-unit="MIN" data-i18n="minutesUnit"></button>
+                  <button id="scoringUnitSec" class="unit-btn" type="button"
+                          data-scoring-unit="SEC" data-i18n="secondsUnit"></button>
+                </div>
+              </div>
               <p class="hint scoring-lead" data-i18n="scoringLead"></p>
               <div class="scoring-grid" role="group" data-i18n-aria="scoringTitle">
                 <span aria-hidden="true"></span>
@@ -183,6 +197,7 @@
                 <button id="resetScoring" class="btn text small" type="button" data-i18n="scoringReset"></button>
               </div>
               <p id="scoringExample" class="hint scoring-example"></p>
+              <p id="scoringUnitHint" class="hint scoring-unit-hint hidden" role="status"></p>
               <p id="scoringWarning" class="hint scoring-warning hidden" role="status"></p>
             </div>
 
@@ -208,6 +223,17 @@
                   <span class="switch-track" aria-hidden="true"></span>
                 </span>
               </label>
+            </div>
+
+            <div id="showPinyinField" class="field hidden">
+              <label class="toggle-row" for="showPinyin">
+                <span class="toggle-title" data-i18n="showPinyinToggle"></span>
+                <span class="switch">
+                  <input id="showPinyin" type="checkbox">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+              <p class="hint" data-i18n="showPinyinHint"></p>
             </div>
 
             <p id="settingsActiveHint" class="hint hidden" data-i18n="settingsActiveHint"></p>
@@ -374,6 +400,9 @@
           <div id="scopeStepDifficulty" class="field scope-step hidden">
             <span class="field-label" data-i18n="scopeDifficulty"></span>
             <div id="scopeDifficultyChips" class="chip-row" role="group" data-i18n-aria="scopeDifficulty"></div>
+            <!-- For reading sources the difficulty is the range; the hint is
+                 filled per type so the mapping is visible next to the chips. -->
+            <p id="scopeDifficultyRangeHint" class="hint hidden"></p>
           </div>
 
           <!-- The type filter is the last step: keep it hidden until the
@@ -382,6 +411,14 @@
             <span class="field-label" data-i18n="levelTypeFilterTitle"></span>
             <div id="courseSourceKindChips" class="chip-row" role="group" data-i18n-aria="levelTypeFilterTitle"></div>
             <p id="courseSourceKindCounts" class="hint" aria-live="polite"></p>
+            <p id="courseSourceDictationHint" class="hint hidden" data-i18n="dictationOnlyPhone"></p>
+          </div>
+
+          <!-- The reading range is picked on the difficulty step; read-aloud
+               only adds its pass score here. -->
+          <div id="readAloudOptionsField" class="field hidden">
+            <label id="readAloudScoreLabel" for="readAloudPassScore" data-i18n="levelReadAloudScoreLabel"></label>
+            <input id="readAloudPassScore" type="number" min="50" max="100" step="1" inputmode="numeric" autocomplete="off">
           </div>
 
           <span id="levelEditorAvailable" class="available"></span>
@@ -749,10 +786,12 @@
           <span class="field-label" id="genQuestionTypeLabel" data-i18n="genQuestionType"></span>
           <div id="genQuestionTypeChips" class="chip-row" role="group"
             aria-labelledby="genQuestionTypeLabel"></div>
-          <p class="hint" data-i18n="genTypeHint"></p>
+          <p id="genTypeHint" class="hint" data-i18n="genTypeHint"></p>
+          <p id="genReadAloudHint" class="hint hidden" data-i18n="genReadAloudHint"></p>
+          <p id="genDictationHint" class="hint hidden" data-i18n="genDictationHint"></p>
         </div>
 
-        <div class="field">
+        <div id="genOptionsField" class="field">
           <span class="field-label" id="genOptionsLabel" data-i18n="genOptions"></span>
           <div id="genOptionsChips" class="chip-row" role="group" aria-labelledby="genOptionsLabel"></div>
         </div>
@@ -770,13 +809,16 @@
             data-i18n-placeholder="genPromptPlaceholder"></textarea>
         </div>
 
-        <label class="toggle-row" for="genAutoAdd">
+        <!-- Generated questions always go straight into the bank. The control
+             is not exposed to parents; keep the node hidden (and checked) so a
+             cached page and its listeners stay harmless. -->
+        <label class="toggle-row hidden" for="genAutoAdd" aria-hidden="true">
           <span class="toggle-copy">
             <span class="toggle-title" data-i18n="genAutoAdd"></span>
             <span class="toggle-hint" data-i18n="genAutoAddHint"></span>
           </span>
           <span class="switch">
-            <input id="genAutoAdd" type="checkbox" checked>
+            <input id="genAutoAdd" type="checkbox" checked disabled>
             <span class="switch-track" aria-hidden="true"></span>
           </span>
         </label>
@@ -956,6 +998,50 @@
           <button id="saveSpeech" class="btn primary" type="button" data-i18n="speechSave"></button>
         </div>
       </section>
+
+      <section id="readAloudKeyPage" class="subpage hidden">
+        <header class="page-head">
+          <button id="backFromReadAloudKey" class="back-btn" type="button" data-i18n-aria="back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <h1 data-i18n="readAloudKeyTitle"></h1>
+        </header>
+
+        <section id="readAloudKeyCard" class="card hidden">
+          <p class="hint" data-i18n="readAloudKeyIntro"></p>
+          <p id="readAloudKeyState" class="hint" role="status"></p>
+          <p id="readAloudKeyHint" class="hint hidden" data-i18n="readAloudKeyLoopbackOnly"></p>
+          <div id="readAloudKeyForm">
+            <div class="field-stack">
+              <div>
+                <label for="readAloudAppId" data-i18n="readAloudAppIdLabel"></label>
+                <input id="readAloudAppId" type="text" autocomplete="off" spellcheck="false">
+              </div>
+              <div>
+                <label for="readAloudSecretId" data-i18n="readAloudSecretIdLabel"></label>
+                <input id="readAloudSecretId" type="password" autocomplete="off" spellcheck="false">
+              </div>
+              <div>
+                <label for="readAloudSecretKey" data-i18n="readAloudSecretKeyLabel"></label>
+                <input id="readAloudSecretKey" type="password" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <p id="readAloudKeyStoredHint" class="hint hidden"></p>
+            <label class="check">
+              <input id="readAloudConsent" type="checkbox">
+              <span data-i18n="readAloudConsentLabel"></span>
+            </label>
+            <p id="readAloudConsentHint" class="hint warn"></p>
+            <p id="readAloudKeyError" class="error" role="alert"></p>
+            <p id="readAloudKeyOk" class="ok" role="status"></p>
+            <div class="inline-actions">
+              <button id="saveReadAloudKey" class="btn primary" type="button" data-i18n="readAloudKeySave"></button>
+              <button id="testReadAloudKey" class="btn secondary" type="button" data-i18n="readAloudKeyTest"></button>
+              <button id="clearReadAloudKey" class="btn text" type="button" data-i18n="readAloudKeyClear"></button>
+            </div>
+          </div>
+        </section>
+      </section>
     </section>
   </main>
 
@@ -1115,7 +1201,7 @@
 
   <div id="parentCenterRoot" class="parent-root hidden"></div>
 
-  <script src="parent.js?v=68"></script>
-  <script src="quiz.js?v=70"></script>
+  <script src="parent.js?v=69"></script>
+  <script src="quiz.js?v=72"></script>
 </body>
 </html>

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
@@ -82,9 +83,13 @@ import androidx.compose.ui.unit.sp
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
+import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phoneShortLandscape
 import app.orchard.tv.ui.phoneWindowSize
 import com.planyourtv.runtime.PolicyInstalledApps
+import app.orchard.tv.ui.components.PhoneModalCard
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
@@ -104,6 +109,7 @@ import com.planyourtv.policy.UnlockRoutePlan
 import com.planyourtv.policy.UnlockRouteReason
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // The member sheet's corner, so a route choice and the face sheet read as the same surface.
@@ -290,6 +296,25 @@ internal fun PolicyUnlockChoiceOverlay(
     val study = plan.studyReward
     val direct = plan.direct
     val fruit = plan.fruit
+    // PHONE-SEAM: the route sheet sizes itself from the real window on a phone or pad.
+    // The card may take 88% of the height; the list gets whatever is left after the
+    // title, footer notice and Back pill, so a normal route set fits without scrolling
+    // on a portrait screen and only a short landscape window scrolls. TV keeps the
+    // original 500dp card and 300dp list caps.
+    val phone = ProductTraits.isPhone
+    val (_, windowHeight) = phoneWindowSize()
+    val cardMaxHeight = if (phone) {
+        windowHeight * PhoneLayout.overlayMaxHeightFraction
+    } else {
+        500.dp
+    }
+    // The route list leaves room for the title/badge and the fixed footer (notice +
+    // Back pill); otherwise a long study list pushes the Back button out of the card.
+    val routeListMaxHeight = if (phone) {
+        (cardMaxHeight - 240.dp).coerceAtLeast(120.dp)
+    } else {
+        300.dp
+    }
     val restBlocked = restNotice != null
     val windowBlocked = windowClosed
     // A TV input is not a study target: the route stays visible so the child sees why, but it
@@ -509,7 +534,7 @@ internal fun PolicyUnlockChoiceOverlay(
         Box(
             Modifier
                 .widthIn(max = 520.dp)
-                .heightIn(max = 500.dp)
+                .heightIn(max = cardMaxHeight)
                 // A tap on the card must not fall through to the scrim and dismiss the choice.
                 .consumeTaps()
                 .graphicsLayer {
@@ -567,7 +592,7 @@ internal fun PolicyUnlockChoiceOverlay(
                         // The rows keep the height they need; only a long list scrolls. The
                         // centred card is 500 dp tall at most, leaving room for the title and
                         // the Back button even when an error line is showing.
-                        .heightIn(max = 300.dp)
+                        .heightIn(max = routeListMaxHeight)
                         .verticalScroll(routeScroll),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -821,6 +846,11 @@ internal fun PolicyFruitExchangeOverlay(
         selected = selected.coerceIn(1, limit)
     }
     val phone = ProductTraits.isPhone
+    // PHONE-SEAM: the phone and pad face is a ± stepper with an explicit exchange button, so
+    // a fingertip sliding on the sheet can never spend fruits. TV keeps its whole-fruit wheel
+    // and its D-pad handling untouched.
+    val tablet = phone && phoneIsTablet()
+    val dense = phone && phoneShortLandscape()
     val focus = remember { FocusRequester() }
     var wheelFocused by remember { mutableStateOf(false) }
     val canExchange = maxFruits >= 1
@@ -848,9 +878,12 @@ internal fun PolicyFruitExchangeOverlay(
     )
     val cardEnter = if (reducedMotion) 1f else enter
     BackHandler { onBack() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { focus.requestFocus() }
+    LaunchedEffect(phone) {
+        // The phone face holds no focusable column; its buttons request focus themselves.
+        if (!phone) {
+            withFrameNanos { }
+            runCatching { focus.requestFocus() }
+        }
     }
     Box(
         Modifier
@@ -861,7 +894,10 @@ internal fun PolicyFruitExchangeOverlay(
     ) {
         Box(
             Modifier
-                .widthIn(max = 460.dp)
+                .then(
+                    if (phone) Modifier.padding(horizontal = PhoneLayout.sheetMargin) else Modifier,
+                )
+                .widthIn(max = if (tablet) 520.dp else 460.dp)
                 .consumeTaps()
                 .graphicsLayer {
                     alpha = cardEnter
@@ -874,59 +910,82 @@ internal fun PolicyFruitExchangeOverlay(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 18.dp)
-                    .focusRequester(focus)
-                    .onFocusChanged { wheelFocused = it.isFocused }
-                    .onPreviewKeyEvent { event ->
-                        // Consume both key-down and key-up for every D-pad direction: Compose's
-                        // default focus search otherwise runs on the key-up and hands focus to
-                        // the desktop behind this modal.
-                        when (event.nativeKeyEvent.keyCode) {
-                            NativeKeyEvent.KEYCODE_DPAD_UP,
-                            NativeKeyEvent.KEYCODE_DPAD_RIGHT,
-                            -> {
-                                if (event.type == KeyEventType.KeyDown) {
-                                    val step = when {
-                                        event.nativeKeyEvent.repeatCount >= 16 -> 10
-                                        event.nativeKeyEvent.repeatCount >= 8 -> 5
-                                        event.nativeKeyEvent.repeatCount >= 3 -> 2
-                                        else -> 1
+                    .then(
+                        if (phone) {
+                            Modifier
+                                .heightIn(max = phoneWindowSize().second - 24.dp)
+                                .verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(
+                        horizontal = if (dense) 18.dp else 22.dp,
+                        vertical = if (dense) 14.dp else 18.dp,
+                    )
+                    .then(
+                        if (phone) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .focusRequester(focus)
+                                .onFocusChanged { wheelFocused = it.isFocused }
+                                .onPreviewKeyEvent { event ->
+                                    // Consume both key-down and key-up for every D-pad direction:
+                                    // Compose's default focus search otherwise runs on the key-up
+                                    // and hands focus to the desktop behind this modal.
+                                    // Down/Right walk the wheel to the row below it — the larger
+                                    // count; Up/Left walk back to the smaller one. This follows the
+                                    // wheel's visual order (smaller above, larger below), so the
+                                    // keys move with the digits.
+                                    when (event.nativeKeyEvent.keyCode) {
+                                        NativeKeyEvent.KEYCODE_DPAD_DOWN,
+                                        NativeKeyEvent.KEYCODE_DPAD_RIGHT,
+                                        -> {
+                                            if (event.type == KeyEventType.KeyDown) {
+                                                val step = when {
+                                                    event.nativeKeyEvent.repeatCount >= 16 -> 10
+                                                    event.nativeKeyEvent.repeatCount >= 8 -> 5
+                                                    event.nativeKeyEvent.repeatCount >= 3 -> 2
+                                                    else -> 1
+                                                }
+                                                selected = (selected + step).coerceAtMost(limit)
+                                            }
+                                            true
+                                        }
+                                        NativeKeyEvent.KEYCODE_DPAD_UP,
+                                        NativeKeyEvent.KEYCODE_DPAD_LEFT,
+                                        -> {
+                                            if (event.type == KeyEventType.KeyDown) {
+                                                val step = when {
+                                                    event.nativeKeyEvent.repeatCount >= 16 -> 10
+                                                    event.nativeKeyEvent.repeatCount >= 8 -> 5
+                                                    event.nativeKeyEvent.repeatCount >= 3 -> 2
+                                                    else -> 1
+                                                }
+                                                selected = (selected - step).coerceAtLeast(1)
+                                            }
+                                            true
+                                        }
+                                        NativeKeyEvent.KEYCODE_DPAD_CENTER,
+                                        NativeKeyEvent.KEYCODE_ENTER,
+                                        NativeKeyEvent.KEYCODE_NUMPAD_ENTER,
+                                        -> {
+                                            if (event.type == KeyEventType.KeyDown &&
+                                                event.nativeKeyEvent.repeatCount == 0 &&
+                                                canExchange && !submitting
+                                            ) {
+                                                onExchange(selected)
+                                            }
+                                            true
+                                        }
+                                        else -> false
                                     }
-                                    selected = (selected + step).coerceAtMost(limit)
                                 }
-                                true
-                            }
-                            NativeKeyEvent.KEYCODE_DPAD_DOWN,
-                            NativeKeyEvent.KEYCODE_DPAD_LEFT,
-                            -> {
-                                if (event.type == KeyEventType.KeyDown) {
-                                    val step = when {
-                                        event.nativeKeyEvent.repeatCount >= 16 -> 10
-                                        event.nativeKeyEvent.repeatCount >= 8 -> 5
-                                        event.nativeKeyEvent.repeatCount >= 3 -> 2
-                                        else -> 1
-                                    }
-                                    selected = (selected - step).coerceAtLeast(1)
-                                }
-                                true
-                            }
-                            NativeKeyEvent.KEYCODE_DPAD_CENTER,
-                            NativeKeyEvent.KEYCODE_ENTER,
-                            NativeKeyEvent.KEYCODE_NUMPAD_ENTER,
-                            -> {
-                                if (event.type == KeyEventType.KeyDown &&
-                                    event.nativeKeyEvent.repeatCount == 0 &&
-                                    canExchange && !submitting
-                                ) {
-                                    onExchange(selected)
-                                }
-                                true
-                            }
-                            else -> false
-                        }
-                    }
-                    .semantics { contentDescription = selectedLabel }
-                    .focusable(),
+                                .semantics { contentDescription = selectedLabel }
+                                .focusable()
+                        },
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 BasicText(
@@ -947,7 +1006,7 @@ internal fun PolicyFruitExchangeOverlay(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (phone && dense) 6.dp else 10.dp))
                 BasicText(
                     if (accountName != null) {
                         stringResource(
@@ -969,89 +1028,105 @@ internal fun PolicyFruitExchangeOverlay(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(4.dp))
-                BasicText(
-                    "▲",
-                    style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.35f)),
-                )
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(220.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        for (offset in -2..2) {
-                            val item = selected + offset
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .then(
-                                        // PHONE-SEAM: a touch screen taps a visible row to
-                                        // move the wheel there; TV keeps the D-pad keys.
-                                        if (phone) {
-                                            Modifier.clickable(
-                                                enabled = item in 1..limit && !submitting,
-                                            ) { selected = item }
-                                        } else {
+                if (phone) {
+                    // PHONE-SEAM: one big number plate between two round buttons. A tap changes
+                    // the count by one; a hold repeats. The destructive action is the separate
+                    // exchange button below, so no swipe or mis-tap on the plate can spend fruit.
+                    Spacer(Modifier.height(if (dense) 8.dp else 12.dp))
+                    FruitStepper(
+                        selected = selected,
+                        limit = limit,
+                        minutes = selectedMinutes,
+                        enabled = !submitting,
+                        plateHeight = if (tablet) 112.dp else if (dense) 88.dp else 96.dp,
+                        buttonSize = if (tablet) 64.dp else if (dense) 52.dp else 56.dp,
+                        onStep = { delta ->
+                            val next = (selected + delta).coerceIn(1, limit)
+                            if (next == selected) {
+                                false
+                            } else {
+                                selected = next
+                                true
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(if (dense) 8.dp else 10.dp))
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(
+                        "▲",
+                        style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.35f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            for (offset in -2..2) {
+                                val item = selected + offset
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (offset == 0) {
+                                        Box(
                                             Modifier
-                                        },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (offset == 0) {
-                                    Box(
-                                        Modifier
-                                            .width(230.dp)
-                                            .height(40.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            // The plate is the wheel's focus feedback too: a
-                                            // lost focus dims it instead of looking active.
-                                            .background(
-                                                if (wheelFocused) Palette.Focus else Palette.FillStrong
-                                            ),
-                                    )
-                                }
-                                if (item in 1..limit) {
-                                    BasicText(
-                                        stringResource(R.string.policy_fruit_count, item),
-                                        style = when (offset) {
-                                            0 -> Type.LargeTitle.copy(
-                                                fontSize = 26.sp,
-                                                color = if (wheelFocused) {
-                                                    Palette.OnFocus
-                                                } else {
-                                                    Palette.Label
-                                                },
-                                            )
-                                            -1, 1 -> Type.Title.copy(
-                                                fontSize = 17.sp,
-                                                color = Palette.Label.copy(alpha = 0.55f),
-                                            )
-                                            else -> Type.Title.copy(
-                                                fontSize = 15.sp,
-                                                color = Palette.Label.copy(alpha = 0.28f),
-                                            )
-                                        },
-                                        maxLines = 1,
-                                    )
+                                                .width(230.dp)
+                                                .height(40.dp)
+                                                .clip(RoundedCornerShape(20.dp))
+                                                // The plate is the wheel's focus feedback too: a
+                                                // lost focus dims it instead of looking active.
+                                                .background(
+                                                    if (wheelFocused) Palette.Focus else Palette.FillStrong
+                                                ),
+                                        )
+                                    }
+                                    if (item in 1..limit) {
+                                        BasicText(
+                                            stringResource(R.string.policy_fruit_count, item),
+                                            style = when (offset) {
+                                                0 -> Type.LargeTitle.copy(
+                                                    fontSize = 26.sp,
+                                                    color = if (wheelFocused) {
+                                                        Palette.OnFocus
+                                                    } else {
+                                                        Palette.Label
+                                                    },
+                                                )
+                                                -1, 1 -> Type.Title.copy(
+                                                    fontSize = 17.sp,
+                                                    color = Palette.Label.copy(alpha = 0.55f),
+                                                )
+                                                else -> Type.Title.copy(
+                                                    fontSize = 15.sp,
+                                                    color = Palette.Label.copy(alpha = 0.28f),
+                                                )
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    BasicText(
+                        "▼",
+                        style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.35f)),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    BasicText(
+                        stringResource(R.string.policy_fruit_minutes, selectedMinutes),
+                        style = Type.Title.copy(
+                            color = Palette.Label,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
-                BasicText(
-                    "▼",
-                    style = Type.Caption.copy(color = Palette.Label.copy(alpha = 0.35f)),
-                )
-                Spacer(Modifier.height(4.dp))
-                BasicText(
-                    stringResource(R.string.policy_fruit_minutes, selectedMinutes),
-                    style = Type.Title.copy(
-                        color = Palette.Label,
-                        textAlign = TextAlign.Center,
-                    ),
-                )
-                Spacer(Modifier.height(8.dp))
                 BasicText(
                     hint(
                         if (canExchange) {
@@ -1101,37 +1176,29 @@ internal fun PolicyFruitExchangeOverlay(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (phone && dense) 10.dp else 12.dp))
                 if (phone) {
-                    // PHONE-SEAM: no OK/Back keys exist on a touch screen, so the same two
-                    // actions become buttons. TV keeps its key hints.
-                    val buttonWidth =
-                        (minOf(460.dp, phoneWindowSize().first) - 22.dp * 2 - 12.dp) / 2
+                    // PHONE-SEAM: the way out stays a compact secondary pill; the exchange is
+                    // an explicit primary button that fills the rest of the row, so a missed
+                    // tap lands on nothing destructive.
                     Row(
-                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LockButton(
-                            label = stringResource(
-                                if (submitting) {
-                                    R.string.policy_fruit_submitting_hint
-                                } else {
-                                    R.string.policy_fruit_confirm
-                                },
-                            ),
-                            onClick = {
-                                if (canExchange && !submitting) onExchange(selected)
-                            },
-                            width = buttonWidth,
+                        FruitFooterButton(
+                            label = stringResource(R.string.policy_fruit_cancel),
+                            primary = false,
+                            enabled = !submitting,
+                            onClick = onBack,
+                        )
+                        FruitFooterButton(
+                            label = stringResource(R.string.policy_fruit_confirm),
                             primary = true,
                             enabled = canExchange && !submitting,
-                        )
-                        LockButton(
-                            label = stringResource(R.string.policy_fruit_cancel),
-                            onClick = onBack,
-                            width = buttonWidth,
-                            enabled = !submitting,
+                            onClick = { onExchange(selected) },
+                            fill = true,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 } else {
@@ -1165,6 +1232,198 @@ internal fun PolicyFruitExchangeOverlay(
                     }
                 }
             }
+        }
+    }
+}
+
+
+// PHONE-SEAM: the fruit sheet keeps one light material for its controls, so the count reads as
+// a light plate with white round keys and the exchange action is the one pure-white pill on the
+// dark sheet. Green stays out of the sheet — it is reserved for TV focus elsewhere.
+private val FruitStepperPlate = Color(0xFFE5E5EA)
+private val FruitStepperButton = Color(0xFFFFFFFF)
+private val FruitStepperButtonPressed = Color(0xFFD6D6DC)
+private val FruitStepperButtonBound = Color(0xFFF2F2F5)
+private val FruitExchangeButton = Color(0xFFFFFFFF)
+private val FruitExchangeButtonPressed = Color(0xFFE3E3E8)
+
+/**
+ * PHONE-SEAM: the fruit count as a stepper. A tap moves one fruit, a hold repeats; the plate
+ * itself is inert, so sliding a finger across the sheet never changes or spends anything.
+ */
+@Composable
+private fun FruitStepper(
+    selected: Int,
+    limit: Int,
+    minutes: Int,
+    enabled: Boolean,
+    plateHeight: Dp,
+    buttonSize: Dp,
+    /** Applies a delta and returns whether the count actually moved. */
+    onStep: (Int) -> Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(plateHeight)
+            .clip(RoundedCornerShape(18.dp))
+            .background(FruitStepperPlate)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FruitStepButton(
+            label = stringResource(R.string.policy_fruit_decrease),
+            glyph = "−",
+            enabled = enabled,
+            atBound = selected <= 1,
+            size = buttonSize,
+            onStep = { onStep(-1) },
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicText(
+                stringResource(R.string.policy_fruit_count, selected),
+                style = Type.LargeTitle.copy(
+                    fontSize = 30.sp,
+                    color = Palette.OnFocus,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            BasicText(
+                stringResource(R.string.policy_fruit_minutes, minutes),
+                style = Type.Caption.copy(
+                    color = Palette.OnFocus.copy(alpha = 0.55f),
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+            )
+        }
+        FruitStepButton(
+            label = stringResource(R.string.policy_fruit_increase),
+            glyph = "+",
+            enabled = enabled,
+            atBound = selected >= limit,
+            size = buttonSize,
+            onStep = { onStep(1) },
+        )
+    }
+}
+
+/**
+ * One round button of [FruitStepper]. A tap steps once (Pressable's own click sound); holding
+ * past 420ms repeats every 85ms with a tick per step, and the release no longer steps again.
+ * At an end the button stays tappable but fades, so its enabled state never flips mid-press.
+ */
+@Composable
+private fun FruitStepButton(
+    label: String,
+    glyph: String,
+    enabled: Boolean,
+    atBound: Boolean,
+    size: Dp,
+    onStep: () -> Boolean,
+) {
+    val step by rememberUpdatedState(onStep)
+    var repeated by remember { mutableStateOf(false) }
+    Pressable(
+        onClick = { if (!repeated) step() },
+        enabled = enabled,
+        focusedScale = 1f,
+        label = label,
+    ) { state ->
+        LaunchedEffect(state.pressed) {
+            repeated = false
+            if (state.pressed) {
+                delay(420)
+                while (true) {
+                    if (!step()) break
+                    repeated = true
+                    Sounds.select()
+                    delay(85)
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        state.pressed -> FruitStepperButtonPressed
+                        atBound -> FruitStepperButtonBound
+                        else -> FruitStepperButton
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                glyph,
+                style = Type.Title.copy(
+                    fontSize = 28.sp,
+                    color = if (atBound) {
+                        Palette.OnFocus.copy(alpha = 0.25f)
+                    } else {
+                        Palette.OnFocus
+                    },
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * PHONE-SEAM: a pill in the fruit sheet's footer. The primary pill is the single exchange
+ * action and fills the rest of the row; the secondary one is the way out.
+ */
+@Composable
+private fun FruitFooterButton(
+    label: String,
+    primary: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    fill: Boolean = false,
+) {
+    Pressable(
+        onClick = onClick,
+        enabled = enabled,
+        focusedScale = 1f,
+        modifier = modifier,
+    ) { state ->
+        val background = when {
+            !enabled -> Palette.Fill.copy(alpha = 0.55f)
+            primary && state.pressed -> FruitExchangeButtonPressed
+            primary -> FruitExchangeButton
+            state.pressed -> Palette.FillStrong
+            else -> Palette.Fill
+        }
+        Box(
+            modifier = Modifier
+                .then(if (fill) Modifier.fillMaxWidth() else Modifier)
+                .height(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(background)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                label,
+                style = Type.Callout.copy(
+                    color = when {
+                        !enabled -> Palette.SecondaryLabel
+                        primary -> Palette.OnFocus
+                        else -> Palette.Label
+                    },
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1478,13 +1737,25 @@ private fun ChoiceBackRow(
     focusRequester: FocusRequester,
     onKey: (KeyEvent) -> Boolean,
 ) {
+    // PHONE-SEAM: the sheet's bottom action follows the member sheet's close pill — the
+    // fixed 48dp bar on TV, widened on a phone or pad with a 16sp label. Never the compact
+    // pill: every other dialog action on TV keeps this size.
+    val phone = ProductTraits.isPhone
+    val width = when {
+        !phone -> 200.dp
+        phoneIsTablet() -> 240.dp
+        else -> 200.dp
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         LockButton(
             label = stringResource(R.string.policy_back),
             onClick = onClick,
-            width = 200.dp,
+            width = width,
             focusRequester = focusRequester,
             primary = true,
+            height = 48.dp,
+            labelStyle = if (phone) Type.Headline.copy(fontSize = 16.sp) else Type.Headline,
+            compactPill = false,
             onKey = onKey,
         )
     }
@@ -1853,59 +2124,91 @@ private fun FocusExitPrompt(
     ) {
         PolicyParentBackdrop()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
-        // PHONE-SEAM: the TV card is a fixed 640dp plate. A phone takes the window width,
-        // and the two answers stack because they cannot sit side by side on it.
-        val phone = ProductTraits.isPhone
-        Column(
-            modifier = Modifier
-                .width(
-                    if (phone) {
-                        phoneWindowSize().first - PhoneLayout.sheetMargin * 2
-                    } else {
-                        640.dp
-                    },
+        // PHONE-SEAM: the TV card is a fixed 640dp plate. A phone takes the centered modal
+        // frame every other touch dialog wears — capped at dialogMaxWidth on tablets and
+        // landscape windows — and keeps its two answers side by side. A card that claimed
+        // the whole window width left the short labels floating in empty glass.
+        if (ProductTraits.isPhone) {
+            val (windowWidth, _) = phoneWindowSize()
+            val cardWidth = minOf(
+                PhoneLayout.dialogMaxWidth,
+                windowWidth - PhoneLayout.overlayMargin * 2,
+            )
+            // PhoneModalCard pads the card 20dp on each side; the two pills split the rest.
+            val actionWidth = ((cardWidth - 40.dp) - 16.dp) / 2
+            val actionFont = when {
+                actionWidth >= 200.dp -> 17.sp
+                actionWidth >= 110.dp -> 16.sp
+                else -> 15.sp
+            }
+            PhoneModalCard(onDismiss = onCancel) {
+                BasicText(
+                    stringResource(R.string.policy_focus_study_exit_title),
+                    style = Type.Title.copy(fontSize = 24.sp, textAlign = TextAlign.Center),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                .liquidGlass(StudyEarnCorner)
-                .padding(horizontal = 36.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText(
-                stringResource(R.string.policy_focus_study_exit_title),
-                style = Type.Title.copy(fontSize = 24.sp, textAlign = TextAlign.Center),
-            )
-            Spacer(Modifier.height(12.dp))
-            BasicText(
-                stringResource(R.string.policy_focus_study_exit_body),
-                style = Type.Body.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier.widthIn(max = 540.dp),
-            )
-            Spacer(Modifier.height(22.dp))
-            if (phone) {
-                // PHONE-SEAM: 180dp + 168dp side by side overflow a phone card; stack them.
-                val width = phoneWindowSize().first - PhoneLayout.sheetMargin * 2 - 36.dp * 2
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Spacer(Modifier.height(12.dp))
+                BasicText(
+                    stringResource(R.string.policy_focus_study_exit_body),
+                    style = Type.Body.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
                     LockButton(
                         label = stringResource(R.string.policy_focus_study_continue),
                         onClick = onCancel,
-                        width = width,
+                        width = actionWidth,
                         focusRequester = cancelFocus,
                         primary = true,
+                        height = 48.dp,
+                        labelStyle = Type.Headline.copy(fontSize = actionFont),
+                        compactPill = false,
                         onKey = linearDpadFocus(previous = confirmFocus, next = confirmFocus),
                     )
                     LockButton(
                         label = stringResource(R.string.policy_focus_study_exit_confirm),
                         onClick = onConfirm,
-                        width = width,
-                        accent = true,
+                        width = actionWidth,
                         focusRequester = confirmFocus,
+                        accent = true,
+                        height = 48.dp,
+                        labelStyle = Type.Headline.copy(fontSize = actionFont),
+                        compactPill = false,
                         onKey = linearDpadFocus(previous = cancelFocus, next = cancelFocus),
                     )
                 }
-            } else {
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .width(640.dp)
+                    .liquidGlass(StudyEarnCorner)
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BasicText(
+                    stringResource(R.string.policy_focus_study_exit_title),
+                    style = Type.Title.copy(fontSize = 24.sp, textAlign = TextAlign.Center),
+                )
+                Spacer(Modifier.height(12.dp))
+                BasicText(
+                    stringResource(R.string.policy_focus_study_exit_body),
+                    style = Type.Body.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.widthIn(max = 540.dp),
+                )
+                Spacer(Modifier.height(22.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     LockButton(
                         label = stringResource(R.string.policy_focus_study_continue),

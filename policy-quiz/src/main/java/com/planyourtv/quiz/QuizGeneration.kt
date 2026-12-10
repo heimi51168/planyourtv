@@ -38,10 +38,21 @@ object QuizGeneration {
     const val QUESTION_TYPE_SINGLE = "single"
     const val QUESTION_TYPE_MULTIPLE = "multiple"
     const val QUESTION_TYPE_MIXED = "mixed"
+    // Read-aloud and dictation generation are English-only and follow the
+    // selected English stage/unit. The phone-only read-aloud runtime provides
+    // the SOE scoring key; the seed bank remains a PEP/review preset pool, but
+    // AI and imported rows can fill any English scope a level draws from.
+    const val QUESTION_TYPE_READ_ALOUD = "read_aloud"
+    const val QUESTION_TYPE_DICTATION = "dictation"
+    const val READ_ALOUD_SUBJECT = "english"
+    val READ_ALOUD_DIFFICULTIES = setOf("easy", "medium", "hard")
+    val DICTATION_DIFFICULTIES = setOf("easy", "medium", "hard")
     val QUESTION_TYPES = setOf(
         QUESTION_TYPE_SINGLE,
         QUESTION_TYPE_MULTIPLE,
         QUESTION_TYPE_MIXED,
+        QUESTION_TYPE_READ_ALOUD,
+        QUESTION_TYPE_DICTATION,
     )
     // 版本 3：取消默认“期中必考”，题目要求改为自由输入；旧版 0/2 仍只读兼容。
     const val PRESET_VERSION = 3
@@ -569,6 +580,26 @@ object QuizGeneration {
             errors += "difficulty: invalid"
         }
         if (questionType !in QUESTION_TYPES) errors += "questionType: invalid"
+        if (questionType == QUESTION_TYPE_READ_ALOUD || questionType == QUESTION_TYPE_DICTATION) {
+            // Both reading types follow the selected English stage/unit. The
+            // phone-only read-aloud runtime gate (microphone + SOE scoring) is
+            // enforced at draw/save time, not here; dictation runs on every
+            // shell. Difficulty is the word/phrase/sentence instruction the
+            // prompt carries, so it cannot be left blank.
+            val readingType = if (questionType == QUESTION_TYPE_READ_ALOUD) {
+                "read-aloud"
+            } else {
+                "dictation"
+            }
+            if (subjectId != READ_ALOUD_SUBJECT) {
+                errors += "questionType: $readingType requires english"
+            }
+            if (difficulty !in READ_ALOUD_DIFFICULTIES) {
+                // The difficulty is the word/phrase/sentence instruction the
+                // prompt carries, so it cannot be left blank.
+                errors += "difficulty: $readingType requires easy, medium or hard"
+            }
+        }
         val hasScopeMetadata = subjectId.isNotEmpty() || gradeNo != 0 || semester != 0 ||
             textbook.isNotEmpty() || scopeType.isNotEmpty() || unitNo != null
         if (hasScopeMetadata) {
@@ -684,6 +715,14 @@ object QuizGeneration {
             options in setOf(4, 6) &&
             difficulty in setOf("", "easy", "medium", "hard") &&
             questionType in QUESTION_TYPES &&
+            // Both reading types only require English and an explicit
+            // word/phrase/sentence difficulty; they may target any supported
+            // textbook or stage. The phone-only read-aloud runtime is gated
+            // when the level is drawn/saved.
+            ((questionType != QUESTION_TYPE_READ_ALOUD &&
+                questionType != QUESTION_TYPE_DICTATION) ||
+                (subject == READ_ALOUD_SUBJECT &&
+                    difficulty in READ_ALOUD_DIFFICULTIES)) &&
             (targetCount in TARGET_COUNTS || (root.has("count") && targetCount in 1..LEGACY_BATCH_COUNT))
         if (!valid) return null
         val effectiveTarget = if (targetCount in TARGET_COUNTS) targetCount else DEFAULT_TARGET_COUNT

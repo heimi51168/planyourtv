@@ -510,7 +510,6 @@ object ParentControlActions {
         ForceLockRejectReason.NOT_READY -> "NOT_READY"
         ForceLockRejectReason.NOT_LOCAL -> "NOT_LOCAL"
         ForceLockRejectReason.NOT_CHILD_MODE -> "NOT_CHILD_MODE"
-        ForceLockRejectReason.PARENT_OVERRIDE -> "PARENT_OVERRIDE"
         ForceLockRejectReason.SETUP_REQUIRED -> "SETUP_REQUIRED"
         ForceLockRejectReason.PIN_NOT_SET -> "PIN_NOT_SET"
         ForceLockRejectReason.INVALID_DURATION -> "INVALID_DURATION"
@@ -536,9 +535,10 @@ object ParentControlActions {
             !ui.loaded -> "NOT_READY"
             !ui.pinConfigured -> "PIN_NOT_SET"
             ui.setupRequired -> "SETUP_REQUIRED"
-            override -> "PARENT_OVERRIDE"
+            // A temporary unlock is still inside child mode; a parent force lock supersedes it.
             ui.guardState != GuardStatus.ENFORCING &&
-                ui.guardState != GuardStatus.STUDY_MODE -> "NOT_CHILD_MODE"
+                ui.guardState != GuardStatus.STUDY_MODE &&
+                ui.guardState != GuardStatus.PARENT_OVERRIDE -> "NOT_CHILD_MODE"
             else -> "OK"
         }
         val manualStart = JSONObject()

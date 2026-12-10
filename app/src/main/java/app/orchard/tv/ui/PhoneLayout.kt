@@ -17,8 +17,9 @@ import app.orchard.tv.ProductTraits
  * branch on [ProductTraits.isPhone] first).
  *
  * The phone home follows the iPad's home-screen look: fixed square icons, wide outer margins and
- * evenly distributed gutters. Columns pick a base icon size; the actual gutter is whatever width
- * is left over, so a row always spans exactly [gridMargin] to `width - gridMargin`.
+ * evenly distributed gutters. The base icon size follows the window's shorter side, so rotating
+ * the device never resizes the icons; columns follow the width. The actual gutter is whatever
+ * width is left over, so a row always spans exactly [gridMargin] to `width - gridMargin`.
  */
 object PhoneLayout {
     val isPhone: Boolean get() = ProductTraits.isPhone
@@ -54,10 +55,14 @@ object PhoneLayout {
         else -> 3
     }
 
-    /** The base (unshrunk) square icon edge for a window [width] wide. */
-    private fun baseIconSize(width: Dp): Dp = when {
-        width >= 600.dp -> 68.dp
-        width >= 340.dp -> 56.dp
+    /**
+     * The base (unshrunk) square icon edge, keyed on the window's shorter side: a rotated phone
+     * or tablet keeps its portrait and landscape icons the same size (`shortSide < 600`, so a
+     * short landscape window is a phone, not a tablet).
+     */
+    private fun baseIconSize(shortSide: Dp): Dp = when {
+        shortSide >= 600.dp -> 68.dp
+        shortSide >= 340.dp -> 56.dp
         else -> 52.dp
     }
 
@@ -65,18 +70,41 @@ object PhoneLayout {
      * Square icon edge. The base size from [baseIconSize] is used unless the window is too narrow
      * to keep at least [MinIconGap] between icons, in which case it shrinks to fit.
      */
-    fun iconSize(width: Dp, columns: Int): Dp {
-        if (columns <= 0) return baseIconSize(width)
+    fun iconSize(width: Dp, height: Dp, columns: Int): Dp {
+        val base = baseIconSize(minOf(width, height))
+        if (columns <= 0) return base
         val available = width - gridMargin(width) * 2 - MinIconGap * (columns - 1)
-        return minOf(baseIconSize(width), (available / columns).coerceAtLeast(0.dp))
+        return minOf(base, (available / columns).coerceAtLeast(0.dp))
     }
 
     /** Evenly distributed gutter between icons; together with [iconSize] it fills the row. */
-    fun iconGap(width: Dp, columns: Int): Dp {
+    fun iconGap(width: Dp, height: Dp, columns: Int): Dp {
         if (columns <= 1) return 0.dp
-        val leftover = width - gridMargin(width) * 2 - iconSize(width, columns) * columns
+        val leftover = width - gridMargin(width) * 2 - iconSize(width, height, columns) * columns
         return (leftover / (columns - 1)).coerceAtLeast(0.dp)
     }
+
+    /**
+     * PHONE-SEAM: the dock plate's distance from the window's bottom edge. A short landscape
+     * window has no navigation bar under it (the system keys sit on a side) and little height to
+     * spare, so its dock tucks closer to the edge than the portrait one above the bar.
+     */
+    fun dockMarginBottom(width: Dp, height: Dp): Dp = if (width > height && height < 540.dp) 18.dp else 30.dp
+
+    /**
+     * PHONE-SEAM: the large clock's scale on a short landscape window. The reference clock is
+     * taller than the space a landscape phone has above its one-row dock; at this scale the
+     * weather line clears the plate. TV and portrait windows keep 1.0.
+     */
+    const val shortLandscapeClockScale = 0.8f
+
+    /**
+     * PHONE-SEAM: the large clock's scale on a portrait phone. At the reference 104sp the time
+     * is about 242dp wide; the 80dp member face anchored 16dp after it then ends flush with a
+     * 360dp window's right edge (owner report, 2026-12-09), clamping part of the face off screen.
+     * 0.9 keeps the face fully visible with a 16dp outer margin at that width. Tablets keep 1.0.
+     */
+    const val portraitClockScale = 0.9f
 
     /** Air between one icon row and the next, on top of [nameRoom]. */
     fun rowGap(width: Dp): Dp = if (width >= 600.dp) 32.dp else 24.dp
@@ -117,11 +145,94 @@ object PhoneLayout {
     val mergeSlop: Dp = 4.dp
 
     /**
+     * PHONE-SEAM: the scale the picked-up icon is drawn at ([HomeScreen]'s tile and the folder
+     * drag's ghost both read it). A fingertip aims the icon it sees, so the Home fold judges
+     * overlap at this size rather than on the 1.0 tile the slots are laid out from.
+     */
+    const val dragLiftScale = 1.08f
+
+    /**
+     * PHONE-SEAM: how much of the target icon the lifted icon must cover for the drag to aim at
+     * it and arm a fold. A phone Home drag holds every other tile in its slot for the whole
+     * gesture (owner report, 2026-12-06, matching the reference launcher's recording), so the
+     * target never slides away and the aim is judged on the tile exactly as displayed.
+     *
+     * Half is the owner's vivo rule (2026-12-06) and is the rule for a drag out of a folder and
+     * for the lock desktop. The Home drag judges the drawn icon instead
+     * ([homeMergeEntryFraction]) because the drawn icon is what the fingertip aims. Releasing
+     * anywhere on a tile's cell (icon and name) used to group the two, which made dragging an
+     * app out of a folder fold it into a neighbour by accident (owner report, 2026-12-05), so
+     * the name under the icon, the gutters and the row gaps stay outside this band.
+     */
+    const val mergeOverlapFraction = 0.5f
+
+    /**
+     * PHONE-SEAM: how much of the target icon the drawn lifted icon must cover to arm a Home
+     * fold at once. 0.45, not 0.5: the drawn icon is [dragLiftScale] larger, and an owner
+     * aiming "onto the app" landed at 0.4996 of the drawn icon — a hair under half — so a
+     * rounded thumb on the icon's edge must still arm (owner report, 2026-12-06, "合并能成功，
+     * 但是操作很困难"). The owner's 0.4996 landing clears this by about 3dp of icon travel;
+     * [homeMergeHoverFraction] catches the rest.
+     */
+    const val homeMergeEntryFraction = 0.45f
+
+    /**
+     * PHONE-SEAM: the lower aim that still arms a Home fold once the drawn icon has rested on
+     * the tile for [mergeHoverMillis]. It sits above the drawn overlap at the centre of every
+     * phone gutter — the narrowest, a 340dp-wide four-column window's 17.3dp gutter, puts the
+     * drawn icon at about 0.385 of the target there — so a release aimed into the gap stays a
+     * move; the hover only catches a fingertip that stopped a little short of the instant aim
+     * and held still.
+     */
+    const val homeMergeHoverFraction = 0.42f
+
+    /**
+     * PHONE-SEAM: how much of the armed target's icon the drawn icon must keep covering to stay
+     * armed. Entering a fold needs [homeMergeEntryFraction] (0.45) or the hover (0.42), but once
+     * armed the icon may drift down to this share without the fold flickering off; below it the
+     * fold disarms, so a release in a gutter is still a move. It stays above the drawn
+     * gutter-centre overlap on every phone width (see [homeMergeHoverFraction]).
+     */
+    const val homeMergeReleaseFraction = 0.40f
+
+    /**
+     * PHONE-SEAM: how long the drawn icon may rest on a tile at [homeMergeHoverFraction] before
+     * a fold arms. Long enough that a release in the gutter never holds that long (a move lets
+     * go as the hole appears), short enough that aiming onto an app does not feel delayed; the
+     * owner's own merge holds ran past a second.
+     */
+    const val mergeHoverMillis = 180L
+
+    /** PHONE-SEAM: fingertip drift that still counts as resting on a tile for [mergeHoverMillis]. */
+    val mergeHoverSlop: Dp = 8.dp
+
+    /**
+     * PHONE-SEAM: the share of [target]'s icon rectangle covered by [moving]'s, both anchored at
+     * their top-left corners (content px). With [movingScale] the moving icon is drawn that much
+     * larger, still about the same centre (as AppTile's pick-up zoom does): 1.0 is on top, 0.0
+     * is clear of it.
+     */
+    fun iconOverlapFraction(
+        moving: Offset,
+        target: Offset,
+        tileW: Float,
+        tileH: Float,
+        movingScale: Float = 1f,
+    ): Float {
+        if (tileW <= 0f || tileH <= 0f) return 0f
+        val growW = tileW * (movingScale - 1f) / 2f
+        val growH = tileH * (movingScale - 1f) / 2f
+        val overlapW = (tileW + growW - kotlin.math.abs(moving.x - target.x)).coerceIn(0f, tileW)
+        val overlapH = (tileH + growH - kotlin.math.abs(moving.y - target.y)).coerceIn(0f, tileH)
+        return overlapW * overlapH / (tileW * tileH)
+    }
+
+    /**
      * Whether a finger at [point] is on the tile whose top-left corner is [slot] (both in content
      * px): its icon and the name under it, one unit as in AOSP Launcher3 (the item view spans the
-     * whole cell) and on the iPad. Android's launcher decides a drop by the view under the drop
-     * point (`Workspace.onDrop` → `willCreateUserFolder(...)`), so the finger — not the lifted
-     * icon's centre — picks the tile a release folds into.
+     * whole cell). The return-to-folder checks use it — an app dragged back over its own folder
+     * tile, under the finger or the lifted icon, goes home rather than next to it. Folding two
+     * icons into a folder is judged by icon overlap instead ([iconOverlapFraction]).
      */
     fun fingerOnTile(point: Offset, slot: Offset, tileWidth: Float, tileHeight: Float, slopPx: Float): Boolean =
         point.x >= slot.x - slopPx && point.x <= slot.x + tileWidth + slopPx &&
@@ -148,6 +259,50 @@ fun phoneIsWide(): Boolean {
     if (!ProductTraits.isPhone) return false
     val (width, height) = phoneWindowSize()
     return width > height && width >= 600.dp
+}
+
+/**
+ * PHONE-SEAM: a landscape phone window is wide but short. The TV exam geometry stacks every
+ * answer in one scrollable column, which needs ~250dp for four answers and ~376dp for six —
+ * more than these windows have. The quiz page wraps its answer list into a grid when this is
+ * true. Tablets keep the TV geometry even when rotated, because their landscape height starts
+ * where a phone's ends, so the check is the real window height, not just the orientation.
+ */
+@Composable
+fun phoneShortLandscape(): Boolean {
+    if (!ProductTraits.isPhone) return false
+    val (width, height) = phoneWindowSize()
+    return width > height && height < 540.dp
+}
+
+/**
+ * PHONE-SEAM: the tablet share of the phone shell. A tablet keeps the TV exam geometry when
+ * rotated — its landscape height leaves room for the full-height figure — while a phone's
+ * short landscape window takes the compact grid instead. Keyed on the shorter side so both
+ * orientations agree; a phone (775x411dp landscape) stays below the line, a tablet
+ * (1152x720dp) above it. The TV build never calls this.
+ */
+@Composable
+fun phoneIsTablet(): Boolean {
+    if (!ProductTraits.isPhone) return false
+    val (width, height) = phoneWindowSize()
+    return minOf(width, height) >= 600.dp
+}
+
+/**
+ * PHONE-SEAM: the large clock's scale for the window in front (see `ShelfClock`). The phone
+ * home and the child lock desktop both draw the same clock and the same member face beside it,
+ * so they read this one function: a short landscape phone keeps
+ * [PhoneLayout.shortLandscapeClockScale], a portrait phone takes
+ * [PhoneLayout.portraitClockScale] so the face stays clear of the screen edge, and TV / tablets
+ * keep the reference size.
+ */
+@Composable
+fun phoneClockScale(): Float = when {
+    !ProductTraits.isPhone -> 1f
+    phoneShortLandscape() -> PhoneLayout.shortLandscapeClockScale
+    phoneIsTablet() -> 1f
+    else -> PhoneLayout.portraitClockScale
 }
 
 /**

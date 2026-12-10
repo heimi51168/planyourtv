@@ -18,6 +18,11 @@ class OfficialMediaCatalogTest {
     private val manifestUrl = "https://media.planyourtv.me/media/policy-videos/manifest.json"
     private val host = "https://media.planyourtv.me"
 
+    // In bounds for both profiles, but not the profile ratio (1440x1080 on TV, 1080x1440 on
+    // the phone), so the aspect check is what rejects them.
+    private val wrongRatioWidth = if (PolicyMediaProfile.isPortrait) 1_080 else 1_440
+    private val wrongRatioHeight = if (PolicyMediaProfile.isPortrait) 1_440 else 1_080
+
     @Test
     fun validManifestKeepsMetadataRolesAndUrls() {
         val result = OfficialMediaCatalog.parse(manifest(), manifestUrl)
@@ -78,7 +83,7 @@ class OfficialMediaCatalogTest {
         assertRejected(item().put("roles", JSONArray()))
         assertRejected(item().put("durationMs", PolicyVideoValidation.MAX_DURATION_MS + 1))
         assertRejected(item().put("durationMs", 0))
-        assertRejected(item().put("width", 1440).put("height", 1080))
+        assertRejected(item().put("width", wrongRatioWidth).put("height", wrongRatioHeight))
         assertRejected(item().put("bytes", PolicyVideoValidation.MAX_OFFICIAL_FILE_BYTES + 1))
         assertRejected(item().put("sha256", "A".repeat(64)))
         assertRejected(item().put("hasAudio", "yes"))
@@ -141,7 +146,7 @@ class OfficialMediaCatalogTest {
     fun imageRulesAreStricterThanVideoRules() {
         assertImageRejected(image().put("roles", JSONArray().put("quiz")))
         assertImageRejected(image().put("roles", JSONArray().put("quiz").put("lock")))
-        assertImageRejected(image().put("width", 1_600).put("height", 1_200))
+        assertImageRejected(image().put("width", wrongRatioWidth).put("height", wrongRatioHeight))
         assertImageRejected(image().put("bytes", PolicyImageValidation.MAX_STORED_BYTES + 1))
         assertImageRejected(image().put("bytes", 0))
         assertImageRejected(image().put("sha256", "A".repeat(64)))
@@ -225,8 +230,8 @@ class OfficialMediaCatalogTest {
         .put("name", "春日草地")
         .put("nameEn", "Spring meadow")
         .put("roles", JSONArray().put("lock"))
-        .put("width", 1_920)
-        .put("height", 1_080)
+        .put("width", PolicyMediaProfile.imageWidth)
+        .put("height", PolicyMediaProfile.imageHeight)
         .put("bytes", 900_000L)
         .put("sha256", "c".repeat(64))
         .put("url", "$host/media/policy-videos/images/meadow.jpg")
@@ -237,8 +242,8 @@ class OfficialMediaCatalogTest {
         .put("nameEn", "Fearless")
         .put("roles", JSONArray().put("quiz").put("lock"))
         .put("durationMs", 10_077L)
-        .put("width", 1_920)
-        .put("height", 1_080)
+        .put("width", PolicyMediaProfile.imageWidth)
+        .put("height", PolicyMediaProfile.imageHeight)
         .put("fps", 30)
         .put("bytes", 3_849_248L)
         .put("sha256", "a".repeat(64))

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -81,6 +82,15 @@ import app.orchard.tv.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+/**
+ * True on the child's own surfaces (the lock desktop and the enforced session desktop). The tile
+ * menu then leaves out the parent-only rows — "Hide from Home", "Open on boot", "App info" and
+ * "Uninstall": the policy and the callbacks keep the actions, the child is simply not offered
+ * them. Both surfaces read this one flag, so every app shows the same menu whether the child is
+ * at the lock desktop or inside a timed session.
+ */
+val LocalChildMenu = compositionLocalOf { false }
 
 /** Keeps the last non-null value, so an overlay still has its content while it animates out. */
 @Composable
@@ -256,23 +266,33 @@ fun AppMenu(
                                 }
                                 MenuRow(Glyph.EyeSlash, stringResource(R.string.menu_unpin_source), { onUnpin(shownApp.key) })
                             } else {
-                                MenuRow(Glyph.EyeSlash, stringResource(R.string.menu_hide), { onHide(shownApp.key) })
+                                // The child's surfaces do not offer the parent's Hide row.
+                                if (!LocalChildMenu.current) {
+                                    MenuRow(Glyph.EyeSlash, stringResource(R.string.menu_hide), { onHide(shownApp.key) })
+                                }
                                 // A picture chosen on the phone page; changing it is done there.
                                 if (customIcon) {
                                     MenuRow(Glyph.Photo, stringResource(R.string.menu_reset_icon), { onResetIcon(shownApp.key) })
                                 }
-                                if (shownApp.manageable && shownApp.shortcut == null) {
+                                // App info and uninstall stay out of the child's menu on every
+                                // child surface (lock desktop and the session's Home alike), so
+                                // every app offers the same arrange menu instead of rows that
+                                // differ per app's manageable/removable flags.
+                                if (!LocalChildMenu.current && shownApp.manageable && shownApp.shortcut == null) {
                                     MenuRow(Glyph.Info, stringResource(R.string.menu_info), { onInfo(shownApp.key) })
                                 }
                             }
                             // What the TV starts on, for homes that switch it on to watch television.
-                            val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
-                            MenuRow(
-                                if (boots) Glyph.Check else Glyph.Power,
-                                stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
-                                { onBootTarget(shownApp.key) },
-                            )
-                            if (shownApp.manageable && shownApp.removable) {
+                            // The child's surfaces do not offer it either.
+                            if (!LocalChildMenu.current) {
+                                val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
+                                MenuRow(
+                                    if (boots) Glyph.Check else Glyph.Power,
+                                    stringResource(if (boots) R.string.menu_boot_off else R.string.menu_boot_on),
+                                    { onBootTarget(shownApp.key) },
+                                )
+                            }
+                            if (!LocalChildMenu.current && shownApp.manageable && shownApp.removable) {
                                 MenuRow(Glyph.Trash, stringResource(R.string.menu_uninstall), { onUninstall(shownApp.key) }, destructive = true)
                             }
                         }

@@ -6,6 +6,9 @@ import com.planyourtv.policy.LocalPolicyStore
 import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.PolicySource
+import com.planyourtv.policy.PolicyStateRepository
+import com.planyourtv.policy.SessionPauseReason
+import com.planyourtv.policy.SessionPhase
 import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.policy.SessionState
 import com.planyourtv.policy.TvStore
@@ -24,8 +27,9 @@ import com.planyourtv.runtime.LockLaunchPermit
 
 /**
  * Unlimited apps are launched with a one-shot permit, never a session or a ledger entry. While one
- * is in front, both entertainment and study timers freeze without charging their budgets; a
- * screen-off pause outranks that reason and is not undone by screen-on alone.
+ * is in front, a study round freezes (a round counts focused time in its own app) but an
+ * entertainment session keeps counting: a session is a screen-time authorization and only
+ * screen-off pauses it.
  */
 @RunWith(RobolectricTestRunner::class)
 class UnlimitedRuntimeTest {
@@ -83,7 +87,7 @@ class UnlimitedRuntimeTest {
     }
 
     @Test
-    fun anUnlimitedAppFreezesTheSessionWithoutChargingIt() {
+    fun anUnlimitedAppKeepsTheSessionCounting() {
         assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(10 * 60L))
         repeat(5) { LocalPolicyRuntime.onTick() }
         val charged = consumed()
@@ -92,18 +96,14 @@ class UnlimitedRuntimeTest {
         LocalPolicyRuntime.onForegroundChanged(unlimitedPackage)
         repeat(30) { LocalPolicyRuntime.onTick() }
 
-        assertEquals(charged, consumed())
+        // A session is a screen-time authorization: an unlimited app in front never freezes it.
+        assertEquals(charged + 30, consumed())
         assertEquals(SessionState.ACTIVE, state().sessionState)
         assertTrue(unlimitedPackage in state().allowedPackages)
-
-        // Returning to a timed app resumes exactly where the pause began.
-        LocalPolicyRuntime.onForegroundChanged(videoPackage)
-        LocalPolicyRuntime.onTick()
-        assertEquals(charged + 1, consumed())
     }
 
     @Test
-    fun screenOffOutranksUnlimitedAndScreenOnDoesNotResumeBehindIt() {
+    fun screenOffPausesAndScreenOnResumesWithAnUnlimitedAppInFront() {
         assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(10 * 60L))
         repeat(3) { LocalPolicyRuntime.onTick() }
         val charged = consumed()
@@ -114,32 +114,42 @@ class UnlimitedRuntimeTest {
         repeat(10) { LocalPolicyRuntime.onTick() }
         assertEquals(charged, consumed())
 
-        // The unlimited app is still in front, so lighting the screen must not spend budget.
+        // Screen-off is the only pause; lighting the screen resumes even with an unlimited app
+        // in front.
         powerManager().setIsInteractive(true)
         LocalPolicyRuntime.onScreenOn()
         repeat(10) { LocalPolicyRuntime.onTick() }
-        assertEquals(charged, consumed())
-
-        LocalPolicyRuntime.onForegroundChanged(videoPackage)
-        LocalPolicyRuntime.onTick()
-        assertEquals(charged + 1, consumed())
+        assertEquals(charged + 10, consumed())
     }
 
     @Test
-    fun aRestartKeepsAnUnlimitedPauseFrozen() {
+    fun aLegacyUnlimitedPauseResumesAfterARestart() {
         assertEquals(SessionStartResult.Started, LocalPolicyRuntime.startManualSession(10 * 60L))
-        repeat(2) { LocalPolicyRuntime.onTick() }
-        val charged = consumed()
-        LocalPolicyRuntime.onForegroundChanged(unlimitedPackage)
+        repeat(3) { LocalPolicyRuntime.onTick() }
+        // The old build could pause a session behind an unlimited app. Write the snapshot it
+        // left behind (with a newer checkpoint so it wins over the subject cache); the current
+        // runtime must count again instead of restoring that pause.
+        val saved = PolicyStateRepository.loadRuntimeOrMigrate().snapshot
+        val session = saved.session!!
+        PolicyStateRepository.saveRuntime(
+            saved.copy(
+                session = session.copy(
+                    phase = SessionPhase.PAUSED,
+                    pausedAtEpochMs = System.currentTimeMillis(),
+                    pauseReason = SessionPauseReason.UNLIMITED_APP,
+                    checkpointWallMs = session.checkpointWallMs + 1L,
+                ),
+            ),
+            durable = true,
+            forceSync = true,
+        )
 
         restartProcess()
-        repeat(20) { LocalPolicyRuntime.onTick() }
-        assertEquals(charged, consumed())
         assertEquals(SessionState.ACTIVE, state().sessionState)
-
-        LocalPolicyRuntime.onForegroundChanged(videoPackage)
-        LocalPolicyRuntime.onTick()
-        assertEquals(charged + 1, consumed())
+        // activate() runs one tick before this loop, so measure from the restored state.
+        val restored = consumed()
+        repeat(20) { LocalPolicyRuntime.onTick() }
+        assertEquals(restored + 20, consumed())
     }
 
     @Test

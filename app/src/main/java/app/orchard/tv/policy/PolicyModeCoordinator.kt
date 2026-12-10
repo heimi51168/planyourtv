@@ -9,6 +9,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
+import app.orchard.tv.policy.phone.PhoneEssentialApps
+import app.orchard.tv.policy.phone.PhoneGardenApk
 import app.orchard.tv.R
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.policy.media.CloudMediaSync
@@ -18,6 +21,7 @@ import com.planyourtv.web.QuizAccess
 import app.orchard.tv.quiz.QuizChallenge
 import app.orchard.tv.quiz.QuizConfigDocumentSync
 import app.orchard.tv.quiz.QuizConfigSync
+import app.orchard.tv.quiz.QuizResultReporter
 import com.planyourtv.quiz.QuizRuntime
 import com.planyourtv.policy.AccessMode
 import com.planyourtv.policy.Activation
@@ -152,40 +156,13 @@ object PolicyModeCoordinator {
         val membershipLimit: Boolean = false,
     )
 
-    /** Outcome of a TV-initiated direct start; the message is the backend's own text. */
-    data class HostedDirectStartResult(
-        val started: Boolean,
-        val minutes: Int,
-        val message: String?,
-        val membershipLimit: Boolean = false,
-    )
-
-    /**
-     * A TV-initiated member dispatch (direct / study) that the next `start_session` must
-     * auto-start. The backend may clamp the requested duration, so only the initiator and member
-     * are matched; the short window and the in-flight flag keep an unrelated parent grant from
-     * being consumed.
-     */
-    private data class MemberDispatchExpectation(
-        val initiator: String,
-        val memberId: Long,
-        val expiresAtEpochMs: Long,
-    )
-
     private const val FRUIT_DISPATCH_WINDOW_MS = 45_000L
-    private const val MEMBER_DISPATCH_WINDOW_MS = 45_000L
     private const val FRUIT_BATCH_TTL_MS = 10 * 60_000L
     private const val FORCE_REPORT_RETRY_MS = 10_000L
     @Volatile
     private var fruitDispatchExpectation: FruitDispatchExpectation? = null
     private val fruitExchangeInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private val fruitBatches = HashMap<String, FruitBatch>()
-    @Volatile
-    private var directDispatchExpectation: MemberDispatchExpectation? = null
-    @Volatile
-    private var studyDispatchExpectation: MemberDispatchExpectation? = null
-    private val directStartInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val studyRewardInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     @Volatile
     var mode: PolicyMode = PolicyMode.NONE
@@ -239,6 +216,14 @@ object PolicyModeCoordinator {
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
+    /**
+     * The layout data plane asks Home to rebuild after a mode/member switch. Home already
+     * reloads on [revision]; keeping the same channel avoids another Aerial hook.
+     */
+    internal fun requestHomeReload() {
+        _revision.value = _revision.value + 1L
+    }
+
     /** Last local access scope seen by the collector; Home reloads only when this changes. */
     private var lastLocalScopeFingerprint: String? = null
     /**
@@ -267,6 +252,11 @@ object PolicyModeCoordinator {
         // Before the user is unlocked, credential-protected storage is unavailable. Do not
         // decide a mode here: the boot receiver would otherwise save a guess.
         if (!TvStore.isReady) return
+        // PHONE-SEAM: the phone shell hard-codes the Youxiaobei Orchard app and the device's
+        // emergency apps (dialer, SMS, contacts) as unlimited apps. The runtime receives an
+        // empty set on TV flavors, so their published scope is unchanged. Setting it before
+        // initialize() also covers the first publish.
+        applyPhonePlatformUnlimited(app)
         // The session object exists before the store is ready; restore the persisted proof now
         // that reads are real. The guard check below still drops it unless it is still unlocked.
         parentAuth.reloadFromStore()
@@ -304,7 +294,6 @@ object PolicyModeCoordinator {
             // stale envelope from the previous APK's cache contract.
             QuizConfigDocumentSync.ensureCacheSchemaAtStartup()
             LocalPolicyRuntime.initialize(app, RuntimeHosts.create(app))
-            installHostedStudyRewardHandler()
             // A restart while the binding screen was open must not cancel the pending cloud
             // choice; keep CLOUD and show the binding screen again. Only an explicit Back or a
             // confirmed unbind returns to NONE.
@@ -355,7 +344,6 @@ object PolicyModeCoordinator {
             }
             QuizConfigDocumentSync.ensureCacheSchemaAtStartup()
             LocalPolicyRuntime.initialize(app, RuntimeHosts.create(app))
-            installHostedStudyRewardHandler()
             applyRemotePolicyMode(PolicyRuntime.remotePolicy.value)
             if (mode == PolicyMode.CLOUD) QuizConfigSync.resume()
             if (mode == PolicyMode.NONE) _state.value = noneState()
@@ -363,6 +351,21 @@ object PolicyModeCoordinator {
             startModeHeartbeat()
             reportModeNow()
         }
+        if (ProductTraits.isPhone) PhoneGardenApk.onStart(app)
+    }
+
+    /**
+     * PHONE-SEAM: publish the platform-level unlimited set. The garden app is always exempt;
+     * the phone shell adds the device's default dialer / SMS / contacts so emergency calls are
+     * never blocked by child mode. Resolved from the system defaults (no permissions, no
+     * per-brand table); recomputed on start and on the mode heartbeat so a changed default
+     * app takes effect without an app restart. TV flavors never reach this.
+     */
+    private fun applyPhonePlatformUnlimited(app: Context) {
+        if (!ProductTraits.isPhone) return
+        LocalPolicyRuntime.setPlatformUnlimitedPackages(
+            PhoneGardenApk.EXEMPT_PACKAGES + PhoneEssentialApps.packages(app),
+        )
     }
 
     private fun startCollectors() {
@@ -1087,11 +1090,12 @@ object PolicyModeCoordinator {
     }
 
     /**
-     * LOCAL child mode hides this brand's Settings, security/app-manager and app-market entries,
-     * and the desktop app menu's "App info"/"Uninstall" rows, unless the parent turned on the
-     * device-level [SystemEntrySettings] switch. Study mode keeps them hidden even with the
-     * switch on; a parent override shows everything. The switch is LOCAL-only for now: CLOUD has
-     * no projected field, so a bound TV keeps its previous behaviour.
+     * LOCAL child mode hides this brand's Settings, security/app-manager and app-market entries
+     * unless the parent turned on the device-level [SystemEntrySettings] switch. Study mode keeps
+     * them hidden even with the switch on; a parent override shows everything. The switch is
+     * LOCAL-only for now: CLOUD has no projected field, so a bound TV keeps its previous
+     * behaviour. It does not govern the desktop app menu: every child surface hides the
+     * "App info"/"Uninstall" rows in the menu itself (LocalChildMenu).
      */
     fun appManagementAllowed(): Boolean = !systemEntriesRestricted()
 
@@ -2107,204 +2111,6 @@ object PolicyModeCoordinator {
     }
 
     /**
-     * HOSTED direct use (2026-11-28): the lock screen asked the orchard for the member's
-     * configured direct-start grant. The backend writes the `free_unlock` record and dispatches
-     * `start_session` while this call waits for the TV ACK; the matching dispatch is started
-     * without a second confirmation. A rejection keeps the backend's own text for the UI.
-     */
-    fun startHostedDirectSession(onResult: (HostedDirectStartResult) -> Unit) {
-        val main = Handler(Looper.getMainLooper())
-        val finish = { result: HostedDirectStartResult -> main.post { onResult(result) } }
-        if (mode != PolicyMode.CLOUD || !hostedRuleGuardActive()) {
-            finish(HostedDirectStartResult(false, 0, null))
-            return
-        }
-        val before = PolicyRuntime.state.value
-        val memberId = before.cloudActiveMemberId ?: 0L
-        val deviceNo = before.deviceNo
-        if (memberId <= 0L || deviceNo.isBlank()) {
-            PolicyFlowTrace.event(
-                "direct.start.reject",
-                "reason" to "staleMember",
-                "member" to memberId,
-            )
-            finish(HostedDirectStartResult(false, 0, null))
-            return
-        }
-        if (!directStartInFlight.compareAndSet(false, true)) {
-            finish(HostedDirectStartResult(false, 0, null))
-            return
-        }
-        directDispatchExpectation = MemberDispatchExpectation(
-            initiator = "free_unlock",
-            memberId = memberId,
-            expiresAtEpochMs = System.currentTimeMillis() + MEMBER_DISPATCH_WINDOW_MS,
-        )
-        PolicyFlowTrace.event("direct.start.request", "member" to memberId)
-        scope.launch {
-            val result = PolicyCloud.executeFreeUnlock(deviceNo, memberId)
-            val pending = directDispatchExpectation
-            if (pending != null && pending.initiator == "free_unlock" &&
-                pending.memberId == memberId
-            ) {
-                directDispatchExpectation = null
-            }
-            directStartInFlight.set(false)
-            val error = result.exceptionOrNull()
-            PolicyFlowTrace.event(
-                "direct.start.result",
-                "ok" to result.isSuccess,
-                "minutes" to (result.getOrNull()?.minutes ?: -1),
-                "error" to (error?.let { PolicyCloud.errorDetail(it) } ?: "-"),
-            )
-            withContext(Dispatchers.Main) {
-                if (result.isSuccess) {
-                    val outcome = result.getOrThrow()
-                    PolicyRuntime.requestSync()
-                    finish(
-                        HostedDirectStartResult(
-                            started = true,
-                            minutes = outcome.minutes,
-                            message = outcome.message,
-                        ),
-                    )
-                } else {
-                    finish(
-                        HostedDirectStartResult(
-                            started = false,
-                            minutes = 0,
-                            message = error?.let { PolicyCloud.businessMessage(it) },
-                            membershipLimit = error != null &&
-                                PolicyCloud.isMembershipLimit(error),
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * The study round reached X minutes. The runtime already cleared its local round; book the
-     * reward in the cloud account, then let the dispatched `start_session` auto-start. On any
-     * failure the runtime gets `false` and restores the round with rewardAttempted=true.
-     */
-    private fun completeHostedStudyReward(
-        claim: LocalPolicyRuntime.HostedStudyRewardClaim,
-        done: (Boolean) -> Unit,
-    ) {
-        val main = Handler(Looper.getMainLooper())
-        val finish = { granted: Boolean -> main.post { done(granted) } }
-        if (mode != PolicyMode.CLOUD || !hostedRuleGuardActive()) {
-            finish(false)
-            return
-        }
-        val before = PolicyRuntime.state.value
-        val memberId = before.cloudActiveMemberId ?: 0L
-        val deviceNo = before.deviceNo
-        if (memberId <= 0L || deviceNo.isBlank()) {
-            finish(false)
-            return
-        }
-        if (!studyRewardInFlight.compareAndSet(false, true)) {
-            finish(false)
-            return
-        }
-        studyDispatchExpectation = MemberDispatchExpectation(
-            initiator = "study_reward",
-            memberId = memberId,
-            expiresAtEpochMs = System.currentTimeMillis() + MEMBER_DISPATCH_WINDOW_MS,
-        )
-        PolicyFlowTrace.event(
-            "study.reward.request",
-            "member" to memberId,
-            "study" to claim.studyPackage,
-            "studied" to claim.studiedSeconds,
-            "sessionId" to claim.sessionId,
-        )
-        scope.launch {
-            // The backend settles the focus record inside the reward transaction. Deliver the
-            // final progress first so that record exists; otherwise a late event could create
-            // a new active record after the reward and leave the parent page on "学习中".
-            StudyFocusReporter.flushNow()
-            val result = PolicyCloud.settleStudyReward(
-                deviceNo = deviceNo,
-                learnerId = memberId,
-                sessionId = claim.sessionId,
-                studiedSeconds = claim.studiedSeconds,
-                studyPackage = claim.studyPackage,
-            )
-            val pending = studyDispatchExpectation
-            if (pending != null && pending.initiator == "study_reward" &&
-                pending.memberId == memberId
-            ) {
-                studyDispatchExpectation = null
-            }
-            studyRewardInFlight.set(false)
-            val error = result.exceptionOrNull()
-            PolicyFlowTrace.event(
-                "study.reward.result",
-                "ok" to result.isSuccess,
-                "granted" to (result.getOrNull()?.earnedSeconds ?: -1),
-                "already" to (result.getOrNull()?.alreadyGranted ?: false),
-                "error" to (error?.let { PolicyCloud.errorDetail(it) } ?: "-"),
-            )
-            if (result.isSuccess) {
-                // The reward endpoint owned the final settlement; nothing remains to report.
-                StudyFocusReporter.discard(claim.sessionId)
-                withContext(Dispatchers.Main) {
-                    claim.targetPackage?.let { QuizLaunchTarget.confirm(it) }
-                    PolicyRuntime.requestSync()
-                }
-                // The study app is still in front; return to the lock desktop so the reward
-                // session and its target can be shown. No round is restored on success.
-                PolicyRuntime.bringHome()
-            } else {
-                finish(false)
-            }
-        }
-    }
-
-    private fun installHostedStudyRewardHandler() {
-        LocalPolicyRuntime.setHostedStudyRewardHandler { claim, done ->
-            completeHostedStudyReward(claim, done)
-        }
-    }
-
-    /** True exactly once for the TV-initiated direct dispatch matching [memberId]. */
-    fun consumeHostedDirectDispatch(memberId: Long): Boolean {
-        if (mode != PolicyMode.CLOUD || !ruleGuardActive) return false
-        if (memberId <= 0L) return false
-        val expectation = directDispatchExpectation ?: return false
-        if (System.currentTimeMillis() > expectation.expiresAtEpochMs) {
-            directDispatchExpectation = null
-            return false
-        }
-        if (expectation.initiator != "free_unlock" || expectation.memberId != memberId) {
-            return false
-        }
-        if (PolicyRuntime.state.value.cloudActiveMemberId != memberId) return false
-        directDispatchExpectation = null
-        return true
-    }
-
-    /** True exactly once for the TV-initiated study dispatch matching [memberId]. */
-    fun consumeHostedStudyDispatch(memberId: Long): Boolean {
-        if (mode != PolicyMode.CLOUD || !ruleGuardActive) return false
-        if (memberId <= 0L) return false
-        val expectation = studyDispatchExpectation ?: return false
-        if (System.currentTimeMillis() > expectation.expiresAtEpochMs) {
-            studyDispatchExpectation = null
-            return false
-        }
-        if (expectation.initiator != "study_reward" || expectation.memberId != memberId) {
-            return false
-        }
-        if (PolicyRuntime.state.value.cloudActiveMemberId != memberId) return false
-        studyDispatchExpectation = null
-        return true
-    }
-
-    /**
      * True exactly once for the record-less `start_session` this TV requested itself. A dispatch
      * that does not match the pending expectation (a parent-issued start racing in, or a late
      * delivery after the request failed) keeps the normal PENDING gate.
@@ -2561,8 +2367,9 @@ object PolicyModeCoordinator {
 
     /**
      * Phone/MQTT control: start a hosted force lock. The signed command is the parent proof, so
-     * the local Web PIN is not required; the executor still refuses a temporary unlock and any
-     * non-child phase. The lease is written before the exits, exactly like the LOCAL path.
+     * the local Web PIN is not required; the executor still requires a child-mode guard phase,
+     * and a temporary unlock is superseded the same way as on the local path. The lease is
+     * written before the exits, exactly like the LOCAL path.
      */
     @Synchronized
     fun beginForceLockFromRemote(minutes: Int): ForceLockStartResult {
@@ -2605,6 +2412,9 @@ object PolicyModeCoordinator {
         QuizChallenge.abandon()
         LocalPolicyRuntime.cancelStudyRound("FORCE_LOCK", bringHome = false)
         LocalPolicyRuntime.endSessionForForceLock()
+        // The runtime also ends the temporary unlock when it writes the lease; this covers a
+        // process death between that write and the guard update. It is a no-op otherwise.
+        LocalPolicyRuntime.endParentOverride()
         LocalPolicyRuntime.exitStudyMode()
         LockLaunchPermit.clearAll()
     }
@@ -2875,6 +2685,7 @@ object PolicyModeCoordinator {
         scope.launch {
             while (isActive) {
                 delay(MODE_HEARTBEAT_MS)
+                context?.let { applyPhonePlatformUnlimited(it) }
                 reportModeOnce()
             }
         }
@@ -2892,6 +2703,16 @@ object PolicyModeCoordinator {
 
     /** Report immediately after binding, mode switch, or when HomeGuard asks for a refresh. */
     fun reportModeNow() {
+        scope.launch { reportModeOnce() }
+    }
+
+    /**
+     * 2026-12-11: the parent tapped "refresh" on the remote status page. Run one heartbeat now;
+     * it carries a freshly read GuardHealth snapshot. Read-only: it changes no guard state.
+     * A failure is logged and the five-minute heartbeat retries on its own.
+     */
+    fun reportStatusCheckNow() {
+        if (!initialized) return
         scope.launch { reportModeOnce() }
     }
 
@@ -2982,6 +2803,16 @@ object PolicyModeCoordinator {
         if (!initialized) return
         val cloud = PolicyRuntime.state.value
         if (cloud.deviceNo.isBlank()) return
+        // Status check rides the existing heartbeat (no extra request). Read it on IO: the
+        // reader touches Settings/PackageManager and must not block the heartbeat coroutine.
+        val appContext = context
+        val statusCheck = appContext?.let { ctx ->
+            withContext(Dispatchers.IO) {
+                runCatching { StatusCheckReport.build(ctx) }
+                    .onFailure { Log.w(TAG, "status check snapshot failed; heartbeat continues", it) }
+                    .getOrNull()
+            }
+        }
         // Report NONE/unbound too: the phone's device page reads this field and must not keep
         // showing a stale "cloud" mode after the TV was unbound locally or reset.
         PolicyCloud.reportPolicyMode(
@@ -3019,6 +2850,12 @@ object PolicyModeCoordinator {
             // the remote exemption window in CLOUD mode. Old builds omit it and the phone
             // page disables the remote window instead of pretending it works.
             supportsSwitchProtection = true,
+            // 2026-12-05: the phone shell consumes the portrait (9:16) media profile. The TV
+            // flavor reports false so the backend never hands it a portrait catalogue.
+            supportsPortraitWallpaper = ProductTraits.isPhone,
+            // 2026-12-11: the exact GuardHealth snapshot behind the TV's "Status check" page.
+            // Null when the read failed; the backend keeps the last snapshot and marks it stale.
+            statusCheck = statusCheck,
         ).onFailure { Log.w(TAG, "mode report failed; heartbeat will retry", it) }
     }
 
@@ -3184,6 +3021,9 @@ object PolicyModeCoordinator {
         Log.i(TAG, "cloud unbound from backend; child mode is turned off")
         stopRuleGuard()
         RuleUsageReporter.clear()
+        // Pending quiz result rows belong to the removed family's ledgers; a new
+        // binding must not receive them.
+        QuizResultReporter.clear()
         StudyFocusReporter.clear()
         // This queues one final usage report for an ACTIVE record; it is not awaited.
         PolicyRuntime.onCloudUnbound()

@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -94,7 +96,9 @@ import app.orchard.tv.settings.Restricted
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.phoneClockScale
 import app.orchard.tv.ui.control.ControlCenter
+import app.orchard.tv.ui.phoneShortLandscape
 import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.wallpaper.SheetCovers
 import app.orchard.tv.ui.owner.SuperControlSheet
@@ -107,10 +111,19 @@ import app.orchard.tv.ui.policy.LocalPolicyFocusNames
 import app.orchard.tv.ui.policy.LocalPolicyHomeWallpaper
 import app.orchard.tv.ui.policy.PolicyHomeFilm
 import app.orchard.tv.ui.policy.PolicyHomeSubjectBadge
+import app.orchard.tv.ui.policy.lockdesktop.AppSearchBar
+import app.orchard.tv.ui.policy.lockdesktop.AppSearchHit
+import app.orchard.tv.ui.policy.lockdesktop.AppSearchOverlay
+import app.orchard.tv.ui.policy.lockdesktop.LockDockSearchBarClearance
+import app.orchard.tv.ui.policy.lockdesktop.phoneSearchBarBottom
+import app.orchard.tv.ui.policy.lockdesktop.searchBarContentClip
+import app.orchard.tv.ui.policy.lockdesktop.searchHomeApps
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Type
 import app.orchard.tv.ui.components.diagLayer
+import app.orchard.tv.ui.components.smoothBackground
+import app.orchard.tv.ui.components.smoothBorder
 import androidx.compose.runtime.snapshotFlow
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.LaunchFallback
@@ -122,6 +135,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -157,6 +171,9 @@ private val LargeClockTop = 80.dp
  */
 private val LargeClockHeight = 152.dp
 
+/** PHONE-SEAM: the widest the search box grows, as on the child desktop. */
+private val HomeSearchMaxWidth = 600.dp
+
 /**
  * The highest the large clock may go to make room for two rows, level with the status pill. Only
  * at the left: at the right it would run into the pill.
@@ -187,21 +204,29 @@ private val RowAboveTop = 72.dp
 /**
  * The gap between tiles for [columns] a row (AerialSettings.homeColumns): about a fifth of a tile,
  * as tvOS keeps it when it fits six, so four or six look like five scaled rather than packed.
+ * The TV geometry only; the phone shell asks [gridGap] with the window's height too.
  */
-internal fun gridGap(columns: Int, screenW: Dp): Dp =
+internal fun gridGap(columns: Int, screenW: Dp): Dp = when (columns) {
+    4 -> 34.dp
+    6 -> 24.dp
+    else -> 28.dp
+}
+
+/** [gridGap] for the window at hand: the phone shell sizes its own from the shorter side. */
+internal fun gridGap(columns: Int, screenW: Dp, screenH: Dp): Dp =
     // PHONE-SEAM: the TV gaps are sized for the 960dp canvas; the phone shell uses its own,
     // evenly distributing whatever width the fixed square icons leave in a row.
-    if (ProductTraits.isPhone) PhoneLayout.iconGap(screenW, columns) else when (columns) {
-        4 -> 34.dp
-        6 -> 24.dp
-        else -> 28.dp
-    }
+    if (ProductTraits.isPhone) PhoneLayout.iconGap(screenW, screenH, columns) else gridGap(columns, screenW)
 
-/** A tile's width at rest on a screen [screenW] wide; TileFaces works out the same size. */
-internal fun restTileWidth(screenW: Dp, columns: Int): Dp {
+/** A tile's width at rest on a TV screen [screenW] wide; TileFaces works out the same size. */
+internal fun restTileWidth(screenW: Dp, columns: Int): Dp =
+    (screenW - GridMargin * 2 - gridGap(columns, screenW) * (columns - 1)) / columns
+
+/** [restTileWidth] for the window at hand, which the phone measures with both sides. */
+internal fun restTileWidth(screenW: Dp, screenH: Dp, columns: Int): Dp {
     // PHONE-SEAM: a phone icon is a fixed square, not a share of the row.
-    if (ProductTraits.isPhone) return PhoneLayout.iconSize(screenW, columns)
-    return (screenW - GridMargin * 2 - gridGap(columns, screenW) * (columns - 1)) / columns
+    if (ProductTraits.isPhone) return PhoneLayout.iconSize(screenW, screenH, columns)
+    return restTileWidth(screenW, columns)
 }
 
 /**
@@ -218,9 +243,13 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
     // PHONE-SEAM: phones place the grid by the system window, not the 960dp TV canvas, and use
     // fixed square icons with a name under each one.
     val margin = if (ProductTraits.isPhone) PhoneLayout.gridMargin(screenW) else GridMargin
-    val gap = gridGap(columns, screenW)
-    val tileW = restTileWidth(screenW, columns)
+    val gap = gridGap(columns, screenW, screenH)
+    val tileW = restTileWidth(screenW, screenH, columns)
     val tileH = if (ProductTraits.isPhone) tileW else tileW * 9f / 16f
+
+    /** The plate's distance from the bottom edge; tight under a short landscape phone's dock. */
+    private val plateMarginBottom =
+        if (ProductTraits.isPhone) PhoneLayout.dockMarginBottom(screenW, screenH) else PlateMarginBottom
     val pitchX = tileW + gap
     val pitchY = if (ProductTraits.isPhone) PhoneLayout.rowPitch(tileH, screenW) else tileH + 50.dp
 
@@ -241,7 +270,7 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
      * Two rows, laid from the bottom up: under the second row the plate's margin (and its names'
      * room), or without a plate room for names; then both rows.
      */
-    private val twoRowFit = screenH - (if (plate) PlateMarginBottom + PlatePadV + firstGap else RowNameRoom) - shelfSecond - tileH
+    private val twoRowFit = screenH - (if (plate) plateMarginBottom + PlatePadV + firstGap else RowNameRoom) - shelfSecond - tileH
 
     /**
      * Top of the large clock: just under the status pill, left or right, in both layouts, as on the
@@ -269,7 +298,7 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
         peek -> screenH - pitchY - 12.dp - firstGap
         // Nothing peeks under the row, so it goes as low as it fits: the plate as far from the
         // bottom edge as from the sides, or without a plate, room for the focused app's name.
-        plate -> screenH - tileH - (PlateMarginBottom + PlatePadV) - firstGap
+        plate -> screenH - tileH - (plateMarginBottom + PlatePadV) - firstGap
         else -> screenH - tileH - 70.dp
     }
 
@@ -309,10 +338,17 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
         return Pair(margin + pitchX * (index % columns), y)
     }
 
+    /**
+     * PHONE-SEAM: room under the last row at the end of the scroll. 36dp keeps it clear of the
+     * screen edge; a phone adds [LockDockSearchBarClearance] so the bottom search box that
+     * slides in at that point never sits over the row's name.
+     */
+    private val bottomRoom = if (ProductTraits.isPhone) 36.dp + LockDockSearchBarClearance else 36.dp
+
     fun scrollFor(row: Int, rows: Int): Dp {
         if (row <= 0) return 0.dp
         val wanted = topRowY + pitchY * row - restY
-        val bottom = topRowY + pitchY * rows + 36.dp - screenH
+        val bottom = topRowY + pitchY * rows + bottomRoom - screenH
         return minOf(wanted, maxOf(bottom, topRowY + pitchY - restY))
     }
 }
@@ -380,6 +416,9 @@ fun HomeScreen(
     var indexAfterOverlay by remember { mutableStateOf(0) }
     var pillFocused by remember { mutableStateOf(false) }
     var lastFocusedIndex by remember { mutableStateOf(0) }
+    // PHONE-SEAM: the shared app search over Home. While it is open the grid takes no taps and
+    // no drags, and the bottom search box becomes the field.
+    var searchOpen by remember { mutableStateOf(false) }
     val focusedIndex = apps.indexOfFirst { it.key == focusedKey }
     val columns = homeGridColumns()
     // PHONE-SEAM: one read for the branches below that only the phone shell takes.
@@ -387,7 +426,7 @@ fun HomeScreen(
     val focusedRow = if (pillFocused || focusedIndex < 0) 0 else focusedIndex / columns
     // Kids mode's lock covers Home: nothing under it takes focus.
     val kidsLock = if (Restricted.active) Restricted.lock else null
-    val gridEnabled = overlay == Overlay.None && kidsLock == null
+    val gridEnabled = overlay == Overlay.None && kidsLock == null && !searchOpen
 
     // A policy child session owns Home's wallpaper (its film and poster) for the length of the
     // session. This hook is null for parent Home, study mode, parent override and policy-off Home.
@@ -677,22 +716,39 @@ fun HomeScreen(
         val maxScroll = with(density) { metrics.scrollFor(rows - 1, rows).toPx() }.coerceAtLeast(0f)
         LaunchedEffect(maxScroll) { scroll.updateBounds(0f, maxScroll) }
         val pastShelf by remember(collapsePx) { derivedStateOf { scroll.value > collapsePx / 2 } }
+        // PHONE-SEAM: whether Home holds anything the search can find. The policy and Hidden
+        // filters already ran over both lists, so what the grid shows is what the search offers.
+        val searchable = remember(apps, vm.folderApps) {
+            apps.any { entry -> entry.folder?.let { vm.folderApps[it.id].orEmpty().isNotEmpty() } ?: true }
+        }
+        // PHONE-SEAM: the bottom search box slides in once the shelf has scrolled away and back
+        // down when the clock returns, as on the child desktop.
+        val searchBarRevealed by remember(searchable, collapsePx) {
+            derivedStateOf { searchable && scroll.value >= collapsePx * 0.62f }
+        }
         val decay = rememberSplineBasedDecay<Float>()
 
-        // PHONE-SEAM: holding an icon on the phone home picks it up (iPad style). The finger
-        // moves it and the grid holds still under it: a tile that slid out of the way could
-        // never be overlapped to make a folder with a fingertip (2026-12-03 real-finger
-        // feedback). Letting go drops it and the tiles animate into the new order then; a hold
-        // that never travels opens the app's menu on release instead.
+        // PHONE-SEAM: holding an icon on the phone home picks it up (iPad style) and the finger
+        // moves it alone: every other tile holds its slot for the whole drag (owner report,
+        // 2026-12-06, matching the reference launcher's recording — "目标app不动，只有从空隙
+        // 过来的图标才会动"). Aiming the drawn icon onto a tile arms a fold, and the target pops
+        // in place with a tick; a release on an app folds (the hold band decides), a release in
+        // a gutter is a reorder into the slot under the finger. The order changes when the drop
+        // lands, so the tiles shift only after the release. A hold that never travels opens the
+        // app's menu on release.
         val appCount = apps.size
         val tileWpx = with(density) { metrics.tileW.toPx() }
         val tileHpx = with(density) { metrics.tileH.toPx() }
+        // PHONE-SEAM: fingertip drift that still counts as resting on a tile while a fold waits
+        // for its hover.
+        val hoverSlopPx = with(density) { PhoneLayout.mergeHoverSlop.toPx() }
         // PHONE-SEAM: the drop area of one app — its icon plus the name under it. A tile is one
         // unit on the iPad and in AOSP Launcher3 (the item view spans the whole cell), so landing
         // on the name counts as landing on the app; the finger often ends there because the grab
         // point is not the lifted icon's centre.
         val cellHpx = with(density) { (metrics.tileH + PhoneLayout.nameRoom).toPx() }
-        val canDragTiles = isPhone && moving == null && !Restricted.active && !AerialSettings.homeLocked
+        val canDragTiles = isPhone && moving == null && !Restricted.active && !AerialSettings.homeLocked &&
+            !searchOpen
         var dragKey by remember { mutableStateOf<String?>(null) }
         var dragFrom by remember { mutableStateOf(-1) }
         var dragBounds by remember { mutableStateOf<Rect?>(null) }
@@ -706,9 +762,9 @@ fun HomeScreen(
         // point under the finger for the whole drag, so the finger is not the icon's centre and
         // where the tile was grabbed must not skew what a release means.
         var dragGrab by remember { mutableStateOf(Offset.Zero) }
-        // PHONE-SEAM: the tile the finger is on pops; letting go there folds the two into a
-        // folder instead of reordering (the iPad's drop-to-group). -1 when the finger is not on
-        // another tile.
+        // PHONE-SEAM: the tile a position-armed fold is on; the tile pops and letting go folds
+        // the two into a folder instead of reordering. -1 until the lifted icon is aimed at a
+        // tile, and again once it slips off that tile's hysteresis band.
         var mergeHover by remember { mutableStateOf(-1) }
         // PHONE-SEAM: the folder a finger drag started inside, or null for a drag from Home.
         // The app leaves the folder on release; the folder popup stays composed (only faded) for
@@ -720,6 +776,11 @@ fun HomeScreen(
         // PHONE-SEAM: the popup card's window bounds, reported by PhoneFolderPopup. A finger
         // outside them has left the folder, as Launcher3 closes it when a drag exits the popup.
         var folderCardBounds by remember { mutableStateOf(Rect.Zero) }
+        // PHONE-SEAM: whether the folder drag has been outside the card at least once. Leaving
+        // is one-way for the rest of the gesture: the live geometry alone faded the popup back
+        // in when the carried icon crossed the card's old place again, though the app had
+        // already left the folder (owner report, 2026-12-05). Reset when a drag starts.
+        var folderLeft by remember { mutableStateOf(false) }
         // PHONE-SEAM: the focus requester of the root ghost a folder drag draws.
         val ghostRequester = remember { FocusRequester() }
         val haptic = LocalHapticFeedback.current
@@ -743,46 +804,48 @@ fun HomeScreen(
                 !folderCardBounds.inflate(folderExitSlop).contains(fingerWindow)
             }
         }
-        // The slot under the finger: the nearest slot centre, for the reorder preview and drop.
+        // The popup and the release read the one-way value: once out, the card stays hidden and
+        // the Home tiles behind its old place are ordinary drop targets.
+        val folderAway = derivedStateOf { folderDragOut.value || folderLeft }
+        // The slot under the finger: the nearest slot centre, where a drop lands.
         val dragTo = remember(metrics, inGrid, appCount, density) {
             derivedStateOf {
                 if (dragKey == null || dragFrom !in 0 until appCount) -1
                 else metrics.nearestSlot(fingerNow(), appCount, !inGrid, density)
             }
         }
-        // PHONE-SEAM: the tile a release would fold into, or -1. The lifted icon itself is judged
-        // first: the user aims the icon they see, while a fingertip usually holds the tile below
-        // its centre, so the finger alone would miss tiles the icon visibly covers (the iPad's
-        // drop-to-group). The finger is the fallback when the icon sits in a gutter, as in AOSP
-        // Launcher3's Workspace.onDrop: a tile makes a folder, a gutter is a move, and a folder
-        // tile only ever moves.
-        fun folderTargetAt(finger: Offset): Int {
+        // PHONE-SEAM: the tile a release would fold into, or -1. A fold needs the lifted icon to
+        // sit on the target icon: releasing anywhere on a tile's cell (icon and name) used to
+        // group the two, which made an app dragged out of a folder fold into a neighbour by
+        // accident (owner report, 2026-12-05). Anything short of that is a plain move to the
+        // nearest slot — a gutter is a move, as in AOSP Launcher3's Workspace.onDrop, and a
+        // folder tile only ever moves. A Home drag judges the icon as drawn ([movingScale]); a
+        // drag out of a folder keeps the shared base-tile rule.
+        fun folderTargetAt(
+            fraction: Float = PhoneLayout.homeMergeEntryFraction,
+            movingScale: Float = PhoneLayout.dragLiftScale,
+        ): Int {
             val key = dragKey ?: return -1
             val from = dragFrom
             val folder = dragFolder
             if (folder == null) {
                 val dragged = apps.firstOrNull { it.key == key } ?: return -1
                 if (dragged.folder != null) return -1
-            } else if (!folderDragOut.value) {
-                // The finger is still over the card: the tiles under it are not the drop's target.
+            } else if (!folderAway.value) {
+                // The icon has not left the card yet: the tiles under it are not the drop's target.
                 return -1
             }
-            val slop = with(density) { PhoneLayout.mergeSlop.toPx() }
-            val probes = arrayOf(
-                Offset(dragPos.x + tileWpx / 2f, dragPos.y + tileHpx / 2f),
-                finger,
+            val centre = Offset(dragPos.x + tileWpx / 2f, dragPos.y + tileHpx / 2f)
+            val to = metrics.nearestSlot(centre, appCount, !inGrid, density)
+            if (to !in apps.indices) return -1
+            // A drag within Home never folds a tile into its own slot; an app out of a folder
+            // may land on any Home tile except the folder it came from, which is a return.
+            if (folder == null && to == from) return -1
+            if (folder != null && apps[to].key == FOLDER_KEY_PREFIX + folder) return -1
+            val overlap = PhoneLayout.iconOverlapFraction(
+                dragPos, slotAt(to), tileWpx, tileHpx, movingScale,
             )
-            for (probe in probes) {
-                val to = metrics.nearestSlot(probe, appCount, !inGrid, density)
-                if (to !in apps.indices) continue
-                // A drag within Home never folds a tile into its own slot; an app out of a folder
-                // may land on any Home tile except the folder it came from, which is a return.
-                if (folder == null && to == from) continue
-                if (folder != null && apps[to].key == FOLDER_KEY_PREFIX + folder) continue
-                val on = PhoneLayout.fingerOnTile(probe, slotAt(to), tileWpx, cellHpx, slop)
-                if (on) return to
-            }
-            return -1
+            return if (overlap >= fraction) to else -1
         }
         // PHONE-SEAM: whether the finger lines up, vertically, with any row of tiles (icons and
         // their names). An icon held over the rows is aiming at the grid — to fold into a tile or
@@ -797,23 +860,105 @@ fun HomeScreen(
             }
             return false
         }
-        // The tile the drop would fold into right now. The release decides (endPhoneDrag reads
-        // this again), so a quick drop onto a tile groups just the same as a rested one.
-        val mergeTarget = folderTargetAt(fingerNow())
-        // PHONE-SEAM: the tile a release would fold into pops at once; leaving it calls the pop
-        // off. That pop is the drop's meaning, so it never needs a hold to appear. Staying 180ms
-        // adds the haptic and sound that confirm the two will fold rather than swap.
-        LaunchedEffect(dragLive, dragKey, mergeTarget) {
-            if (!dragLive) {
-                // A merge settling after the drop keeps its target popped until the folder appears.
-                if (dragKey == null) mergeHover = -1
-                return@LaunchedEffect
-            }
+        // The tile a folder drag is aimed at for a fold, or -1. Only a drag out of a folder reads
+        // this: the fragment under the finger is at its base size, so it keeps the original
+        // base-tile aim. A Home drag arms in its own effect below, on the drawn icon and with
+        // the hover fallback, so this does not recompose the grid on every dragged pixel.
+        val mergeTarget = if (dragFolder != null) {
+            folderTargetAt(PhoneLayout.mergeOverlapFraction, 1f)
+        } else {
+            -1
+        }
+        // PHONE-SEAM: a drag out of a folder pops its target at once — the immediate pop and the
+        // 180 ms tick it always had. The target comes from the composition because the pop
+        // follows the finger as it moves across Home.
+        LaunchedEffect(dragLive, dragKey, dragFolder, mergeTarget) {
+            if (!dragLive || dragKey == null || dragFolder == null) return@LaunchedEffect
             mergeHover = mergeTarget
             if (mergeTarget !in apps.indices) return@LaunchedEffect
             delay(180)
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             Sounds.select()
+        }
+        // PHONE-SEAM: position decides a Home fold. Aiming the drawn icon onto a tile arms it at
+        // once: every other tile has held its slot for the whole drag, so the target is exactly
+        // under the icon when it pops and ticks. Just short of that, resting the icon on the
+        // tile's edge for a moment arms it too — the owner's merge landing was a hair under the
+        // instant threshold, and a fingertip does not land dead on a line. Once armed it stays
+        // so until the icon slips below PhoneLayout.homeMergeReleaseFraction of the target, so a
+        // small drift does not flicker between fold and reorder; a release in a gutter stays a
+        // reorder. This effect is not keyed on the target: the hysteresis has to survive the aim
+        // crossing a tile edge. A folder drag is handled by the effect above instead.
+        LaunchedEffect(dragLive, dragKey, dragFolder) {
+            if (dragKey == null) {
+                mergeHover = -1
+                return@LaunchedEffect
+            }
+            if (!dragLive || dragFolder != null) return@LaunchedEffect
+            mergeHover = -1
+            var armed = -1
+            var hoverAnchor: Offset? = null
+            var hoverJob: Job? = null
+            fun arm(target: Int, hovered: Boolean) {
+                armed = target
+                mergeHover = target
+                hoverJob?.cancel()
+                hoverAnchor = null
+                PhoneMoveLog.i(
+                    "home arm key=$dragKey target=$target targetKey=${apps[target].key} " +
+                        "hover=$hovered pos=$dragPos finger=${fingerNow()}",
+                )
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                Sounds.select()
+            }
+            snapshotFlow { dragPos }.collect { pos ->
+                val entry = folderTargetAt()
+                val held = armed >= 0 &&
+                    PhoneLayout.iconOverlapFraction(
+                        dragPos, slotAt(armed), tileWpx, tileHpx, PhoneLayout.dragLiftScale,
+                    ) >= PhoneLayout.homeMergeReleaseFraction
+                val next = when {
+                    held -> armed
+                    entry >= 0 -> entry
+                    else -> -1
+                }
+                if (next != armed) {
+                    armed = next
+                    mergeHover = next
+                    hoverJob?.cancel()
+                    hoverAnchor = null
+                    if (next < 0) return@collect
+                    arm(next, hovered = false)
+                }
+                if (armed >= 0) return@collect
+                // Not armed: resting the drawn icon on a tile's edge for a moment folds it too,
+                // so a fingertip that stops a few dp short of the instant aim still works.
+                val soft = folderTargetAt(
+                    PhoneLayout.homeMergeHoverFraction,
+                    PhoneLayout.dragLiftScale,
+                )
+                if (soft < 0) {
+                    hoverJob?.cancel()
+                    hoverJob = null
+                    hoverAnchor = null
+                    return@collect
+                }
+                val anchor = hoverAnchor
+                if (anchor != null && (pos - anchor).getDistance() <= hoverSlopPx) return@collect
+                hoverJob?.cancel()
+                hoverAnchor = pos
+                hoverJob = launch {
+                    delay(PhoneLayout.mergeHoverMillis)
+                    if (armed >= 0) return@launch
+                    if ((dragPos - pos).getDistance() > hoverSlopPx) return@launch
+                    val target = folderTargetAt(
+                        PhoneLayout.homeMergeHoverFraction,
+                        PhoneLayout.dragLiftScale,
+                    )
+                    if (target < 0) return@launch
+                    arm(target, hovered = true)
+                }
+            }
         }
         /** Puts the picked-up icon back where it came from, without dropping it anywhere. */
         fun cancelPhoneDrag(key: String) {
@@ -829,6 +974,7 @@ fun HomeScreen(
             dragFolder = null
             dragGhost = null
             mergeHover = -1
+            folderLeft = false
             if (from >= 0) dragPos = slotAt(from)
         }
         fun endPhoneDrag(key: String, moved: Boolean) {
@@ -853,11 +999,16 @@ fun HomeScreen(
                 }
                 return
             }
-            // Let go with the finger on a tile: fold the two into a folder (as AOSP Launcher3's
-            // Workspace.onDrop, the view under the drop point decides — whether or not the hold
-            // was long enough to pop). The icon settles onto that tile first, so the folder
-            // forms where the icon visibly landed.
-            val merge = folderTargetAt(fingerNow())
+            // Let go while a tile is still armed as the fold target: fold the two into a folder.
+            // A release in a gutter (or after slipping out of the hold band) is a reorder into
+            // the hole under the icon. The icon settles onto the tile first, so the folder forms
+            // where it visibly landed.
+            val merge = if (
+                mergeHover in apps.indices &&
+                PhoneLayout.iconOverlapFraction(
+                    dragPos, slotAt(mergeHover), tileWpx, tileHpx, PhoneLayout.dragLiftScale,
+                ) >= PhoneLayout.homeMergeReleaseFraction
+            ) mergeHover else -1
             if (merge in apps.indices && merge != from && apps[merge].key != key) {
                 val targetKey = apps[merge].key
                 PhoneMoveLog.i("home end merge key=$key onto=$targetKey slot=$merge")
@@ -969,7 +1120,10 @@ fun HomeScreen(
                 }
                 return
             }
-            if (!folderDragOut.value) {
+            if (!folderAway.value) {
+                // The drag never left the card: the drop means "stay". Once it has left,
+                // folderAway stays true, so a release back over the card's old place is an
+                // ordinary Home drop rather than a silent return.
                 returnFolderDrag(key)
                 return
             }
@@ -988,7 +1142,7 @@ fun HomeScreen(
                 returnFolderDrag(key)
                 return
             }
-            val merge = folderTargetAt(finger)
+            val merge = folderTargetAt()
             val start = dragPos
             // The app has left the folder from here on; no second gesture reaches these states.
             dragFrom = -1
@@ -1067,9 +1221,9 @@ fun HomeScreen(
         // Workspace.onDrop). On the phone a row fills almost the whole pitch (icon, name, a
         // narrow gutter), so that rule stalled the drag at the screen edge and the dock row —
         // row 0, scrolled off above the grid — could never be brought back down (`PhoneMove`
-        // report, 2026-12-04). The dwell below still separates a passing touch from an aimed
-        // hold: a fold pops and ticks at 180 ms, before the 400 ms dwell, so an intended fold
-        // lands without the grid moving under it.
+        // report, 2026-12-04). While a fold is armed the scroll holds still: the grid sliding
+        // under the icon would drag the target out of the hold band and turn the release into a
+        // move. Moving off the tile disarms the fold and the dwell starts again.
         LaunchedEffect(dragLive, maxScroll) {
             if (!dragLive) return@LaunchedEffect
             val edge = with(density) { 110.dp.toPx() }
@@ -1086,7 +1240,8 @@ fun HomeScreen(
                 last = now
                 // PHONE-SEAM: a drag from the folder may scroll Home only once it has left the
                 // card; while the finger is still over the popup, the popup owns the finger.
-                val folderBlocked = dragFolder != null && !folderDragOut.value
+                // One-way: after an exit the card is gone, so its old place no longer blocks.
+                val folderBlocked = dragFolder != null && !folderAway.value
                 // The finger, not the lifted icon: the shelf lift moves icon and finger together.
                 val centre = dragPos.y + dragGrab.y - lift - scroll.value
                 val direction = when {
@@ -1095,12 +1250,16 @@ fun HomeScreen(
                     else -> 0f
                 }.coerceIn(-1f, 1f)
                 val onRow = fingerOnARow(fingerNow())
+                // An armed fold outranks the scroll: it is a release about to happen on the
+                // tile the finger is over, not a gesture that wants to travel.
+                val foldBlocked = mergeHover >= 0
                 // TEMPORARY (vivo top-edge report): every decision the scroll makes is repeated
                 // on a change and once a second while the finger is at an edge, so a gesture
-                // that stalls in the edge zone says why — folder overlay, dwell, or clamp.
-                // `onRow` is logged but no longer gates the scroll.
+                // that stalls in the edge zone says why — folder overlay, armed fold, dwell, or
+                // clamp. `onRow` is logged but no longer gates the scroll.
                 val state = when {
                     folderBlocked -> "folder"
+                    foldBlocked -> "fold"
                     direction == 0f -> "idle"
                     inZoneSince < 0L -> "enter"
                     now - inZoneSince < dwell -> "dwell"
@@ -1117,7 +1276,7 @@ fun HomeScreen(
                     lastState = state
                     lastLog = now
                 }
-                if (folderBlocked) {
+                if (folderBlocked || foldBlocked) {
                     inZoneSince = -1L
                     continue
                 }
@@ -1189,6 +1348,14 @@ fun HomeScreen(
 
         val ambientApp = apps.getOrNull(focusedIndex) ?: apps.firstOrNull()
 
+        // PHONE-SEAM: the bottom search box is out only when Home is in its grid with nothing
+        // over it. The box's seat is also the grid's bottom edge: the rows are cut there while
+        // it is out, so no icon or name shows under the glass (the phone's own launcher keeps
+        // its grid above the search box the same way). Both the clip and the box read this.
+        val searchBarShown = isPhone && searchBarRevealed && !phoneShortLandscape() &&
+            overlay == Overlay.None && moving == null && dragKey == null && kidsLock == null &&
+            !searchOpen
+
         val dragState = rememberDraggableState { delta ->
             dragged = true
             scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.snapTo(scroll.value - delta) }
@@ -1256,7 +1423,11 @@ fun HomeScreen(
                     },
                 )
                 // While moving an app, a tap on empty space ends the move, as OK does.
-                .pointerInput(Unit) { detectTapGestures { if (movingNow != null) vm.endMove() } }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { if (movingNow != null) vm.endMove() },
+                    )
+                }
                 .graphicsLayer {
                     // Under the frost once it is whole, Home is not drawn at all: on MFTR0 the
                     // picture, plate and tiles cost the GPU as much again as the panel over them.
@@ -1338,9 +1509,19 @@ fun HomeScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    // PHONE-SEAM: while the bottom search box is out, the grid ends at its top
+                    // edge instead of scrolling under the glass. The cut is anchored to the
+                    // window, so it must stay outside the scroll offset: applied after it, the
+                    // cut travelled up with the rows and hid the whole grid whenever the search
+                    // box was out (owner report, 2026-12-09).
+                    .then(if (isPhone) Modifier.searchBarContentClip(searchBarShown) else Modifier)
                     .offset { IntOffset(0, -scroll.value.roundToInt()) },
             ) {
                 val clockRight = AerialSettings.clockRight
+                // PHONE-SEAM: a short landscape phone has no room for the reference clock above
+                // its one-row dock, and a portrait phone's clock left the member face hugging the
+                // screen edge. Both read the shared phone scale; TV / tablets keep the reference.
+                val clockScale = phoneClockScale()
                 // The large clock stands over the top row; the small one is the time and weather in
                 // one line, top left or beside the pill, so the wallpaper keeps the screen.
                 if (AerialSettings.largeClock) {
@@ -1351,11 +1532,11 @@ fun HomeScreen(
                     val clockTime = timeText(now)
                     val measurer = rememberTextMeasurer()
                     val density = LocalDensity.current
-                    val timeWidth = remember(measurer, density, clockTime) {
+                    val timeWidth = remember(measurer, density, clockTime, clockScale) {
                         with(density) {
                             measurer.measure(
                                 AnnotatedString(clockTime),
-                                style = Type.Clock,
+                                style = shelfClockTimeStyle(clockScale),
                                 softWrap = false,
                                 maxLines = 1,
                             ).size.width.toDp()
@@ -1369,6 +1550,7 @@ fun HomeScreen(
                     ShelfClock(
                         now = now,
                         alignEnd = clockRight,
+                        scale = clockScale,
                         modifier = Modifier
                             .diagLayer("clock")
                             .align(if (clockRight) Alignment.TopEnd else Alignment.TopStart)
@@ -1433,16 +1615,50 @@ fun HomeScreen(
                     !peek -> columns
                     else -> Int.MAX_VALUE
                 }
+                // PHONE-SEAM: the white hole the lifted icon left behind, as on the reference
+                // launcher — a squircle of the icon's size with a thin white border and a faint
+                // white fill. A Home drag holds every tile in its slot, so this hole is the only
+                // grid mark that stays put while the icon travels; after the drop it rides the
+                // slot spring to the landing slot and stays under the icon until it settles.
+                // There is no hole while a fold is armed (the target pops in place instead), and
+                // a drag out of a folder is not a Home drag.
+                val holeIndex = when {
+                    !isPhone || dragKey == null || dragFolder != null || mergeHover >= 0 -> -1
+                    dragFrom >= 0 -> dragFrom
+                    else -> apps.indexOfFirst { it.key == dragKey }
+                }
+                if (holeIndex in apps.indices) {
+                    val (hx, hy) = metrics.slot(holeIndex, onTop = !inGrid)
+                    val holePx = with(density) { IntOffset(hx.roundToPx(), hy.roundToPx()) }
+                    val hole = animateIntOffsetAsState(
+                        holePx,
+                        spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                        label = "hole",
+                    )
+                    val holeRadius = minOf(metrics.tileW, metrics.tileH) * PhoneLayout.iconCornerFraction
+                    Box(
+                        Modifier
+                            .offset { hole.value - IntOffset(0, lift.roundToInt()) }
+                            .size(metrics.tileW, metrics.tileH)
+                            .smoothBackground(Color.White.copy(alpha = 0.12f), holeRadius)
+                            .smoothBorder(1.5.dp, Color.White.copy(alpha = 0.65f), holeRadius)
+                            .then(
+                                if (holeIndex >= hiddenFrom) Modifier.graphicsLayer {
+                                    alpha = (scroll.value / collapsePx * 2.5f).coerceIn(0f, 1f)
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                                } else Modifier,
+                            ),
+                    )
+                }
                 apps.forEachIndexed { index, app ->
                     key(app.key) {
                         val dragging = dragKey == app.key
-                        // PHONE-SEAM: the grid holds still while an icon is lifted (iPad style).
-                        // No tile shifts to open a hole for it: the user aims the lifted icon at
-                        // another one to overlap them into a folder, and a target that slid away
-                        // first made that nearly impossible with a fingertip (2026-12-03). The
-                        // drop decides the new order; the slots below animate into it afterwards.
-                        val slotIndex = index
-                        val (x, y) = metrics.slot(slotIndex, onTop = !inGrid)
+                        // PHONE-SEAM: a Home drag carries the lifted icon alone — every other
+                        // tile holds its slot until the release, so the tile the finger aims at
+                        // never slides away (owner report, 2026-12-06). The order changes in
+                        // endPhoneDrag; these slot springs animate the grid into its new places
+                        // only after the drop.
+                        val (x, y) = metrics.slot(index, onTop = !inGrid)
                         val slotPx = with(density) { IntOffset(x.roundToPx(), y.roundToPx()) }
                         val slot = animateIntOffsetAsState(
                             slotPx,
@@ -1512,7 +1728,10 @@ fun HomeScreen(
                                 // the focus zoom and rounded clip on Android 9 (issue #725).
                                 .offset { IntOffset(0, (saverFade() * 18.dp.toPx()).roundToInt()) }
                                 .then(
-                                    if (index >= hiddenFrom) Modifier.graphicsLayer {
+                                    // The fade follows the row the tile shows in, not its stored
+                                    // place: a drop can move it across the fold. The lifted
+                                    // icon never fades, or it would vanish under the finger.
+                                    if (!dragging && index >= hiddenFrom) Modifier.graphicsLayer {
                                         alpha = (scroll.value / collapsePx * 2.5f).coerceIn(0f, 1f)
                                         // No offscreen buffer: it would clip the focus frame to the tile.
                                         compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -1564,7 +1783,7 @@ fun HomeScreen(
                                             "home move key=${app.key} delta=$delta pos=$dragPos " +
                                                 "finger=${fingerNow()} scroll=${scroll.value} " +
                                                 "to=${dragTo.value} " +
-                                                "merge=${folderTargetAt(fingerNow())} lift=$lift"
+                                                "merge=${folderTargetAt()} lift=$lift"
                                         }
                                     } else {
                                         PhoneMoveLog.throttled("home-miss-${app.key}", 500) {
@@ -1719,9 +1938,10 @@ fun HomeScreen(
                 columns = columns,
                 dragKey = dragKey,
                 canDrag = canDragTiles && overlay is Overlay.Folder,
-                // The card hides as the drag leaves it, and stays hidden until the drop is over:
-                // its content must remain composed for the whole gesture (R1).
-                dragHidden = dragFolder != null && (folderDragOut.value || dragKey == null),
+                // The card hides as the drag leaves it, and stays hidden until the drop is over —
+                // crossing its old place again must not bring it back. Its content remains
+                // composed for the whole gesture (R1).
+                dragHidden = dragFolder != null && (folderAway.value || dragKey == null),
                 onDragStart = { app, bounds, grab ->
                     if (dragKey == null) {
                         dragBounds = bounds
@@ -1732,6 +1952,7 @@ fun HomeScreen(
                         dragGrab = grab
                         dragLive = true
                         mergeHover = -1
+                        folderLeft = false
                         // The popup reports window bounds; the drag lives in the grid's content
                         // coordinates, where the shelf lift and the scroll move both planes.
                         dragPos = Offset(bounds.left, bounds.top + scroll.value + lift)
@@ -1744,10 +1965,12 @@ fun HomeScreen(
                 onDrag = { app, delta ->
                     if (dragKey == app.key) {
                         dragPos += delta
+                        if (folderDragOut.value) folderLeft = true
                         PhoneMoveLog.throttled("home-folder-move-${app.key}", 200) {
                             "home folder move pkg=${app.key} delta=$delta pos=$dragPos " +
                                 "finger=${fingerNow()} scroll=${scroll.value} " +
-                                "merge=${folderTargetAt(fingerNow())} exit=${folderDragOut.value}"
+                                "merge=${folderTargetAt(PhoneLayout.mergeOverlapFraction, 1f)} " +
+                                "exit=${folderDragOut.value} left=$folderLeft"
                         }
                     }
                 },
@@ -1809,6 +2032,22 @@ fun HomeScreen(
                 },
                 showName = false,
                 lifted = true,
+            )
+        }
+
+        // PHONE-SEAM: the app search box's seat at the bottom of the desktop, as the child desktop
+        // has it. It rides in only after the shelf has scrolled away, so the clock's band keeps
+        // its air and the box is where the thumb already is; the kids lock, an overlay, a menu,
+        // a carried tile or the search itself hides it, and a short landscape window keeps the
+        // reference layout. Only the phone shell composes it.
+        if (isPhone) {
+            AppSearchBar(
+                visible = searchBarShown,
+                onClick = { searchOpen = true },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = metrics.margin, bottom = phoneSearchBarBottom())
+                    .width(minOf(HomeSearchMaxWidth, screenW - metrics.margin * 2)),
             )
         }
 
@@ -1903,7 +2142,12 @@ fun HomeScreen(
 
         // Locked mid-panel (the day's time ran out with Control Center open): the lock is all there is.
         LaunchedEffect(kidsLock != null) {
-            if (kidsLock != null && vm.overlay !is Overlay.Pin) vm.overlay = Overlay.None
+            if (kidsLock != null) {
+                // PHONE-SEAM: the lock also ends an open search, which would otherwise wait
+                // under it with the keyboard up.
+                searchOpen = false
+                if (vm.overlay !is Overlay.Pin) vm.overlay = Overlay.None
+            }
         }
         KidsLockScreen(
             lock = kidsLock,
@@ -1963,6 +2207,30 @@ fun HomeScreen(
             onDone = { pin?.onDone?.invoke() },
             onCancel = { vm.overlay = Overlay.None },
         )
+
+        // PHONE-SEAM: the shared app search, the same overlay the child desktop composes. It
+        // closes before the app is launched, so the launch route — a session app, a watched app,
+        // a plain launch — draws over Home as it always does. The field takes the box's seat, so
+        // the box that was tapped is the one that starts typing.
+        if (searchOpen) {
+            val searchHome = remember(apps, vm.folderApps) {
+                { query: String ->
+                    searchHomeApps(apps, vm.folderApps, query)
+                        .map { AppSearchHit(it, enabled = true, value = it) }
+                }
+            }
+            AppSearchOverlay(
+                fieldStart = metrics.margin,
+                fieldBottom = phoneSearchBarBottom(),
+                fieldWidth = minOf(HomeSearchMaxWidth, screenW - metrics.margin * 2),
+                search = searchHome,
+                onDismiss = { searchOpen = false },
+                onLaunch = { hit ->
+                    searchOpen = false
+                    onLaunch(hit.value, null)
+                },
+            )
+        }
 
         NoticeBanner(vm.notice, Modifier.align(Alignment.TopCenter).padding(top = 24.dp), vm.noticeGlyph)
 

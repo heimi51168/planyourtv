@@ -71,6 +71,7 @@ class VendorCatalogTest {
                "powerSave":{"support":"verified",
                 "packages":["com.bbk.SuperPowerSave"],
                 "verifiedOn":["iQOO 12 / OriginOS 4"],
+                "models":["iQOO 12"],
                 "reason":"只屏蔽超级省电入口",
                 "manual":["设置 → 电池 → 关闭超级省电"]}},
               {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
@@ -80,8 +81,31 @@ class VendorCatalogTest {
         assertEquals(PowerSaveSupport.VERIFIED, save.support)
         assertEquals(listOf("com.bbk.SuperPowerSave"), save.packages)
         assertEquals(listOf("iQOO 12 / OriginOS 4"), save.verifiedOn)
+        assertEquals(listOf("iQOO 12"), save.models)
         assertEquals("只屏蔽超级省电入口", save.reason)
         assertEquals(listOf("设置 → 电池 → 关闭超级省电"), save.manualSteps)
+    }
+
+    @Test
+    fun verifiedPowerSaveIsPinnedToMeasuredModels() {
+        val verified = VendorPowerSave(
+            support = PowerSaveSupport.VERIFIED,
+            packages = listOf("com.example.battery"),
+            verifiedOn = listOf("Example 1 / ROM 1"),
+            models = listOf("Example 1"),
+            reason = null,
+            manualSteps = emptyList(),
+        )
+        assertEquals(PowerSaveSupport.VERIFIED, verified.effectiveSupport("Example 1"))
+        assertEquals(PowerSaveSupport.VERIFIED, verified.effectiveSupport(" example 1 "))
+        assertEquals(PowerSaveSupport.CANDIDATE, verified.effectiveSupport("Example 2"))
+        assertEquals(PowerSaveSupport.CANDIDATE, verified.effectiveSupport(null))
+
+        val candidate = verified.copy(
+            support = PowerSaveSupport.CANDIDATE,
+            models = emptyList(),
+        )
+        assertEquals(PowerSaveSupport.CANDIDATE, candidate.effectiveSupport("Example 1"))
     }
 
     @Test
@@ -253,6 +277,33 @@ class VendorCatalogTest {
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(verifiedWithoutDevice) }
 
+        val verifiedWithoutModel = """
+            {"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+               "powerSave":{"support":"verified","packages":["com.example"],
+                "verifiedOn":["Example 1"],"reason":"x"}}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(verifiedWithoutModel) }
+
+        val unsupportedWithModel = """
+            {"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+               "powerSave":{"support":"unsupported","packages":[],"verifiedOn":[],
+                "models":["Example 1"],"reason":"x"}}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unsupportedWithModel) }
+
+        val candidateWithModel = """
+            {"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+               "powerSave":{"support":"candidate","packages":["com.example"],"verifiedOn":[],
+                "models":["Example 1"],"reason":"x"}}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(candidateWithModel) }
+
         val candidateWithoutReason = """
             {"vendors":[
               {"id":"generic","match":{"manufacturer":[],"brand":[]},
@@ -350,16 +401,15 @@ class VendorCatalogTest {
         // Huawei account center is not verified yet; the launcher uses the generic settings page.
         assertNull(catalog.profileFor(PhoneVendor.HUAWEI).routes[RouteKey.ACCOUNTS])
 
-        // Only measured profiles may be verified. The first wave has no verified power-save
-        // profile: the package lists copied from the guardian project still need PlanYourTV tests.
-        assertEquals(
-            PowerSaveSupport.CANDIDATE,
-            catalog.profileFor(PhoneVendor.OPPO).powerSave.support,
-        )
-        assertEquals(
-            listOf("com.oplus.battery", "com.oplus.powermanager"),
-            catalog.profileFor(PhoneVendor.OPPO).powerSave.packages,
-        )
+        // No shipped profile is verified. On OnePlus LE2110 / ColorOS 14, hiding the battery
+        // package did not block the quick-settings super-power-save entry (it starts the stock
+        // launcher's SuperPowerSaveModeLauncher), so OPPO is explicitly unsupported and the
+        // helper must not act on it. The model pinning stays covered by the synthetic test above.
+        val oppoPowerSave = catalog.profileFor(PhoneVendor.OPPO).powerSave
+        assertEquals(PowerSaveSupport.UNSUPPORTED, oppoPowerSave.support)
+        assertTrue(oppoPowerSave.packages.isEmpty())
+        assertTrue(oppoPowerSave.models.isEmpty())
+        assertEquals(PowerSaveSupport.UNSUPPORTED, oppoPowerSave.effectiveSupport("LE2110"))
         assertEquals(
             PowerSaveSupport.CANDIDATE,
             catalog.profileFor(PhoneVendor.VIVO).powerSave.support,

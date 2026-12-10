@@ -20,7 +20,7 @@
 1. **亲自在用户的电脑上运行命令**，不要只列步骤。每一步都看真实输出，不要猜。
 2. **不要假装成功。** 最后必须完成「验收」，把原始输出贴给用户。没有看到输出，就不能说装好了。
 3. **安装 PlanYourTV。** 推荐在用户的电脑上运行本项目安装器，APK 优先从 Gitee Release 获取（国内速度更快），Gitee 不可用时再用 `https://planyourtv.me/download/`；其他安装方式由用户选择，本项目未逐一验证。PlanYourTV 本身就是桌面，但 Android 允许同时安装多个桌面，只有一个默认桌面。安装器会检测其他第三方桌面并默认保留，安装照常继续；装好后把 PlanYourTV 设为默认桌面。**未经用户明确要求，不要卸载任何第三方桌面。** 只有用户明确要求清理时，才使用安装器的 `--remove-launchers` / `-RemoveLaunchers` 或手动卸载；这会删除对方数据，必须先征得同意。
-4. **不要卸载、停用或修改任何系统应用**，包括电视自带桌面。不要恢复出厂设置，不要删除电视上的文件。只能删除这次安装自己下载的临时 APK。
+4. **不要卸载、停用或修改任何系统应用**，包括电视自带桌面。不要恢复出厂设置，不要删除电视上的文件。只能删除这次安装自己下载的临时 APK。**唯一例外**是下面「可选：禁用语音助手（电视 / 手机 / 平板）」：只有在用户明确同意后，才能用该节指定的 `policy-assistant` 脚本，处理它列出的品牌/机型和已验证的行；其他任何 `pm disable` / `pm uninstall` 仍然禁止。
 5. **重启电视前先征得用户同意。** 需要用户在电视上按遥控器时，明确告诉他按哪个键、选哪一项。
 6. **失败就停下来。** 把命令和原始输出给用户看。需要更换 APK、安装其他工具或修改系统设置时，先征求用户同意，不要自行硬闯。
 7. **不要设置或询问用户的家长 PIN，也不要询问 AI 出题的 API Key。** 安装完成后让用户自己在电视上修改默认 PIN，并保存一次性恢复码；AI 出题的 Key 由家长自己在手机设置页填写。
@@ -49,7 +49,7 @@
 
 ### 1. 准备 USB 调试
 
-开发者选项 → USB 调试（小米 / Redmi / POCO 另开「USB 安装」「USB 调试（安全设置）」；部分 OPPO / vivo 需「USB 调试（安全设置）」或关闭「权限监控」）。连接数据线，手机弹窗勾选「始终允许」。确认：
+开发者选项 → USB 调试（小米 / Redmi / POCO 另开「USB 安装」「USB 调试（安全设置）」；vivo / iQOO 部分机型另开「USB 调试（安全设置）」；OPPO / realme / OnePlus 必须打开「禁止权限监控」——开关名就是这几个字，打开它才是关闭权限监控——然后重新关开 USB 调试；找不到就在设置里搜索「权限监控」）。连接数据线，手机弹窗勾选「始终允许」。确认：
 
 ```bash
 adb devices -l
@@ -81,6 +81,8 @@ adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCod
 ### 3. 按状态检查逐项授权
 
 打开应用「家长控制 → 状态检查」，覆盖页面里的每一行：3.1–3.13 按页面分组和顺序处理权限与服务，首行「防卸载」因需要账号授权单独放在第 4 节；命令成功不等于生效，必须回读。
+
+**OPPO / realme / OnePlus 额外前提：** `pm grant`、`appops set` 或 `settings put secure` 报 `SecurityException` / `does not have android.permission...` / `uid 2000 does not have ...`，或回读仍是旧值时，是用户没开开发者选项里的「禁止权限监控」（或开了没重新开关 USB 调试）。让用户打开它（打开 = 关闭权限监控）、USB 调试关开一次、重新插线并允许 USB 调试，再重跑本节；仍失败按 3.2–3.13 的手动路径逐项开启，不要跳过或报成功。
 
 **3.1 默认桌面**
 
@@ -636,6 +638,125 @@ Windows 上把 `grep` 换成 `findstr`。
 5. 在手机设置页配置题库和答题规则。可以手动导入 `.json` / `.txt` 题库或粘贴单选题、多选题，也可以选择已有标签或新建标签；导入前会预览重复和剩余容量。AI 出题是可选的，支持 DeepSeek、GLM、Kimi、通义千问、豆包等 OpenAI 兼容服务商预设：家长选择服务商后，到自己账号的控制台创建 API Key，在手机设置页原样粘贴并点「测试连接」。不同服务商的密钥格式不同，按控制台提供的内容填写即可；不要向家长索要 Key，也不要把它写进日志或报告。语音读题默认使用 Bing，可在家长中心关闭；开启时题目和答案文字会发送给 Bing。改用 DeepSeek 时，由家长自己的 Key 和额度承担。
 6. 安装完成后关闭无线 ADB，或至少不要把它暴露到公网。
 
+## 可选：禁用语音助手（电视 / 手机 / 平板，默认不执行）
+
+电视、手机或平板自带的语音助手可能被遥控器语音键、远场唤醒、系统助手键或语音唤醒直接拉起，绕过 PlanYourTV 桌面。本节是一套**可选、可恢复**的 ADB 工具，只处理表内已验证的系统语音助手；它**不会随安装器自动运行**，必须取得用户明确同意后才能执行。用户不需要、不同意，或设备不在支持列表内时，跳过本节，继续正常安装。
+
+### 支持范围
+
+判断依据是 Release 中的 `assistant_packages.tsv`。脚本只对**品牌、机型、Android 版本都匹配**且 `verified=own|upstream` 的行执行写操作；其他机型只检测（`detect`），不会自动停用。当前已验证：
+
+| 品牌 | 已验证机型 | 动作 |
+|---|---|---|
+| 小米 / 红米 | MiTV-MFTR0（Android 14） | 停用小米语音（实机验证：遥控语音提示「语音不可用」）；同厂商共享 UID 的语音组件保持不动 |
+| TCL | T7K 国行（Android 11） | 停用小T助手（上游验证；恢复链路未验证，需人工确认） |
+| 雷鸟 / FFALCON | 鹤7 75R79A（Android 14） | 只走厂商 guard 通道，脚本只报告，不执行 ADB 停用 |
+| 海信 / VIDAA | VIDAA_TV（MT9603，Android 11） | 批量停用语音包，保留处理 APK 安装的 VIDAA 系统组件 |
+| 海信 | 55U8N（Google TV 12） | 卸载 Google Assistant 并清空 assistant 槽；停用 HiAlexa（上游验证） |
+| vivo（手机） | V2309A（Android 16） | 停用 `com.vivo.ai.copilot`（实机验证，用户确认语音助手已关闭）；受系统保护的语音唤醒包只检测，不写 |
+| 小米 / 红米（手机） | 23078RKD5C（Redmi K60 Ultra，HyperOS 3 / Android 16） | 用 `pm uninstall -k --user 0` 卸载当前用户的语音助手与语音唤醒组件（实机验证，用户确认）；保留应用数据，`restore` 用 `install-existing` 装回 |
+| 华为（手机） | ELS-AN00（P40 Pro，EMUI 14.2 / Android 12） | 停用 `com.huawei.vassistant`（实机验证，用户确认语音助手已关闭）；其他华为 / HarmonyOS 机型只检测 |
+| OPPO（平板） | OPD2301（Android 14） | 停用 `com.heytap.speechassist` 与 `com.oplus.ovoicemanager.wakeup`（实机验证，用户确认语音助手已关闭）；其他 OPPO 机型只检测 |
+| 荣耀（平板） | NDL-W09（Android 16） | 停用 `com.hihonor.magicvoice`（实机验证，用户确认）；该服务同时承载字幕 / 朗读，关闭后相关功能不可用；其他荣耀机型只检测 |
+| 联想（平板） | TB350FU（Android 14） | 停用 `com.lenovo.levoice_agent` 与 `com.lenovo.levoice.trigger`（实机验证，用户确认）；其他联想机型只检测 |
+| 一加（手机） | LE2110（ColorOS 14 / Android 14） | 停用 `com.heytap.speechassist` 与 `com.oplus.ovoicemanager.wakeup`（实机验证，用户确认）；其他一加机型只检测 |
+| 其他品牌 / 机型 | — | 只检测，不写 |
+
+具体包名、证据和恢复方式只在 `assistant_packages.tsv` 里，**不要凭记忆写包名，也不要手工执行 `pm disable` / `pm uninstall` 代替脚本**。
+
+手机 / 平板只走 **USB 数据线 + USB 调试授权**，命令使用 `--serial <设备序列号>`（序列号来自 `adb devices`）；不要用 `--tv`、无线 ADB 或猜配对码。电视仍使用 `--tv <电视IP>` 或已连接的 `--serial`。
+
+### 下载（三平台同一批文件）
+
+从与 `version.txt` 相同的 Release 下载四个文件到同一个目录：`policy-assistant.sh`、`policy-assistant.ps1`、`policy-assistant.bat`、`assistant_packages.tsv`。国内优先 Gitee，其次官网，最后 GitHub：
+
+```bash
+VERSION=$(curl -fsSL https://github.com/heimi51168/planyourtv/releases/latest/download/version.txt)
+for f in policy-assistant.sh policy-assistant.ps1 policy-assistant.bat assistant_packages.tsv SHA256SUMS; do
+  curl -fL -O "https://gitee.com/liurumbo/planyourtv/releases/download/${VERSION}/${f}"
+done
+```
+
+官网备用：`https://planyourtv.me/download/policy-assistant.sh`（其余三个同名文件在同一目录）；GitHub 回退：`https://github.com/heimi51168/planyourtv/releases/latest/download/<文件名>`。用同一 Release 的 `SHA256SUMS` 逐一核对这四个文件的 SHA-256（Windows：`certutil -hashfile <文件> SHA256`；macOS/Linux：`sha256sum <文件>` 或 `shasum -a 256 <文件>`）。四个文件必须来自同一版本，版本不一致就重新下载。
+
+### Windows 10/11（PowerShell 5.1 / 7，不需要 Bash）
+
+前提：电视已打开 ADB 并完成授权（安装流程的无线 ADB 仍开着）；手机 / 平板已用 USB 数据线连接，并在设备上允许 USB 调试。装过 PlanYourTV 的 Windows 安装器时，`adb.exe` 通常已在 `%LOCALAPPDATA%\PlanYourTV\platform-tools`，脚本会自动查找；也可以用 `--adb <path>` 指定。
+
+在四个文件所在目录打开 `cmd.exe`：
+
+```bat
+policy-assistant.bat --tv <电视IP> detect
+policy-assistant.bat --tv <电视IP> apply --yes
+policy-assistant.bat --tv <电视IP> verify
+policy-assistant.bat --tv <电视IP> restore --yes
+```
+
+`.bat` 只是入口，真正执行的是同目录的 `policy-assistant.ps1`（BAT 已带 `-ExecutionPolicy Bypass`）。也可以直接运行：
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -File .\policy-assistant.ps1 --tv <电视IP> detect
+```
+
+`--tv` 不带端口时自动用 `:5555`。电视的无线调试端口是随机值或走 USB 时，先 `adb connect <目标>`，再用 `--serial <serial>`；不要猜配对码。
+
+手机 / 平板（USB，序列号来自 `adb devices`）：
+
+```bat
+policy-assistant.bat --serial <设备序列号> detect
+policy-assistant.bat --serial <设备序列号> apply --yes
+policy-assistant.bat --serial <设备序列号> verify
+policy-assistant.bat --serial <设备序列号> restore --yes
+```
+
+### macOS / Linux（Bash）
+
+前提：`adb` 在 `PATH` 中（macOS：`brew install android-platform-tools`；Linux：安装发行版的 `adb` / `android-tools`），或安装时已用它连过电视。首次下载后加执行权限：
+
+```bash
+chmod +x policy-assistant.sh
+./policy-assistant.sh --tv <电视IP> detect
+./policy-assistant.sh --tv <电视IP> apply --yes
+./policy-assistant.sh --tv <电视IP> verify
+./policy-assistant.sh --tv <电视IP> restore --yes
+```
+
+手机 / 平板（USB）：
+
+```bash
+./policy-assistant.sh --serial <设备序列号> detect
+./policy-assistant.sh --serial <设备序列号> apply --yes
+./policy-assistant.sh --serial <设备序列号> verify
+./policy-assistant.sh --serial <设备序列号> restore --yes
+```
+
+### 执行顺序（三平台一致）
+
+1. **先 `detect`（只读，默认命令）。** 把原始输出给用户：设备类型（电视 / 手机 / 平板）、品牌、机型、SDK、匹配到的行和当前状态。没有匹配行，或目标包已经是停用状态，就停在这里，不要换包名硬试。手机 / 平板确认 `--serial` 指向的正是用户同意处理的那台设备。
+2. **取得明确同意。** 说明将停用/卸载哪些语音组件、影响（遥控语音键、远场唤醒、个别机型恢复要人工）和恢复方式。用户不同意就停止，不执行任何写命令。
+3. **`apply --yes`**（或只跑 `disable --yes` / `uninstall --yes`）。`--yes` 是写操作前置；脚本会先快照，逐包核对核心包、已验证、具体机型和当前状态，已处理过的不重复执行。**不要**跳过脚本自己跑 `pm disable` / `pm uninstall`。
+4. **`verify` 核对。** 与预期不一致就照实报告，不要说成功。
+5. **让用户在设备上逐项确认：** 电视检查遥控语音键、远场唤醒（如果有）、待机/唤醒、关机、OTA/固件升级、设置、儿童模式、重启开机；手机 / 平板检查系统助手键 / 语音唤醒、语音输入与朗读、电话与录音、桌面键与最近任务、重启。任何一项异常，立刻 `restore --yes` 并重新验证。
+6. **重启要先征得同意。** 不要自行重启；用户要重启时，停用后至少等 60 秒（Android 落盘延迟），或使用 `--reboot`（脚本会等 65 秒再重启）。
+7. **恢复用 `restore --yes`**，按本机记录反向执行。部分行的官方恢复链路未验证（`restore=manual`），需要加 `--force`，并且必须人工复测。记录文件由脚本写在 state 目录（`detect` 会打印路径；Windows 默认 `%LOCALAPPDATA%\PlanYourTV\assistant`，macOS/Linux 默认 `~/.local/state/planyourtv/assistant`），不要删除，也不要把设备 IP、序列号或记录内容写进报告、日志或公开 Issue。
+8. **电视固件 OTA / 手机系统更新可能重新启用或装回语音助手。** 升级后重新 `detect`，需要时再次执行；不要把一次禁用说成永久。
+
+### 手机 / 平板的额外注意
+
+- Android 16 / HyperOS 3 会拒绝 `pm disable-user`（`SecurityException: Cannot disable system packages`）；对应行使用 `pm uninstall -k --user 0`，脚本保留应用数据，恢复用 `cmd package install-existing --user 0`。**不要**改用「设置 → 应用 → 卸载」代替脚本，那会删除数据。
+- vivo 的 `com.vivo.voicewakeup` 等唤醒包受系统保护，脚本只 `detect`；没有 root 不要尝试强制停用。
+- 系统更新、恢复出厂设置或换机后，之前的停用可能失效；重新 `detect`，不要假设一次生效永久有效。
+
+`discover` 只读，用于在未支持机型上查看候选包和 assistant 设置；只作报告，不能据此自行停用。
+
+### 禁止
+
+- 不要在用户没有明确同意时执行 `apply` / `disable` / `uninstall`，也不要把它们写进无人值守安装脚本。
+- 不要操作 `assistant_packages.tsv` 之外的包，不要对 `keep` 行、核心系统包或 `verified=no` 的行执行写操作，也不要用「包名包含 voice/assistant」去猜。
+- 手机 / 平板只对 TSV 里 `verified=own|upstream` 且机型匹配的行执行写操作；不要停用输入法、TTS、语音识别、无障碍、电话、系统更新等与语音助手无关的包，也不要用「包名包含 voice/assistant」去猜。
+- 手机 / 平板只用 USB + `--serial`；不要用 `--tv` 或无线 ADB。
+- 不支持、未验证的机型只报告 `detect` / `discover` 输出；不要宣称已验证。
+
 ## 10. 还原 / 卸载
 
 先把默认桌面切回电视自带桌面，再运行：
@@ -659,7 +780,7 @@ adb shell pm uninstall com.planyourtv.tv
 
 - 推荐通过电脑安装；其他安装方式不禁止，本项目未逐一验证。
 - 下载 PlanYourTV APK 时优先使用 Gitee Release（国内速度更快）；Gitee 不可用时再用官网或 GitHub。
-- 不要卸载、停用或恢复出厂设置任何系统应用。
+- 不要卸载、停用或恢复出厂设置任何系统应用。唯一例外是「可选：禁用语音助手（电视 / 手机 / 平板）」中经用户明确同意、由 `policy-assistant` 脚本处理的已验证机型。
 - 不要删除电视上不属于本次安装的文件。
 - 不要把 5555 端口暴露到公网。
 - 不要在未征得用户同意时重启电视。

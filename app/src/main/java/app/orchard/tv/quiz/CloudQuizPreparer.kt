@@ -24,16 +24,17 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /**
  * Prepares one cloud round on the unified QB run lifecycle.
  *
- * The engine still never calls QB directly: this object opens (or resumes) the
- * round through [CloudRunClient] — the same main-backend `quiz-unlock/runs` +
- * QB `quiz/runs` API the phone uses — and leaves a READY session whose items
- * carry no answers. Grading, extra practice, and settlement all stay on the
- * server; the TV only renders and submits. A bound TV always goes through
- * here; an unbound TV keeps the local QR flow and never touches the network.
+ * 2026-12-08 用户口径：云端题库只作为本地执行的数据源。开轮后立即取 QB
+ * `pack`（题目 + 答案 + 解析 + 听力原文），READY 会话的题项因此**带答案**；
+ * 判分、加练、结算全部复用本地题库同一套引擎，取包之后断网不影响答题与计时。
+ * 网络只剩开轮取包、轮内加练取包与事后结果回传。A bound TV always goes
+ * through here; an unbound TV keeps the local QR flow and never touches the
+ * network.
  *
  * Reuse rule: if the existing READY unified session belongs to the same
  * unexpired run and the same QCD revision / day profile / level, it is
@@ -45,6 +46,8 @@ object CloudQuizPreparer {
     private const val TAG = "CloudQuizPreparer"
     private const val VISUAL_DOWNLOAD_CONCURRENCY = 4
     private const val QB_STATUS_IN_PROGRESS = "IN_PROGRESS"
+    /** `cloudAutoExtraPrompt` 里本地执行轮次的加练可用标记（服务端对此类轮次恒为 null）。 */
+    internal const val CAN_CONTINUE_FIELD = "canContinue"
     private val prepareMutex = Mutex()
 
     sealed interface Outcome {
@@ -213,20 +216,37 @@ object CloudQuizPreparer {
 
         val qbStatus = opened.state.optString("status", "").trim()
         if (qbStatus != QB_STATUS_IN_PROGRESS) {
-            // The run was already finished elsewhere (e.g. the phone): settle it
-            // through the same finish call, then let the child start a new one.
-            val failure = finishEndedRun(opened)
-            if (failure != null) return Outcome.Unavailable(failure)
+            // 本地执行模型下结束与结算都在设备本地完成，服务端没有可补的 finish：
+            // 已结束的旧轮次只提示重新选关，绝不重新打开。
             return Outcome.Unavailable("上一轮答题已经结束，请重新选择关卡开始")
         }
 
+        // One answer-bearing snapshot: after this call the round is fully local.
+        val packed = try {
+            CloudRunClient.pack(opened)
+        } catch (error: CloudRunClient.RunExpiredException) {
+            Log.w(TAG, "cloud run expired while fetching pack", error)
+            return Outcome.Unavailable("上一轮答题已经过期，请重新开始")
+        } catch (error: QbClient.QbException) {
+            Log.w(TAG, "cloud run pack refused: ${error.message}")
+            return Outcome.Unavailable(error.businessMessage ?: "题目获取失败，请稍后重试")
+        } catch (error: IOException) {
+            Log.w(TAG, "cloud run pack failed", error)
+            return Outcome.Unavailable("题目获取失败，请检查网络后重试")
+        }
+
         val runItems = try {
-            CloudRunClient.parseItems(opened.state, opened.runUid, 1)
+            CloudRunClient.parsePackItems(
+                packed.result,
+                opened.runUid,
+                1,
+                showPinyin = roundConfig.showPinyin,
+            )
         } catch (error: QbClient.QbContractException) {
-            Log.e(TAG, "cloud run question contract is invalid", error)
+            Log.e(TAG, "cloud run pack contract is invalid", error)
             return Outcome.Unavailable("题目格式异常，请稍后重试")
         } catch (error: IOException) {
-            Log.w(TAG, "cloud run question parsing failed", error)
+            Log.w(TAG, "cloud run pack parsing failed", error)
             return Outcome.Unavailable("题目获取失败，请检查网络后重试")
         }
 
@@ -242,9 +262,12 @@ object CloudQuizPreparer {
             }
         }
 
-        // The QB-snapshot question keeps the server's own answer window and type;
-        // the TV must not re-time or re-type it.
+        // The pack keeps the QB snapshot's answer window and type; the TV judges
+        // locally with the same engine as the local bank and must not re-time it.
+        // 结算画像用包内冻结的奖励参数（与主后端逐位一致），不是 QCD 的默认
+        // plan.profile——自动加练可能把计划改写过，QCD 画像未必等于本轮冻结值。
         // 成人题库没有 QCD：文档版本 / ETag / 日类型按空值冻结，reuse 判定同口径。
+        val rewardProfile = runItems.rewardProfile()
         val prepared = QuizSession(
             id = unifiedSessionId(opened.runUid),
             source = QbClient.CLOUD_SESSION_SOURCE,
@@ -257,14 +280,18 @@ object CloudQuizPreparer {
             docEtag = document?.etag.orEmpty(),
             levelsEtag = document?.levelsEtag.orEmpty(),
             dayType = plan.dayType?.name.orEmpty(),
-            rewardProfile = plan.profile,
+            rewardProfile = rewardProfile,
             cloudMemberId = plan.memberId,
             qbLearnerId = plan.qbLearnerId,
             preparedLevelId = selected.id,
             cloudRunUid = opened.runUid,
-            cloudRunToken = opened.credential.token,
-            cloudRunTokenExpiresAt = opened.credential.tokenExpiresAt,
+            cloudRunToken = packed.credential.token,
+            cloudRunTokenExpiresAt = packed.credential.tokenExpiresAt,
             cloudRunRequest = opened.requestJson,
+            cloudAutoExtraPrompt = JSONObject().put(
+                CAN_CONTINUE_FIELD,
+                runItems.canContinueExtra(),
+            ),
             items = items,
         )
         Log.i(
@@ -301,7 +328,7 @@ object CloudQuizPreparer {
     /**
      * A READY unified session is reusable only when it still describes this run
      * and this round: same unexpired run, same frozen member/level/document/day
-     * profile, unanswered items, and every figure still on disk.
+     * profile, answer-bearing items, and every figure still on disk.
      */
     private fun isReusable(
         session: QuizSession,
@@ -322,27 +349,13 @@ object CloudQuizPreparer {
             session.docEtag == document?.etag.orEmpty() &&
             session.levelsEtag == document?.levelsEtag.orEmpty() &&
             session.dayType == plan.dayType?.name.orEmpty() &&
-            session.rewardProfile == plan.profile &&
+            // 结算画像来自取包时冻结的轮次参数，只要还在就沿用；QCD 画像可能
+            // 因自动加练等改写而与轮次冻结值不同，不能拿它做相等比较。
+            session.rewardProfile != null &&
             session.config.copy(pullCount = roundConfig.pullCount) == roundConfig &&
             session.items.isNotEmpty() &&
-            session.items.all { !it.answerKnown } &&
+            session.items.all { it.answerKnown } &&
             QuizVisualAssetStore.hasAllAssets(session.items)
-    }
-
-    /**
-     * Settles a run that was already FINISHED / SETTLED when the TV opened it.
-     * Returns a user-facing message when the retry did not go through.
-     */
-    private fun finishEndedRun(opened: CloudRunClient.OpenedRun): String? = try {
-        CloudRunClient.finishEnded(opened)
-        Log.i(TAG, "already-ended cloud run settled: run=${opened.runUid}")
-        null
-    } catch (error: QbClient.QbException) {
-        Log.w(TAG, "already-ended cloud run could not settle: ${error.message}")
-        error.businessMessage ?: "上一轮答题还没有结算完成，请稍后重试"
-    } catch (error: IOException) {
-        Log.w(TAG, "already-ended cloud run could not settle", error)
-        "上一轮答题还没有结算完成，请稍后重试"
     }
 
     /** 电视内部会话 id：`sess_` + runUid 的哈希，满足会话校验且不泄露轮次原文。 */

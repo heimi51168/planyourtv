@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.ProductTraits
+import app.orchard.tv.ui.phoneIsTablet
 import app.orchard.tv.R
 import app.orchard.tv.policy.FamilyAvatarStore
 import com.planyourtv.runtime.FamilyHub
@@ -196,6 +197,27 @@ internal fun CloudSubjectChip(
 }
 
 /**
+ * The current member identity for one surface. CLOUD mode may only read the cloud roster;
+ * LOCAL/NONE may only read FamilyHub. The unused side is always null so a cloud TV whose
+ * roster has not synced can never fall back to a local child (and vice versa).
+ */
+internal data class SubjectDisplayIdentity(
+    val cloud: CloudMember?,
+    val local: FamilyMember?,
+)
+
+internal fun resolveSubjectDisplayIdentity(
+    cloudMode: Boolean,
+    cloud: CloudMember?,
+    local: FamilyMember?,
+): SubjectDisplayIdentity =
+    if (cloudMode) {
+        SubjectDisplayIdentity(cloud = cloud, local = null)
+    } else {
+        SubjectDisplayIdentity(cloud = null, local = local)
+    }
+
+/**
  * The child's face beside the clock on the active session's Home. While a session runs the lock
  * desktop is replaced by Aerial Home, so the identity has to follow the child there; switching
  * belongs to the lock desktop and is deliberately not offered here. This is a display-only
@@ -213,8 +235,13 @@ internal fun PolicyHomeSubjectBadge(
         return
     }
     val family by FamilyHub.state.collectAsState()
-    val cloud = state.cloudSubjectMember()
-    val local = family.activeMember
+    val identity = resolveSubjectDisplayIdentity(
+        cloudMode = PolicyModeCoordinator.isCloud(),
+        cloud = state.cloudSubjectMember(),
+        local = family.activeMember,
+    )
+    val cloud = identity.cloud
+    val local = identity.local
     if (cloud == null && local == null) return
     val name = cloud?.name?.takeIf { it.isNotBlank() } ?: local?.displayName.orEmpty()
     val label = stringResource(R.string.policy_subject_chip, name)
@@ -364,10 +391,8 @@ internal fun SubjectProfileOverlay(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                LockButton(
-                    label = stringResource(R.string.policy_parent_close),
-                    onClick = onDismiss,
-                    width = 200.dp,
+                SubjectCloseButton(
+                    onDismiss = onDismiss,
                     focusRequester = closeFocus,
                     primary = true,
                 )
@@ -388,6 +413,38 @@ private enum class SubjectSwitchPhase { LIST, PIN }
  * The profile editor stays on the phone: this sheet only picks the child. The TV draws the same
  * avatars as the Web so a member looks identical on both terminals.
  */
+/**
+ * PHONE-SEAM: the member sheet's close button. TV keeps the fixed 200dp bar exactly as it
+ * is; a phone or pad gets a fixed bar with room around the two-letter label, and a pad
+ * steps up once more. Only the button changes — the sheet's rows, spacing and width stay
+ * put. Never the compact pill: every other dialog action on TV keeps the 48dp bar.
+ */
+@Composable
+private fun SubjectCloseButton(
+    onDismiss: () -> Unit,
+    focusRequester: FocusRequester?,
+    primary: Boolean,
+    enabled: Boolean = true,
+) {
+    val phone = ProductTraits.isPhone
+    val width = when {
+        !phone -> 200.dp
+        phoneIsTablet() -> 240.dp
+        else -> 200.dp
+    }
+    LockButton(
+        label = stringResource(R.string.policy_parent_close),
+        onClick = onDismiss,
+        width = width,
+        focusRequester = focusRequester,
+        primary = primary,
+        enabled = enabled,
+        height = 48.dp,
+        labelStyle = if (phone) Type.Headline.copy(fontSize = 16.sp) else Type.Headline,
+        compactPill = false,
+    )
+}
+
 @Composable
 internal fun SubjectSwitchOverlay(
     family: FamilyHub.UiState,
@@ -677,10 +734,8 @@ internal fun SubjectSwitchOverlay(
                                 ),
                             )
                         }
-                        LockButton(
-                            label = stringResource(R.string.policy_parent_close),
-                            onClick = onDismiss,
-                            width = 200.dp,
+                        SubjectCloseButton(
+                            onDismiss = onDismiss,
                             focusRequester = if (unavailable != null || firstSwitchTarget < 0) {
                                 firstFocus
                             } else {
@@ -802,14 +857,66 @@ internal fun CloudSubjectProfileOverlay(
                         style = Type.Body.copy(fontSize = 15.sp, color = Palette.Label),
                     )
                     Spacer(Modifier.height(8.dp))
-                    LockButton(
-                        label = stringResource(R.string.policy_parent_close),
-                        onClick = onDismiss,
-                        width = 200.dp,
+                    SubjectCloseButton(
+                        onDismiss = onDismiss,
                         focusRequester = closeFocus,
                         primary = true,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Cloud-mode fallback when neither an active member nor a roster is cached yet. It deliberately
+ * has no FamilyHub branch: the local roster belongs to the independent local account system and
+ * must never be shown as the cloud member while the remote source is unavailable.
+ */
+@Composable
+internal fun CloudSubjectUnavailableOverlay(
+    onDismiss: () -> Unit,
+) {
+    val closeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { closeFocus.requestFocus() }
+    }
+    BackHandler(onBack = onDismiss)
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Palette.OnFocus.copy(alpha = 0.72f))
+                .consumeTaps(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .liquidGlass(26.dp)
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BasicText(
+                    stringResource(R.string.policy_subject_switch_title),
+                    style = Type.LargeTitle.copy(fontSize = 22.sp),
+                )
+                BasicText(
+                    stringResource(R.string.policy_subject_cloud_offline),
+                    style = Type.Body.copy(
+                        fontSize = 15.sp,
+                        color = Palette.Label,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+                Spacer(Modifier.height(8.dp))
+                SubjectCloseButton(
+                    onDismiss = onDismiss,
+                    focusRequester = closeFocus,
+                    primary = true,
+                )
             }
         }
     }
@@ -1084,10 +1191,8 @@ internal fun CloudSubjectSwitchOverlay(
                                 ),
                             )
                         }
-                        LockButton(
-                            label = stringResource(R.string.policy_parent_close),
-                            onClick = onDismiss,
-                            width = 200.dp,
+                        SubjectCloseButton(
+                            onDismiss = onDismiss,
                             focusRequester = if (firstSwitchTarget < 0) closeFocus else null,
                             primary = firstSwitchTarget < 0,
                             enabled = !busy,

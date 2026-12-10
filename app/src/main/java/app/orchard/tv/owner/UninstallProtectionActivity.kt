@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -39,6 +40,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.guard.RevivalSync
+import app.orchard.tv.system.escapeAsBack
+import app.orchard.tv.system.pressForLift
 import app.orchard.tv.ui.components.UhdCanvas
 import app.orchard.tv.ui.owner.UninstallProtectionTvScreen
 import app.orchard.tv.ui.theme.canvasDensity
@@ -74,11 +77,26 @@ class UninstallProtectionActivity : ComponentActivity() {
     private var vendorCenterLeftAt = 0L
     private var pendingSystemAccountsFallback = false
 
+    /** The downTime of the last Escape press seen here; a lift without one gets its press back. */
+    private var escapeDownAt = Long.MIN_VALUE
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prepareWindow()
         if (ProductTraits.isPhone) bindPhone() else setTvContent()
         observeStatus()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A physical keyboard's Escape plays the remote's Back; the input method takes its press
+        // and leaves the lift here alone, so a lone lift gets its press dispatched before it.
+        val escaping = event.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (escaping && event.action == KeyEvent.ACTION_DOWN) escapeDownAt = event.downTime
+        val back = event.escapeAsBack()
+        if (escaping && event.action == KeyEvent.ACTION_UP && escapeDownAt != event.downTime) {
+            super.dispatchKeyEvent(back.pressForLift())
+        }
+        return super.dispatchKeyEvent(back)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

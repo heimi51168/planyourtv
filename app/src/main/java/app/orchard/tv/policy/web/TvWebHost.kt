@@ -9,11 +9,11 @@ import app.orchard.tv.policy.MemberSwitchAuth
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
-import app.orchard.tv.policy.SubjectSwitcher
 import app.orchard.tv.policy.SwitchProtectionSettings
 import app.orchard.tv.policy.SystemEntrySettings
 import app.orchard.tv.policy.UserConfigPinSettings
 import app.orchard.tv.policy.media.PolicyAudioLibrary
+import app.orchard.tv.policy.media.PolicyMediaProfile
 import app.orchard.tv.policy.media.PolicyVideoLibrary
 import app.orchard.tv.policy.media.PolicyVideoValidation
 import com.planyourtv.web.QuizAccess
@@ -21,6 +21,8 @@ import app.orchard.tv.quiz.CloudQuizPreparer
 import app.orchard.tv.quiz.QuizConfigSync
 import app.orchard.tv.quiz.QuizIntroVideo
 import app.orchard.tv.quiz.QuizSpeechPlayer
+import app.orchard.tv.quiz.TencentSoeClient
+import kotlinx.coroutines.runBlocking
 import com.planyourtv.quiz.QuizSettings
 import com.planyourtv.quiz.QuizSpeechSource
 import com.planyourtv.quiz.QuizSubjectScope
@@ -41,7 +43,6 @@ import com.planyourtv.web.LocalMediaPlayback
 import com.planyourtv.web.MemberAvatarReceive
 import com.planyourtv.web.ParentCenterActions
 import com.planyourtv.web.RawMediaReceive
-import com.planyourtv.web.SubjectSwitchOutcome
 import com.planyourtv.web.WebAudioAction
 import com.planyourtv.web.WebHost
 import com.planyourtv.web.WebIntroVideoAction
@@ -60,6 +61,8 @@ import java.io.InputStream
  * changes nothing.
  */
 class TvWebHost : WebHost {
+    private val readAloudScorer by lazy { TencentSoeClient() }
+
     override fun modeLoaded(): Boolean = PolicyModeCoordinator.state.value.loaded
 
     override fun mode(): PolicyMode = PolicyModeCoordinator.mode
@@ -148,6 +151,21 @@ class TvWebHost : WebHost {
         voiceId: String,
     ) = QuizSpeechPlayer.preview(context, source, voiceId)
 
+    override fun readAloudScorerAvailable(): Boolean = ProductTraits.isPhone
+
+    override fun scoreReadAloudSample(
+        request: ReadAloudScoreRequest,
+        credentials: ReadAloudScoringStore.Credentials?,
+    ): ReadAloudScoreResult =
+        // The key settings page may test a key before saving it, so an explicit
+        // credential set overrides the stored one for that one request. The
+        // handler runs on a NanoHTTPD worker thread, so the suspend scorer is
+        // drained there rather than on the main thread.
+        runBlocking {
+            val scorer = credentials?.let { TencentSoeClient { it } } ?: readAloudScorer
+            scorer.score(request)
+        }
+
     override fun appRecordNumber(): String = BuildConfig.APP_RECORD_NUMBER
 
     override fun parentProofRemainingMs(): Long = PolicyModeCoordinator.parentProofRemainingMs()
@@ -222,18 +240,6 @@ class TvWebHost : WebHost {
     override fun provisionMemberDocument(userId: String) {
         QuizSubjectScope.provisionLocalDocument(userId, null)
     }
-
-    override fun switchSubject(userId: String, expectedEpoch: Long?): SubjectSwitchOutcome =
-        when (SubjectSwitcher.switchTo(userId, expectedEpoch)) {
-            SubjectSwitcher.Result.OK -> SubjectSwitchOutcome.OK
-            SubjectSwitcher.Result.NOT_READY -> SubjectSwitchOutcome.NOT_READY
-            SubjectSwitcher.Result.UNKNOWN_MEMBER -> SubjectSwitchOutcome.UNKNOWN_MEMBER
-            SubjectSwitcher.Result.CLOUD_MODE -> SubjectSwitchOutcome.CLOUD_MODE
-            SubjectSwitcher.Result.BUSY -> SubjectSwitchOutcome.BUSY
-            SubjectSwitcher.Result.NOT_LOCKED -> SubjectSwitchOutcome.NOT_LOCKED
-            SubjectSwitcher.Result.STATE_CHANGED -> SubjectSwitchOutcome.STATE_CHANGED
-            SubjectSwitcher.Result.FAILED -> SubjectSwitchOutcome.FAILED
-        }
 
     override fun centerExtras(context: Context): JSONObject =
         TvParentCenterActions.snapshotExtras(context)
@@ -371,7 +377,9 @@ class TvWebHost : WebHost {
     }
 
     override fun mediaImageOrigin(): String {
-        val raw = BuildConfig.TV_MEDIA_CATALOG_URL.trim()
+        // Same host as the profile's catalogue (portrait on phone, TV catalogue on TV); an
+        // unconfigured TV catalogue yields an empty origin, exactly as before.
+        val raw = PolicyMediaProfile.manifestUrl
         if (raw.isEmpty()) return ""
         val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return ""
         val host = uri.host ?: return ""

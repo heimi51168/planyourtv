@@ -1,6 +1,11 @@
 package app.orchard.tv.ui.control
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +37,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +101,8 @@ import app.orchard.tv.BuildConfig
 import app.orchard.tv.HomeViewModel
 import app.orchard.tv.Overlay
 import app.orchard.tv.ProductTraits
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.R
 import app.orchard.tv.apps.SourceLooks
 import androidx.lifecycle.Lifecycle
@@ -104,7 +112,6 @@ import app.orchard.tv.guard.GuardForegroundService
 import app.orchard.tv.guard.GuardHealth
 import app.orchard.tv.phone.compat.PowerSaveGuard
 import app.orchard.tv.phone.compat.PowerSaveState
-import app.orchard.tv.phone.compat.PowerSaveSupport
 import app.orchard.tv.phone.compat.RouteKey
 import app.orchard.tv.phone.compat.SettingsRoute
 import app.orchard.tv.phone.compat.VendorCatalog
@@ -139,10 +146,13 @@ import app.orchard.tv.ui.home.MenuRow
 import app.orchard.tv.ui.home.VpnBadge
 import app.orchard.tv.ui.home.dateText
 import app.orchard.tv.ui.home.timeText
+import app.orchard.tv.ui.policy.KidsWallPanelContent
+import app.orchard.tv.ui.policy.KidsWallQr
 import app.orchard.tv.ui.policy.LockButton
 import app.orchard.tv.ui.policy.ParentCenterQrHint
 import app.orchard.tv.ui.policy.linearDpadFocus
 import app.orchard.tv.ui.policy.parentQrVisible
+import app.orchard.tv.ui.policy.rememberKidsWallQr
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Motion
@@ -187,8 +197,19 @@ fun ControlCenter(
             CcPage.Main -> onClose()
             CcPage.Inputs -> vm.overlay = Overlay.ControlCenter(CcPage.Main)
             CcPage.InputSettings -> vm.overlay = Overlay.ControlCenter(CcPage.Inputs, focusInputSettings = true)
-            CcPage.Update, CcPage.Setup -> vm.overlay = Overlay.ControlCenter(CcPage.Main)
+            CcPage.Update, CcPage.Setup, CcPage.KidsWall -> vm.overlay = Overlay.ControlCenter(CcPage.Main)
         }
+    }
+
+    // PHONE-SEAM: on a phone the status check is its own full page, not the 300dp panel: every
+    // permission has a system page to jump to, and the parent needs room to read them. The page
+    // owns its light background, so neither the panel nor its dim backdrop is drawn under it.
+    if (phone && page == CcPage.Setup) {
+        PhoneGuardStatusPage(
+            vm = vm,
+            onBack = { vm.overlay = Overlay.ControlCenter(CcPage.Main) },
+        )
+        return
     }
 
     LaunchedEffect(visible) { if (visible) Updates.checkIfStale(maxAgeMs = Updates.CONTROL_CENTER_MAX_AGE_MS) }
@@ -259,6 +280,7 @@ fun ControlCenter(
                                 CcPage.InputSettings -> InputSettingsPage(vm, visible && page == p)
                                 CcPage.Update -> UpdatePage(vm, visible)
                                 CcPage.Setup -> SetupPage(vm, visible, onOpen)
+                                CcPage.KidsWall -> KidsWallPage(vm, visible && page == p)
                             }
                         }
                     }
@@ -377,11 +399,32 @@ private fun ExitTimerDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         // Safer default: a stray OK on a fresh dialog must not end the child's session.
         runCatching { cancelFocus.requestFocus() }
     }
+    // PHONE-SEAM: the same card-and-pill rule as the other touch dialogs. The two answers
+    // share one width on a phone or pad; TV keeps its 160/240dp bars.
+    val phone = ProductTraits.isPhone
+    val (windowWidth, _) = phoneWindowSize()
+    val cardWidth = if (phone) {
+        minOf(PhoneLayout.dialogMaxWidth, windowWidth - PhoneLayout.overlayMargin * 2)
+    } else {
+        null
+    }
+    val actionWidth = if (cardWidth != null) ((cardWidth - 60.dp) - 12.dp) / 2 else 0.dp
+    val actionFont = when {
+        actionWidth >= 200.dp -> 17.sp
+        actionWidth >= 110.dp -> 16.sp
+        else -> 15.sp
+    }
     Dialog(onDismissRequest = onDismiss) {
         Box {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 620.dp)
+                    .then(
+                        if (cardWidth != null) {
+                            Modifier.width(cardWidth)
+                        } else {
+                            Modifier.widthIn(max = 620.dp)
+                        },
+                    )
                     .liquidGlass(24.dp)
                     .padding(horizontal = 30.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -397,11 +440,21 @@ private fun ExitTimerDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // PHONE-SEAM: both answers share the card width on a touch screen;
+                    // a short label like Cancel no longer floats in a tiny chip. TV keeps
+                    // the fixed-width bar.
                     LockButton(
                         label = stringResource(R.string.policy_exit_timer_cancel),
                         onClick = onDismiss,
-                        width = 160.dp,
+                        width = if (phone) actionWidth else 160.dp,
                         focusRequester = cancelFocus,
+                        height = 48.dp,
+                        labelStyle = if (phone) {
+                            Type.Headline.copy(fontSize = actionFont)
+                        } else {
+                            Type.Headline
+                        },
+                        compactPill = false,
                         // Same two-button rule as the quiz dialogs: Up/Left and
                         // Down/Right walk between Cancel and Exit, and either end
                         // clamps instead of letting focus escape the dialog.
@@ -410,9 +463,16 @@ private fun ExitTimerDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
                     LockButton(
                         label = stringResource(R.string.policy_exit_timer_confirm),
                         onClick = onConfirm,
-                        width = 240.dp,
+                        width = if (phone) actionWidth else 240.dp,
                         focusRequester = confirmFocus,
                         primary = true,
+                        height = 48.dp,
+                        labelStyle = if (phone) {
+                            Type.Headline.copy(fontSize = actionFont)
+                        } else {
+                            Type.Headline
+                        },
+                        compactPill = false,
                         onKey = linearDpadFocus(previous = cancelFocus),
                     )
                 }
@@ -422,16 +482,22 @@ private fun ExitTimerDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 }
 
 /**
- * Control Center in Kids and Elders mode (Restricted): the time, volume and brightness, the day's
- * time left, and leaving the mode with the PIN. No inputs, network, settings or Personalize.
+ * Control Center in Kids and Elders mode (Restricted): the time, the day's time left, and leaving
+ * the mode with the PIN, plus volume and brightness on a TV (a phone hides those two: its quick
+ * settings have both). No inputs, network or settings. Personalization stays for children only:
+ * it opens the QR to their own wallpaper page, since a child may choose their own wallpaper.
  */
 @Composable
 private fun KidsPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean) {
     val first = remember { FocusRequester() }
     val context = LocalContext.current
     val laser = remember { HisenseLaserPanel.usable(context) }
-    val showsVolume = remember { OutputDevice.showsVolume(context) }
-    val showsBrightness = remember { OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context) }
+    // PHONE-SEAM: a phone changes sound and brightness from its own quick settings, so the
+    // panel does not repeat those sliders (TV keeps them).
+    val showsVolume = remember { !ProductTraits.isPhone && OutputDevice.showsVolume(context) }
+    val showsBrightness = remember {
+        !ProductTraits.isPhone && OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context)
+    }
     PollBrightness(vm, laser, enabled = takeFocus)
     LaunchedEffect(Unit) {
         if (!takeFocus) return@LaunchedEffect
@@ -461,6 +527,17 @@ private fun KidsPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean) 
             Spacer(Modifier.height(6.dp))
         }
         if (showsBrightness) BrightnessRow(vm, laser)
+        // Personalization belongs to children mode only: the page behind it is the children
+        // wallpaper, keyed by the child the TV shows. An elders-mode TV has no such page.
+        if (Restricted.kind == RestrictedKind.Kids) {
+            Spacer(Modifier.height(6.dp))
+            MenuRow(
+                Glyph.Photo,
+                stringResource(R.string.cc_personalize),
+                onClick = { vm.overlay = Overlay.ControlCenter(CcPage.KidsWall) },
+                trailing = "›",
+            )
+        }
         Spacer(Modifier.height(6.dp))
         MenuRow(
             Glyph.Shield,
@@ -469,6 +546,18 @@ private fun KidsPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean) 
             onClick = vm::leaveKidsMode,
         )
     }
+}
+
+/**
+ * Children-mode Personalize: the shared [KidsWallPanelContent] page (also used by the lock
+ * desktop's top-right guard panel) inside Control Center's 300dp panel.
+ */
+@Composable
+private fun KidsWallPage(vm: HomeViewModel, takeFocus: Boolean) {
+    KidsWallPanelContent(
+        takeFocus = takeFocus,
+        onBack = { vm.overlay = Overlay.ControlCenter(CcPage.Main) },
+    )
 }
 
 @Composable
@@ -487,10 +576,10 @@ private fun MainPage(
     // it: in study mode inputs and network would let the child leave the study apps or change the
     // network, and during a timed session they would let the child bypass its app scope. The
     // parent's uninstall/system-entry switch releases Settings alone (LOCAL only); inputs and
-    // network keep their own gates. Volume and brightness stay, so the panel still controls sound
-    // and picture. Every parent-facing row hides as well: personalization, parent control,
-    // updates and setup are not a child's to use. PARENT_OVERRIDE is parent use, so everything
-    // returns.
+    // network keep their own gates. On a TV volume and brightness stay, so the panel still
+    // controls sound and picture (a phone hides them: its quick settings have both). Every
+    // parent-facing row hides as well: personalization, parent control, updates and setup are
+    // not a child's to use. PARENT_OVERRIDE is parent use, so everything returns.
     val restriction = rememberChildRestriction()
     val childRestricted = restriction != ChildRestriction.NONE
     // The source-entry switch releases only the inputs button. Network stays hidden whenever the
@@ -519,8 +608,12 @@ private fun MainPage(
     // The laser level belongs to the laser sets only (HisenseLaserPanel); every other TV keeps
     // the brightness row it had.
     val laser = remember { HisenseLaserPanel.usable(context) }
-    val showsVolume = remember { OutputDevice.showsVolume(context) }
-    val showsBrightness = remember { OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context) }
+    // PHONE-SEAM: a phone changes sound and brightness from its own quick settings, so the
+    // panel does not repeat those sliders (TV keeps them).
+    val showsVolume = remember { !ProductTraits.isPhone && OutputDevice.showsVolume(context) }
+    val showsBrightness = remember {
+        !ProductTraits.isPhone && OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context)
+    }
     PollBrightness(vm, laser, poll)
     val first = remember { FocusRequester() }
     val personalizeFocus = remember { FocusRequester() }
@@ -1001,6 +1094,10 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
     // scanning the TV's page; an ADB-granted WRITE_SECURE_SETTINGS). A phone lists the same
     // permissions without them and adds its own recovery step below.
     val phone = ProductTraits.isPhone
+    // English read-aloud records on the phone. This is not part of GuardHealth:
+    // the launcher survives without it, so it must not inflate the "not ready"
+    // count, but a family that answers read-aloud questions needs to see it.
+    var micGranted by remember { mutableStateOf(recordAudioGranted(context)) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (!takeFocus) return@LaunchedEffect
@@ -1013,7 +1110,10 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) vm.refreshGuardHealth()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshGuardHealth()
+                micGranted = recordAudioGranted(context)
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -1189,6 +1289,29 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
             },
         )
 
+        if (phone) {
+            HealthRow(
+                glyph = Glyph.Mic,
+                text = stringResource(R.string.cc_status_microphone),
+                value = stringResource(
+                    if (micGranted) R.string.cc_status_on else R.string.cc_status_off,
+                ),
+                good = micGranted,
+                onClick = if (micGranted) {
+                    null
+                } else {
+                    { vm.whenUnlocked { onOpen(appDetailsIntent(context)) } }
+                },
+            )
+            if (!micGranted) {
+                BasicText(
+                    stringResource(R.string.cc_status_microphone_hint),
+                    style = Type.Caption,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+                )
+            }
+        }
+
         if (health?.guardRunning == false && health.selfHeal && !vm.guardHealthRepairing) {
             MenuRow(
                 Glyph.Power,
@@ -1206,8 +1329,23 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
     }
 }
 
+internal fun recordAudioGranted(context: android.content.Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+
+/**
+ * App details is the route that can also recover a "don't ask again" grant on
+ * every OEM. The row never requests the permission in place: the read-aloud
+ * page owns its own rationale and request.
+ */
+internal fun appDetailsIntent(context: android.content.Context): Intent =
+    Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
 /** Loading state of the phone vendor block: the shipped table either parsed or it did not. */
-private sealed interface PhoneVendorState {
+internal sealed interface PhoneVendorState {
     data object Loading : PhoneVendorState
 
     /** The table failed to load or parse; the cause is logged, the page shows that it failed. */
@@ -1236,7 +1374,7 @@ private const val SEARCH_QUERY_EXTRA = "query"
  * step; an unmeasured vendor keeps the row instead of assuming it is not needed.
  */
 @Composable
-private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Intent) -> Unit) {
+internal fun rememberPhoneVendorState(): PhoneVendorState {
     val context = LocalContext.current
     var state by remember { mutableStateOf<PhoneVendorState>(PhoneVendorState.Loading) }
     LaunchedEffect(Unit) {
@@ -1256,6 +1394,12 @@ private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Inte
             }
         }
     }
+    return state
+}
+
+@Composable
+private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Intent) -> Unit) {
+    val state = rememberPhoneVendorState()
     BasicText(
         stringResource(R.string.cc_status_autostart_hint),
         style = Type.Caption,
@@ -1451,9 +1595,10 @@ private fun PhoneKeepAlivePermissionRows(
 }
 
 /**
- * PHONE-SEAM: vendor super-power-save is the one guard killer with a readable state. A verified
- * profile turns green only when every known package is hidden or disabled; a candidate profile is
- * factual but stays grey until it has been measured on PlanYourTV.
+ * PHONE-SEAM: vendor super-power-save is the one guard killer with a readable state. The tile
+ * guard removes the quick-settings tile and keeps it out; this row turns green only when the tile
+ * is absent, the ADB permission is held, the keep-alive service is running, and a tile was
+ * actually removed before. It never claims a system-level disable.
  */
 @Composable
 private fun PhonePowerSaveRow(health: GuardHealth?) {
@@ -1461,15 +1606,12 @@ private fun PhonePowerSaveRow(health: GuardHealth?) {
     // Re-read with the rest of the status page: an operator may have run the ADB helper and
     // pressed "Check again" while this page stayed composed.
     val report = remember(health) { PowerSaveGuard(context).read() }
-    val verified = report.support == PowerSaveSupport.VERIFIED
     val value = when (report.state) {
-        PowerSaveState.SUPPRESSED ->
-            if (verified) R.string.cc_status_power_save_suppressed
-            else R.string.cc_status_power_save_suppressed_unverified
-        PowerSaveState.PARTIAL -> R.string.cc_status_power_save_partial
-        PowerSaveState.VISIBLE -> R.string.cc_status_power_save_not_disabled
-        PowerSaveState.UNVERIFIED -> R.string.cc_status_power_save_unverified
-        PowerSaveState.UNSUPPORTED -> R.string.cc_status_power_save_unsupported
+        PowerSaveState.BLOCKED -> R.string.cc_status_power_save_tile_blocked
+        PowerSaveState.TILE_PRESENT -> R.string.cc_status_power_save_tile_present
+        PowerSaveState.NEEDS_PERMISSION -> R.string.cc_status_power_save_needs_permission
+        PowerSaveState.GUARD_OFF -> R.string.cc_status_power_save_guard_off
+        PowerSaveState.NO_TILE -> R.string.cc_status_power_save_no_tile
         PowerSaveState.UNKNOWN -> R.string.cc_status_unknown
     }
     HealthRow(
@@ -1477,33 +1619,27 @@ private fun PhonePowerSaveRow(health: GuardHealth?) {
         text = stringResource(R.string.cc_status_power_save),
         value = stringResource(value),
         good = when (report.state) {
-            PowerSaveState.SUPPRESSED -> if (verified) true else null
-            PowerSaveState.PARTIAL, PowerSaveState.VISIBLE -> false
+            PowerSaveState.BLOCKED -> true
+            PowerSaveState.TILE_PRESENT, PowerSaveState.NEEDS_PERMISSION -> false
             else -> null
         },
     )
-    val hint = when (report.state) {
-        PowerSaveState.SUPPRESSED ->
-            if (verified) null else R.string.cc_status_power_save_hint_unverified
-        PowerSaveState.PARTIAL -> R.string.cc_status_power_save_hint_partial
-        PowerSaveState.VISIBLE -> R.string.cc_status_power_save_hint_visible
-        PowerSaveState.UNVERIFIED -> R.string.cc_status_power_save_hint_unverified
-        PowerSaveState.UNSUPPORTED -> R.string.cc_status_power_save_hint_unsupported
-        PowerSaveState.UNKNOWN -> R.string.cc_status_power_save_hint_unknown
+    val hint: String? = when (report.state) {
+        PowerSaveState.BLOCKED -> null
+        PowerSaveState.TILE_PRESENT ->
+            stringResource(R.string.cc_status_power_save_hint_tile_present)
+        PowerSaveState.NEEDS_PERMISSION ->
+            stringResource(R.string.cc_status_power_save_hint_needs_permission, context.packageName)
+        PowerSaveState.GUARD_OFF -> stringResource(R.string.cc_status_power_save_hint_guard_off)
+        PowerSaveState.NO_TILE -> stringResource(R.string.cc_status_power_save_hint_no_tile)
+        PowerSaveState.UNKNOWN -> stringResource(R.string.cc_status_power_save_hint_unknown)
     }
     if (hint != null) {
         BasicText(
-            stringResource(hint),
+            hint,
             style = Type.Caption,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
         )
-        report.manualSteps.forEach { step ->
-            BasicText(
-                "• $step",
-                style = Type.Caption,
-                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 2.dp),
-            )
-        }
     }
 }
 

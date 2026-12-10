@@ -2,6 +2,8 @@
 <resources>
     <string name="guard_name">PlanYourTV Home Guard</string>
     <string name="guard_description">Оставляет PlanYourTV главным экраном на телевизорах, где его нельзя сменить. Не читает содержимое экрана.</string>
+    <string name="esc_back_name">PlanYourTV: Back с клавиатуры</string>
+    <string name="esc_back_description">Превращает Escape на клавиатуре в кнопку «Назад» пульта в других приложениях. Не читает содержимое экрана.</string>
     <string name="guard_channel_name">Состояние защиты</string>
     <string name="guard_channel_description">Показывает, что защита рабочего стола работает в фоне.</string>
     <string name="guard_notification_title">Защита PlanYourTV работает</string>
@@ -146,11 +148,19 @@
     <string name="cc_status_self_heal_hint">Без этого разрешения защиту, отключённую системой, придётся включать вручную.</string>
     <string name="cc_status_usage">Доступ к использованию</string>
     <string name="cc_status_overlay">Поверх других приложений</string>
+    <string name="cc_status_install_apps">Установка приложений</string>
+    <string name="cc_status_install_apps_hint">Нужно для обновления этого приложения и установки Youxiaobei Orchard.</string>
+    <string name="cc_status_microphone">Микрофон</string>
+    <string name="cc_status_microphone_hint">Для чтения вслух по-английски нужен микрофон. Без этого разрешения ребёнок не сможет отвечать на такие вопросы.</string>
     <string name="cc_status_autostart_hint">Чтобы защита сохранялась после перезагрузки, разрешите автозапуск этого приложения в настройках системы и отключите оптимизацию батареи.</string>
     <string name="cc_status_autostart_open">Настройки автозапуска</string>
     <string name="cc_status_autostart_failed">Не удалось прочитать настройки автозапуска этого телефона; включите их вручную в настройках системы.</string>
     <string name="cc_status_group_home">Рабочий стол и перезапуск</string>
     <string name="cc_status_group_permissions">Разрешения</string>
+    <string name="cc_status_group_extra">Дополнительная защита</string>
+    <string name="cc_status_page_footer">Состояние отражает текущие настройки системы. При возврате со страницы настроек проверка выполняется заново.</string>
+    <string name="cc_status_page_manual_steps">Ручная настройка</string>
+    <string name="cc_status_page_open_failed">Не удалось открыть настройки системы. Откройте их вручную в приложении «Настройки».</string>
     <string name="cc_status_notifications">Уведомления</string>
     <string name="cc_status_notifications_hint">Без этого разрешения Android скрывает уведомление о работе защиты. Сама защита продолжает работать.</string>
     <string name="cc_status_foreground">Фоновая служба</string>
@@ -171,6 +181,15 @@
     <string name="cc_status_power_save_hint_unverified">Этот бренд не проверен на PlanYourTV. Если режим суперэкономии доступен, отключите его в настройках системы.</string>
     <string name="cc_status_power_save_hint_unsupported">Для этого бренда неизвестен безопасный пакет суперэкономии. Отключите режим в настройках системы.</string>
     <string name="cc_status_power_save_hint_unknown">Не удалось прочитать состояние суперэкономии. Проверьте ещё раз.</string>
+    <string name="cc_status_power_save_tile_blocked">Плитка заблокирована</string>
+    <string name="cc_status_power_save_tile_present">Плитка всё ещё есть</string>
+    <string name="cc_status_power_save_needs_permission">Нужен доступ ADB</string>
+    <string name="cc_status_power_save_guard_off">Защита не запущена</string>
+    <string name="cc_status_power_save_no_tile">Плитка не найдена</string>
+    <string name="cc_status_power_save_hint_tile_present">Плитка суперэкономии всё ещё в быстрых настройках. Защита удалит её снова; если она возвращается, проверьте разрешение ADB и службу защиты.</string>
+    <string name="cc_status_power_save_hint_needs_permission">Переустановите через скрипт установки или выполните на компьютере adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS, затем проверьте снова.</string>
+    <string name="cc_status_power_save_hint_guard_off">Служба защиты не запущена, поэтому плитку можно вернуть в быстрые настройки. Откройте приложение снова.</string>
+    <string name="cc_status_power_save_hint_no_tile">В этой системе нет плитки суперэкономии с известным именем. Если режим всё ещё включается в настройках системы, отключите его там.</string>
     <string name="cc_status_background_popup_hint">Некоторые телефоны не дают фоновым приложениям открывать защиту. Разрешите PlanYourTV всплывать в фоне в настройках системы.</string>
     <string name="cc_status_background_popup_open">Настройки фоновых окон</string>
     <string name="cc_status_background_popup_query">Всплывающие окна в фоне</string>
@@ -222,6 +241,10 @@
     <string name="move_hint">Стрелками перемещайте · по завершении нажмите OK</string>
     <string name="move_hint_touch">Стрелками или касанием выберите место · по завершении нажмите OK или коснитесь приложения</string>
     <string name="policy_lock_move_hint">Стрелками выберите место · OK перемещает · удерживайте OK, чтобы создать папку · «Назад» отменяет</string>
+    <string name="policy_desktop_search_hint">Поиск приложений</string>
+    <string name="policy_desktop_search_empty">Приложения не найдены</string>
+    <string name="policy_desktop_search_clear">Очистить поиск</string>
+    <string name="policy_desktop_search_close">Закрыть поиск</string>
     <string name="hidden_title">Скрытые приложения</string>
     <string name="hidden_hint">Выберите приложение, чтобы вернуть его на главный экран</string>
     <string name="hidden_empty">Нет скрытых приложений</string>

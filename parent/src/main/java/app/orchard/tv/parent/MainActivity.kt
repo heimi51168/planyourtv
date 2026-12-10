@@ -21,6 +21,8 @@ import android.text.InputFilter
 import android.text.InputType
 import android.text.format.Formatter
 import android.util.Base64
+import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -81,13 +83,21 @@ class MainActivity : AppCompatActivity() {
     private var deviceListDialog: AlertDialog? = null
     private var deviceListContainer: LinearLayout? = null
     private var deviceListScroll: ScrollView? = null
+    private var deviceTabParent: TextView? = null
+    private var deviceTabPersonalize: TextView? = null
+    private var deviceListTab = PageType.PARENT
+    private val tvInfoRequests = mutableSetOf<String>()
+    private val sessionRefreshes = mutableSetOf<String>()
     private var versionDialog: AlertDialog? = null
     private var versionDialogBinding: DialogParentUpdateBinding? = null
     private var versionCheckBusy = false
     private var versionCheckQueued = false
     private var downloadDialog: AlertDialog? = null
+    private var updatePromptDialog: AlertDialog? = null
     private var pendingRelease: ParentUpdater.Release? = null
     private var waitingForPermission: ParentUpdater.Release? = null
+    private var isForeground = false
+    private val updatePromptRunnable = Runnable { maybePromptForUpdate() }
 
     /**
      * One dialog owns the whole update conversation: the installed version is
@@ -177,7 +187,7 @@ class MainActivity : AppCompatActivity() {
 
         val current = devices.current()
         if (current != null) {
-            openDevice(current.copy(lastUsedAt = System.currentTimeMillis()))
+            openDevice(current)
         } else {
             showPairing()
         }
@@ -207,9 +217,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connect(raw: String) {
-        val url = QuizUrl.normalize(raw)
-        val key = url?.let { QuizUrl.deviceKey(it) }
-        if (url == null || key == null) {
+        val target = QuizUrl.classify(raw)
+        if (target == null) {
             if (binding.pairingView.visibility == View.VISIBLE) {
                 showManualEntry()
                 showPairError(R.string.pair_invalid_url)
@@ -218,22 +227,43 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        val existing = devices.devices.firstOrNull { it.key == key }
-        val sameOrigin = devices.devices.firstOrNull { QuizUrl.sameOrigin(it.url, url) }
-        val name = existing?.name ?: sameOrigin?.name ?: nextDefaultName()
+        // A TV is identified by its token, not by an address DHCP may change. The two page
+        // types are separate rows that share one name, so a scan inherits the name from the
+        // same row, the sibling row, or the same TV before a reset instead of adding "TV N+1".
+        val key = ParentDevices.entryKey(target.token, target.type)
+        val inherited = devices.devices.firstOrNull { it.key == key }
+            ?: devices.devices.firstOrNull { it.token == target.token }
+            ?: devices.devices.firstOrNull { QuizUrl.sameOrigin(it.url, target.url) }
+        val name = inherited?.name ?: nextDefaultName()
         hideKeyboard()
-        openDevice(PairedDevice(key, name, url, System.currentTimeMillis()))
+        openDevice(
+            PairedDevice(
+                token = target.token,
+                type = target.type,
+                name = name,
+                url = target.url,
+                autoName = inherited?.autoName ?: true,
+                lastUsedAt = System.currentTimeMillis(),
+            ),
+            announceTvName = true,
+        )
     }
 
+    /**
+     * The first "TV N" name no entry uses yet. Both pages of one TV share a name, so a second TV
+     * still gets "TV 2" after the first TV gained its Personalize row.
+     */
     private fun nextDefaultName(): String {
-        var index = devices.devices.size + 1
-        var name: String
-        do {
-            name = getString(R.string.device_default_name, index)
-            index++
-        } while (devices.devices.any { it.name == name })
-        return name
+        val used = devices.devices.mapTo(HashSet()) { it.name }
+        for (index in 1..DEFAULT_NAME_SCAN_LIMIT) {
+            val name = getString(R.string.device_default_name, index)
+            if (name !in used) return name
+        }
+        return getString(R.string.device_default_name, devices.devices.size + 1)
     }
+
+    private fun isDefaultName(name: String): Boolean =
+        (1..DEFAULT_NAME_SCAN_LIMIT).any { getString(R.string.device_default_name, it) == name }
 
     private fun beginScan() {
         binding.pairError.visibility = View.GONE
@@ -270,13 +300,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openDevice(device: PairedDevice) {
+    private fun openDevice(device: PairedDevice, announceTvName: Boolean = false) {
+        val now = System.currentTimeMillis()
+        // A Personalize link carries a 16-character session the TV expires after 30 minutes.
+        // Refresh an old one in the background; current TVs reuse a session that is still
+        // valid, so refreshing early does not invalidate whatever another phone is using.
+        val staleSession = device.type == PageType.PERSONALIZE &&
+            now - device.lastUsedAt >= SESSION_REFRESH_AGE_MS
+        val opened = device.copy(lastUsedAt = now)
         devices = DeviceSnapshot(
-            devices = ParentDevices.upsert(devices.devices, device),
-            currentKey = device.key,
+            devices = ParentDevices.upsert(devices.devices, opened),
+            currentKey = opened.key,
         ).normalized()
         prefs.save(devices)
-        pairedUrl = device.url
+        pairedUrl = opened.url
         binding.pairError.visibility = View.GONE
         binding.pairingView.visibility = View.GONE
         binding.errorView.visibility = View.GONE
@@ -284,6 +321,87 @@ class MainActivity : AppCompatActivity() {
         binding.webView.clearHistory()
         updateMenu()
         loadPaired()
+        if (opened.autoName || isDefaultName(opened.name)) {
+            fetchTvName(opened, announceUnsupported = announceTvName)
+        }
+        if (staleSession) refreshPersonalizeSession(opened)
+    }
+
+    /**
+     * Asks the TV for the name it shows in its own settings and adopts it while the saved name
+     * is still automatic. The page never waits for this: a TV built before the endpoint answers
+     * 404 and keeps the "TV N" fallback, which the scan flow explains once.
+     */
+    private fun fetchTvName(device: PairedDevice, announceUnsupported: Boolean) {
+        if (!tvInfoRequests.add(device.token)) return
+        val token = device.token
+        val pageUrl = device.url
+        Thread {
+            val result = TvWebClient.tvInfo(pageUrl)
+            runOnUiThread {
+                tvInfoRequests.remove(token)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (result) {
+                    is TvWebClient.TvInfo.Ok -> applyTvName(token, result.name)
+                    TvWebClient.TvInfo.Unsupported -> {
+                        if (announceUnsupported) toast(R.string.device_name_unsupported)
+                    }
+                    TvWebClient.TvInfo.Unavailable ->
+                        Log.i(TAG, "TV name unavailable for $token")
+                }
+            }
+        }.start()
+    }
+
+    private fun applyTvName(token: String, rawName: String) {
+        val updated = ParentDevices.applyAutoName(devices.devices, token, rawName) {
+            it.autoName || isDefaultName(it.name)
+        }
+        if (updated == devices.devices) return
+        devices = devices.copy(devices = updated).normalized()
+        prefs.save(devices)
+        populateDeviceList()
+    }
+
+    /**
+     * Mints a fresh kids-wall session for a saved Personalize entry. A TV without the endpoint
+     * keeps the saved link; its page then shows its own expired state and asks for a rescan,
+     * which is the explicit fallback rather than pretending the link still works.
+     */
+    private fun refreshPersonalizeSession(device: PairedDevice) {
+        if (!sessionRefreshes.add(device.key)) return
+        val key = device.key
+        val oldUrl = device.url
+        Thread {
+            val result = TvWebClient.newSession(oldUrl)
+            runOnUiThread {
+                sessionRefreshes.remove(key)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (result) {
+                    is TvWebClient.NewSession.Ok -> adoptPersonalizeUrl(key, oldUrl, result.url)
+                    TvWebClient.NewSession.NoSubject ->
+                        Log.i(TAG, "Personalize session refresh: no kids-wall subject")
+                    TvWebClient.NewSession.RateLimited ->
+                        Log.i(TAG, "Personalize session refresh: rate limited")
+                    TvWebClient.NewSession.Unsupported ->
+                        Log.i(TAG, "Personalize session refresh: endpoint unavailable")
+                    TvWebClient.NewSession.Failed ->
+                        Log.w(TAG, "Personalize session refresh failed")
+                }
+            }
+        }.start()
+    }
+
+    private fun adoptPersonalizeUrl(key: String, oldUrl: String, newUrl: String) {
+        val entry = devices.devices.firstOrNull { it.key == key } ?: return
+        if (entry.url != oldUrl) return
+        devices = devices.copy(
+            devices = devices.devices.map { if (it.key == key) it.copy(url = newUrl) else it },
+        ).normalized()
+        prefs.save(devices)
+        if (pairedUrl != oldUrl) return
+        pairedUrl = newUrl
+        if (devices.currentKey == key) loadPaired()
     }
 
     private fun loadPaired() {
@@ -348,6 +466,11 @@ class MainActivity : AppCompatActivity() {
         val container = view.findViewById<LinearLayout>(R.id.deviceList)
         deviceListContainer = container
         deviceListScroll = view.findViewById(R.id.deviceListScroll)
+        deviceTabParent = view.findViewById(R.id.deviceTabParent)
+        deviceTabPersonalize = view.findViewById(R.id.deviceTabPersonalize)
+        deviceListTab = devices.current()?.type ?: PageType.PARENT
+        deviceTabParent?.setOnClickListener { switchDeviceTab(PageType.PARENT) }
+        deviceTabPersonalize?.setOnClickListener { switchDeviceTab(PageType.PERSONALIZE) }
         val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.devices_title)
             .setView(view)
@@ -359,6 +482,8 @@ class MainActivity : AppCompatActivity() {
                 deviceListDialog = null
                 deviceListContainer = null
                 deviceListScroll = null
+                deviceTabParent = null
+                deviceTabPersonalize = null
             }
         }
         view.findViewById<View>(R.id.addDeviceButton).setOnClickListener {
@@ -370,15 +495,62 @@ class MainActivity : AppCompatActivity() {
             showManualDeviceDialog()
         }
         dialog.show()
+        renderDeviceTabs()
         populateDeviceList()
+    }
+
+    private fun switchDeviceTab(type: PageType) {
+        if (deviceListTab == type) return
+        deviceListTab = type
+        renderDeviceTabs()
+        populateDeviceList()
+    }
+
+    private fun renderDeviceTabs() {
+        bindDeviceTab(deviceTabParent, PageType.PARENT)
+        bindDeviceTab(deviceTabPersonalize, PageType.PERSONALIZE)
+    }
+
+    private fun bindDeviceTab(view: TextView?, type: PageType) {
+        if (view == null) return
+        val selected = deviceListTab == type
+        view.isSelected = selected
+        view.setBackgroundResource(if (selected) R.drawable.bg_tab_selected else 0)
+        view.setTextColor(
+            ContextCompat.getColor(this, if (selected) R.color.brand else R.color.muted),
+        )
+        view.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
     }
 
     private fun populateDeviceList() {
         val container = deviceListContainer ?: return
         container.removeAllViews()
-        ParentDevices.sorted(devices.devices, devices.currentKey).forEach { device ->
+        val visible = ParentDevices.sorted(devices.devices, devices.currentKey)
+            .filter { it.type == deviceListTab }
+        if (visible.isEmpty()) {
+            container.addView(
+                TextView(this).apply {
+                    setText(
+                        if (deviceListTab == PageType.PARENT) {
+                            R.string.devices_empty_parent
+                        } else {
+                            R.string.devices_empty_personalize
+                        },
+                    )
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(32), dp(12), dp(32))
+                },
+            )
+            fitDeviceListHeight()
+            return
+        }
+        visible.forEach { device ->
             val row = layoutInflater.inflate(R.layout.item_device, container, false)
             row.findViewById<TextView>(R.id.deviceName).text = device.name
+            row.findViewById<TextView>(R.id.deviceType).text =
+                getString(R.string.device_type_suffix, typeLabel(device.type))
             row.findViewById<TextView>(R.id.deviceAddress).text =
                 runCatching { Uri.parse(device.url).authority }.getOrNull() ?: device.url
             val isCurrent = device.key == devices.currentKey
@@ -391,7 +563,7 @@ class MainActivity : AppCompatActivity() {
                 if (device.key == devices.currentKey) {
                     deviceListDialog?.dismiss()
                 } else {
-                    openDevice(device.copy(lastUsedAt = System.currentTimeMillis()))
+                    openDevice(device)
                 }
             }
             row.findViewById<View>(R.id.deviceMore).setOnClickListener {
@@ -401,6 +573,13 @@ class MainActivity : AppCompatActivity() {
         }
         fitDeviceListHeight()
     }
+
+    private fun typeLabel(type: PageType): String = getString(
+        when (type) {
+            PageType.PARENT -> R.string.device_type_parent
+            PageType.PERSONALIZE -> R.string.device_type_personalize
+        },
+    )
 
     /**
      * The dialog wraps a short list instead of reserving a fixed panel, but a
@@ -419,7 +598,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDeviceOptions(device: PairedDevice) {
         AlertDialog.Builder(this)
-            .setTitle(device.name)
+            .setTitle(getString(R.string.device_entry_label, device.name, typeLabel(device.type)))
             .setItems(
                 arrayOf(
                     getString(R.string.devices_rename),
@@ -467,9 +646,8 @@ class MainActivity : AppCompatActivity() {
                 if (name == null) {
                     input.error = getString(R.string.device_name_required)
                 } else {
-                    val updated = devices.devices.map {
-                        if (it.key == device.key) it.copy(name = name) else it
-                    }
+                    // One TV keeps one name across its two page entries.
+                    val updated = ParentDevices.rename(devices.devices, device.token, name)
                     devices = devices.copy(devices = updated).normalized()
                     prefs.save(devices)
                     populateDeviceList()
@@ -483,7 +661,12 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDeleteDevice(device: PairedDevice) {
         AlertDialog.Builder(this)
             .setTitle(R.string.device_delete_title)
-            .setMessage(getString(R.string.device_delete_message, device.name))
+            .setMessage(
+                getString(
+                    R.string.device_delete_message,
+                    getString(R.string.device_entry_label, device.name, typeLabel(device.type)),
+                ),
+            )
             .setPositiveButton(R.string.device_delete_confirm) { _, _ -> deleteDevice(device) }
             .setNegativeButton(R.string.device_delete_cancel, null)
             .show()
@@ -500,9 +683,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (wasCurrent) {
-            devices.current()?.let { next ->
-                openDevice(next.copy(lastUsedAt = System.currentTimeMillis()))
-            } ?: showPairing()
+            devices.current()?.let { next -> openDevice(next) } ?: showPairing()
         } else {
             populateDeviceList()
         }
@@ -648,14 +829,81 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkForUpdatesOnLaunch() {
-        updater.cachedRelease()?.let { release ->
-            pendingRelease = release
-            if (!updater.isDismissed(release)) showUpdateBanner(release)
-        }
+        updater.cachedRelease()?.let { release -> pendingRelease = release }
         updater.check(force = false) { result ->
             if (isFinishing || isDestroyed) return@check
             handleCheckResult(result)
             runQueuedVersionCheck()
+        }
+        scheduleUpdatePrompt()
+    }
+
+    /**
+     * The automatic prompt waits for the first frame and is evaluated again
+     * whenever the shell returns to the foreground. The daily and snooze gates
+     * in [ParentUpdater] make the repeated calls harmless.
+     */
+    private fun scheduleUpdatePrompt() {
+        binding.root.removeCallbacks(updatePromptRunnable)
+        binding.root.postDelayed(updatePromptRunnable, PROMPT_DELAY_MS)
+    }
+
+    private fun maybePromptForUpdate() {
+        if (!isForeground || isFinishing || isDestroyed) return
+        if (updatePromptDialog != null) return
+        if (versionDialog != null || downloadDialog != null || deviceListDialog != null ||
+            waitingForPermission != null
+        ) {
+            // Another update or device dialog owns the screen right now; try
+            // again shortly so the daily prompt is not skipped for the day.
+            scheduleUpdatePrompt()
+            return
+        }
+        val release = pendingRelease ?: return
+        val today = promptDateStamp()
+        if (!updater.shouldPrompt(release, today)) return
+        showUpdatePrompt(release, today)
+    }
+
+    /**
+     * The once-a-day prompt. It is deliberately not cancelable: the only two
+     * ways out are updating now or explicitly snoozing the release for a week.
+     */
+    private fun showUpdatePrompt(release: ParentUpdater.Release, today: String) {
+        if (updatePromptDialog != null) return
+        val content = DialogParentUpdateBinding.inflate(layoutInflater)
+        content.updateCurrentVersion.text = versionText(BuildConfig.VERSION_NAME)
+        content.updateLatestVersion.text = versionText(release.versionName)
+        content.updateLatestVersion.setTextColor(ContextCompat.getColor(this, R.color.brand))
+        val size = if (release.sizeBytes > 0L) {
+            Formatter.formatShortFileSize(this, release.sizeBytes)
+        } else {
+            getString(R.string.update_size_unknown)
+        }
+        content.updateStatusHint.text = getString(R.string.update_available_prompt_hint, size)
+        content.updateStatusHint.setTextColor(ContextCompat.getColor(this, R.color.muted))
+        content.updateStatusHint.visibility = View.VISIBLE
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.update_prompt_title)
+            .setView(content.root)
+            .setPositiveButton(R.string.update_now, null)
+            .setNegativeButton(R.string.update_later, null)
+            .setCancelable(false)
+            .create()
+        updatePromptDialog = dialog
+        dialog.setOnDismissListener {
+            if (updatePromptDialog === dialog) updatePromptDialog = null
+        }
+        dialog.show()
+        updater.recordPrompt(today)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.dismiss()
+            startUpdate(release)
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+            updater.snooze(release)
+            dialog.dismiss()
         }
     }
 
@@ -703,9 +951,17 @@ class MainActivity : AppCompatActivity() {
         when (result) {
             is ParentUpdater.CheckResult.Available -> {
                 pendingRelease = result.release
-                if (!updater.isDismissed(result.release)) {
-                    showUpdateBanner(result.release)
+                // The automatic update surface is the daily prompt, not the
+                // banner. Schedule instead of prompting inline so a result
+                // that arrives immediately from the 24h cache still waits for
+                // the first frame.
+                hideUpdateBanner()
+                if (versionDialog != null) {
+                    // A manual check already showed the update; count it as
+                    // today's prompt so the automatic one does not repeat.
+                    updater.recordPrompt(promptDateStamp())
                 }
+                scheduleUpdatePrompt()
                 renderVersionState(VersionState.Available(result.release))
             }
             is ParentUpdater.CheckResult.UpToDate -> {
@@ -784,7 +1040,6 @@ class MainActivity : AppCompatActivity() {
                 content.updateStatusHint.text = getString(R.string.update_available_hint, size)
                 content.updateStatusHint.setTextColor(muted)
                 content.updateStatusHint.visibility = View.VISIBLE
-                negative.setText(R.string.update_later)
                 positive.text = getString(
                     R.string.update_install_version,
                     versionText(release.versionName),
@@ -840,6 +1095,10 @@ class MainActivity : AppCompatActivity() {
         return getString(R.string.update_version_name, clean)
     }
 
+    /**
+     * Kept while the banner view still exists. The automatic path is the daily
+     * prompt now; this is no longer called on launch or on a successful check.
+     */
     private fun showUpdateBanner(release: ParentUpdater.Release) {
         pendingRelease = release
         binding.updateBannerText.text = getString(R.string.update_banner, release.versionName)
@@ -851,7 +1110,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dismissUpdateBanner() {
-        pendingRelease?.let { updater.dismiss(it) }
+        // The banner's permanent per-version dismissal is retired; "Update
+        // later" in the daily prompt is the only snooze mechanism.
         hideUpdateBanner()
     }
 
@@ -1313,15 +1573,24 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         binding.webView.onResume()
         val release = waitingForPermission
         if (release != null && installer.canInstall()) {
             waitingForPermission = null
             startUpdate(release)
+        } else {
+            // A shell kept in memory across days must still see the daily
+            // prompt when it comes back to the foreground.
+            scheduleUpdatePrompt()
         }
     }
 
     override fun onPause() {
+        // Never fire the daily prompt while the shell is not the visible
+        // activity (for example while the QR scanner is open).
+        isForeground = false
+        binding.root.removeCallbacks(updatePromptRunnable)
         binding.webView.onPause()
         super.onPause()
     }
@@ -1330,6 +1599,8 @@ class MainActivity : AppCompatActivity() {
         installer.unregister()
         installer.onResult = null
         updater.close()
+        binding.root.removeCallbacks(updatePromptRunnable)
+        updatePromptDialog?.dismiss()
         downloadDialog?.dismiss()
         versionDialog?.dismiss()
         deviceListDialog?.dismiss()
@@ -1349,10 +1620,18 @@ class MainActivity : AppCompatActivity() {
     private data class PendingSave(val base64: String)
 
     private companion object {
+        const val TAG = "ParentShell"
         const val BRIDGE_NAME = "ParentShell"
+
+        /** Lets the first frame settle before the daily update prompt appears. */
+        const val PROMPT_DELAY_MS = 800L
         const val MAX_BASE64_CHARS = 16 * 1024 * 1024
         const val MAX_CLIPBOARD_CHARS = 200_000
         const val MAX_FILENAME_CHARS = 120
+        const val DEFAULT_NAME_SCAN_LIMIT = 32
+
+        /** Same as the TV's kids-wall session lifetime; refreshing earlier only reuses it. */
+        const val SESSION_REFRESH_AGE_MS = 30 * 60 * 1000L
         val MIME_PATTERN = Regex("[a-z0-9.+-]+/[a-z0-9.+-]+")
     }
 }

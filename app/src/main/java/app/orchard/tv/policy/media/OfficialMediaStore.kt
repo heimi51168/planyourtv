@@ -72,7 +72,12 @@ object OfficialMediaStore {
         val width = info.optInt("width", 0)
         val height = info.optInt("height", 0)
         if (width <= 0 || height <= 0) return null
-        if (kotlin.math.abs(width.toDouble() / height - 16.0 / 9.0) > 0.03) return null
+        if (kotlin.math.abs(
+                width.toDouble() / height - PolicyMediaProfile.aspectRatio,
+            ) > PolicyMediaProfile.ASPECT_TOLERANCE
+        ) {
+            return null
+        }
         val name = info.optString("name", "").ifBlank { id }
         val nameEn = info.optString("nameEn", "").ifBlank { name }
         val roles = LinkedHashSet<PolicyVideoRole>()

@@ -5,8 +5,10 @@ import com.planyourtv.policy.TvStore
 import com.planyourtv.policy.quiz.QuizAnswerKind
 import com.planyourtv.policy.quiz.QuizAnswerScope
 import com.planyourtv.policy.quiz.QuizCurriculum
+import com.planyourtv.policy.quiz.QuizPresentation
 import com.planyourtv.policy.quiz.QuizPresetBank
 import com.planyourtv.policy.quiz.QuizSessionCodec
+import com.planyourtv.policy.quiz.QuizTypeFilter
 import com.planyourtv.quiz.QuizQuestionCache
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -59,6 +61,35 @@ class QuizSeedBankTest {
           "points": 1,
           "timeLimitSec": 60,
           "recommendedTimeSec": 60
+        }
+    """.trimIndent()
+
+    private fun readAloudItemJson(id: String, prompt: String = "apple") = """
+        {
+          "questionId": "$id",
+          "prompt": "$prompt",
+          "options": [],
+          "explanation": "Unit 1 · Making friends · 苹果",
+          "subject": "英语",
+          "grade": "三年级",
+          "difficulty": "easy",
+          "points": 1,
+          "timeLimitSec": 15,
+          "recommendedTimeSec": 15,
+          "scopeGrade": 3,
+          "scopeSemester": 1,
+          "scopeSubject": "ENGLISH",
+          "scopeTextbook": "PEP",
+          "scopeType": "REVIEW",
+          "type": "read_aloud",
+          "presentation": "read_aloud",
+          "readAloud": {
+            "language": "en",
+            "phonetic": "/ˈæpl/",
+            "meaning": "苹果",
+            "passScore": 90,
+            "maxRecordSec": 8
+          }
         }
     """.trimIndent()
 
@@ -218,6 +249,181 @@ class QuizSeedBankTest {
         assertEquals(QuizAnswerKind.MULTIPLE, item.answerKind)
         assertEquals(listOf(0, 2), item.answerIndices)
         assertEquals(0, item.answerIndex)
+    }
+
+    @Test
+    fun readAloudBankUsesItsOwnTagAndLeavesChoiceBanksAlone() {
+        assertEquals(
+            1,
+            QuizSeedBank.importJson(bank(itemJson("seed-test-0060")), version = 1, nowMs = now),
+        )
+        assertEquals(
+            1,
+            QuizSeedBank.importReadAloudJson(
+                bank(readAloudItemJson("seed-ra-test-0061")),
+                version = 1,
+                nowMs = now,
+            ),
+        )
+        // ANY keeps its choice-only meaning, so the mixed count excludes the
+        // read-aloud row while the typed count sees it.
+        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now))
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
+        )
+
+        // A newer read-aloud bank replaces only its own rows.
+        assertEquals(
+            1,
+            QuizSeedBank.importReadAloudJson(
+                bank(readAloudItemJson("seed-ra-test-0062", prompt = "pear")),
+                version = 2,
+                nowMs = now,
+            ),
+        )
+        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now))
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
+        )
+        val ids = QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now)
+            .map { it.question.questionId }
+            .toSet()
+        assertEquals(setOf("seed-test-0060", "seed-ra-test-0062"), ids)
+    }
+
+    @Test
+    fun dictationBankDerivesFromReadAloudRowsAndKeepsItsOwnTag() {
+        assertEquals(
+            1,
+            QuizSeedBank.importReadAloudJson(
+                bank(readAloudItemJson("ra-test-0061")),
+                version = 1,
+                nowMs = now,
+            ),
+        )
+        assertEquals(
+            1,
+            QuizSeedBank.importDictationJson(
+                bank(readAloudItemJson("ra-test-0061")),
+                version = 1,
+                nowMs = now,
+            ),
+        )
+        // The marker makes a repeat import a no-op.
+        assertEquals(
+            0,
+            QuizSeedBank.importDictationJson(
+                bank(readAloudItemJson("ra-test-0061")),
+                version = 1,
+                nowMs = now,
+            ),
+        )
+
+        val dictation = QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now)
+            .single { it.question.answerKind == QuizAnswerKind.DICTATION }
+        assertEquals("rd-test-0061", dictation.question.questionId)
+        assertEquals("apple", dictation.question.prompt)
+        assertEquals(-1, dictation.question.answerIndex)
+        assertTrue(dictation.question.options.isEmpty())
+        assertEquals(null, dictation.question.readAloud)
+        assertEquals("/ˈæpl/", dictation.question.dictation?.phonetic)
+        assertEquals("苹果", dictation.question.dictation?.meaning)
+        assertEquals(30, dictation.question.timeLimitSec)
+        assertEquals(30, dictation.question.recommendedTimeSec)
+        assertTrue(dictation.sourceRef.orEmpty().startsWith("local:preset-dict-v1:"))
+
+        // Neither non-choice chain is counted as a selectable question.
+        assertEquals(0, QuizQuestionCache.availableCount(nowMs = now))
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.DICTATION),
+        )
+
+        // A newer version replaces only the derived rows; the read-aloud row
+        // and its identity survive.
+        assertEquals(
+            1,
+            QuizSeedBank.importDictationJson(
+                bank(readAloudItemJson("ra-test-0061", prompt = "pear")),
+                version = 2,
+                nowMs = now,
+            ),
+        )
+        val rows = QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now)
+        assertEquals(
+            setOf("ra-test-0061", "rd-test-0061"),
+            rows.map { it.question.questionId }.toSet(),
+        )
+        assertEquals(
+            "pear",
+            rows.single { it.question.isDictation }.question.prompt,
+        )
+    }
+
+    @Test
+    fun dictationDerivationSkipsRowsItCannotSpell() {
+        assertEquals(
+            0,
+            QuizSeedBank.importDictationJson(
+                bank(
+                    readAloudItemJson("ra-test-0062", prompt = "apple1"),
+                    itemJson("seed-test-0063"),
+                ),
+                version = 1,
+                nowMs = now,
+            ),
+        )
+        assertEquals(
+            0,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.DICTATION),
+        )
+        // Nothing usable leaves the marker unset so a later start retries.
+        assertEquals(
+            1,
+            QuizSeedBank.importDictationJson(
+                bank(readAloudItemJson("ra-test-0064", prompt = "pear")),
+                version = 1,
+                nowMs = now,
+            ),
+        )
+    }
+
+    @Test
+    fun shippedReadAloudAssetInstallsTheWholeDictationBank() {
+        val context = RuntimeEnvironment.getApplication()
+        val root = assetJson(context, "quiz/read_aloud_bank.json")
+        val expected = root.getJSONArray("items").length()
+        assertTrue(expected > 0)
+
+        assertEquals(expected, QuizSeedBank.installDictation(context))
+        // The marker makes a repeat install a no-op, never a duplicate bank.
+        assertEquals(0, QuizSeedBank.installDictation(context))
+
+        assertEquals(
+            expected,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.DICTATION),
+        )
+        // A shell that never ran installReadAloud imports no read-aloud rows,
+        // even though the asset they derive from is the same file.
+        assertEquals(0, QuizQuestionCache.availableCount(nowMs = now))
+        assertEquals(
+            0,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
+        )
+
+        val row = QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now)
+            .first { it.question.isDictation }
+        assertEquals(QuizAnswerKind.DICTATION, row.question.answerKind)
+        assertEquals(QuizPresentation.DICTATION, row.question.presentation)
+        assertNotNull(row.question.dictation)
+        assertEquals(null, row.question.readAloud)
+        assertTrue(row.sourceRef.orEmpty().startsWith("local:preset-dict-v2:"))
     }
 
     @Test

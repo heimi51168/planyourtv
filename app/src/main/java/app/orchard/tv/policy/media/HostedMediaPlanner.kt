@@ -189,12 +189,11 @@ object HostedMediaPlanner {
         }
 
         if (customSelection.videos.isNotEmpty()) {
-            // The backend also returns landscape videos uploaded on the member's other
-            // devices (e.g. a phone or a second TV) so they can be downloaded and picked
-            // here. Those shared entries are a library, not this device's configuration:
-            // when this device has no explicit selection the backend reports
-            // landscapeActiveId as null. Play only what this device actually selected and
-            // otherwise keep the saved theme / default wallpaper.
+            // The backend returns the member's uploads for this device's direction (portrait
+            // on phone, landscape on TV). Those shared entries are a library, not this
+            // device's configuration: when this device has no explicit selection the backend
+            // reports <direction>ActiveId as null. Play only what this device actually
+            // selected and otherwise keep the saved theme / default wallpaper.
             if (customSelection.activeId > 0L) {
                 val wallpaperItems = when (customSelection.mode) {
                     HostedWallpaperMode.FIXED -> {
@@ -243,7 +242,8 @@ object HostedMediaPlanner {
         } else {
             TvLog.w(
                 TAG,
-                "custom has no landscape video; use theme=$theme rotate=$rotateWire",
+                "custom has no ${PolicyMediaProfile.direction} video; " +
+                    "use theme=$theme rotate=$rotateWire",
             )
         }
         return when (theme) {
@@ -347,30 +347,32 @@ object HostedMediaPlanner {
         customWallpaper: JSONObject,
         mediaSchema: Int = 4,
     ): CustomWallpaper {
-        val mode = when (customWallpaper.optString("landscapeMode", "").trim().uppercase()) {
+        val direction = PolicyMediaProfile.direction
+        val modeKey = "${direction}Mode"
+        val mode = when (customWallpaper.optString(modeKey, "").trim().uppercase()) {
             "FIXED" -> HostedWallpaperMode.FIXED
             "CAROUSEL" -> HostedWallpaperMode.CAROUSEL
             "DAILY" -> return CustomWallpaper.Rejected(
                 HostedMediaError.BAD_MODE,
-                "custom landscapeMode DAILY",
+                "custom $modeKey DAILY",
             )
             else -> return CustomWallpaper.Rejected(
                 HostedMediaError.BAD_MODE,
-                "landscapeMode unsupported",
+                "$modeKey unsupported",
             )
         }
-        val array = customWallpaper.optJSONArray("landscapeItems")
+        val array = customWallpaper.optJSONArray("${direction}Items")
             ?: return CustomWallpaper.Rejected(
                 HostedMediaError.BAD_PAYLOAD,
-                "landscapeItems missing",
+                "${direction}Items missing",
             )
         val videos = ArrayList<HostedMediaPlanItem>()
         for (index in 0 until array.length()) {
             val entry = array.optJSONObject(index) ?: continue
             val kind = when (entry.optString("kind", "").trim().uppercase()) {
                 "VIDEO" -> PolicyMediaKind.VIDEO
-                // V56: schema 5 renders custom landscape pictures too; older caches (and older
-                // payloads) still skip them instead of turning one into a video plan item.
+                // V56: schema 5 renders custom pictures too; older caches (and older payloads)
+                // still skip them instead of turning one into a video plan item.
                 "IMAGE" -> PolicyMediaKind.IMAGE
                 else -> {
                     TvLog.w(TAG, "skip custom wallpaper kind=${entry.optString("kind", "")}")
@@ -397,7 +399,7 @@ object HostedMediaPlanner {
         }
         return CustomWallpaper.Parsed(
             mode = mode,
-            activeId = customWallpaper.optLong("landscapeActiveId", 0L),
+            activeId = customWallpaper.optLong("${direction}ActiveId", 0L),
             videos = videos,
         )
     }
@@ -419,8 +421,13 @@ object HostedMediaPlanner {
                 }
             }
             val orientation = entry.optString("orientation", "").trim().lowercase()
-            if (orientation != "landscape") {
-                TvLog.w(TAG, "skip non-landscape theme media file=${entry.optString("file", "")}")
+            if (orientation != PolicyMediaProfile.direction) {
+                TvLog.w(
+                    TAG,
+                    "skip ${orientation.ifEmpty { "missing" }} theme media " +
+                        "for ${PolicyMediaProfile.direction} " +
+                        "file=${entry.optString("file", "")}",
+                )
                 skipped++
                 continue
             }
@@ -663,10 +670,11 @@ object HostedMediaPlanner {
 
     /**
      * V53 unified quiz intro: `wallpaperQuizIntro` may point at either a built-in VIDEO item
-     * (`media:` key, resolved against the current catalog) or one of the child's own landscape
-     * videos (`custom:<id>`). A payload without the field predates V53 and keeps the V50 bridge
-     * inside customWallpaper. A field that is present but unresolvable fails the sync — the TV
-     * must not silently play a different intro than the parent picked.
+     * (`media:` key, resolved against the current catalog) or one of the child's own videos
+     * (`custom:<id>`) in this device's direction. A payload without the field predates V53 and
+     * keeps the V50 bridge inside customWallpaper. A field that is present but unresolvable
+     * fails the sync — the device must not silently play a different intro than the parent
+     * picked.
      */
     private fun parseQuizIntro(
         result: JSONObject,
@@ -1090,7 +1098,7 @@ object HostedMediaPlanner {
             }
         }
         result.optJSONObject("customWallpaper")?.let { custom ->
-            custom.optJSONArray("landscapeItems")?.let { array ->
+            custom.optJSONArray("${PolicyMediaProfile.direction}Items")?.let { array ->
                 for (index in 0 until array.length()) {
                     customKeyOf(array.optJSONObject(index))?.let { keys += it }
                 }

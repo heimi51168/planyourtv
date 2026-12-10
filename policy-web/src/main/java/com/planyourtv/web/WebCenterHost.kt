@@ -8,21 +8,6 @@ import com.planyourtv.policy.SwitchResult
 import org.json.JSONObject
 
 /**
- * Result of a remote member switch, platform-independent so the web center never links the
- * shell's switcher directly.
- */
-enum class SubjectSwitchOutcome {
-    OK,
-    NOT_READY,
-    UNKNOWN_MEMBER,
-    CLOUD_MODE,
-    BUSY,
-    NOT_LOCKED,
-    STATE_CHANGED,
-    FAILED,
-}
-
-/**
  * Shell-provided dependencies of the shared parent-center projection and writes.
  *
  * Everything that still belongs to one product shell — the mode coordinator, the quiz
@@ -94,8 +79,6 @@ interface WebCenterHost {
 
     /** Creates the member's clean local quiz document. */
     fun provisionMemberDocument(userId: String)
-
-    fun switchSubject(userId: String, expectedEpoch: Long?): SubjectSwitchOutcome
 
     /**
      * Whether this shell has the TV desktop surfaces a page row can reach (device status,

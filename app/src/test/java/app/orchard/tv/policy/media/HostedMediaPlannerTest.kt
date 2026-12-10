@@ -21,6 +21,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class HostedMediaPlannerTest {
+    // The planner consumes this build's direction (landscape on TV, portrait on phone);
+    // media of the other direction must never reach the cache.
+    private val direction = PolicyMediaProfile.direction
+    private val otherOrientation = if (PolicyMediaProfile.isPortrait) "landscape" else "portrait"
+
     private fun video(
         id: Long,
         version: Long = 1,
@@ -43,16 +48,16 @@ class HostedMediaPlannerTest {
         quizIntro: Any? = JSONObject.NULL,
         includeQuizIntro: Boolean = true,
     ): JSONObject = JSONObject()
-        .put("landscapeMode", mode)
-        .put("landscapeActiveId", activeId)
-        .put("landscapeItems", JSONArray(items))
+        .put("${direction}Mode", mode)
+        .put("${direction}ActiveId", activeId)
+        .put("${direction}Items", JSONArray(items))
         .also { if (includeQuizIntro) it.put("quizIntro", quizIntro ?: JSONObject.NULL) }
 
     private fun media(
         file: String,
         kind: String = "VIDEO",
         version: Long = 1,
-        orientation: String = "landscape",
+        orientation: String = direction,
         id: String = "media:$file",
     ): JSONObject = JSONObject()
         .put("id", id)
@@ -246,11 +251,12 @@ class HostedMediaPlannerTest {
 
     @Test
     fun sharedLibraryWithoutAnExplicitSelectionKeepsTheDefaultWallpaper() {
-        // The payload also lists landscape videos uploaded on the member's other devices so
-        // they can be picked here. With no selection on this device the backend reports
-        // landscapeActiveId=null; a shared video must not replace the default wallpaper.
+        // The payload also lists videos of this direction uploaded on the member's other
+        // devices so they can be picked here. With no selection on this device the backend
+        // reports <direction>ActiveId=null; a shared video must not replace the default
+        // wallpaper.
         val sharedOnly = customWallpaper(mode = "FIXED", items = listOf(video(11), video(12)))
-            .put("landscapeActiveId", JSONObject.NULL)
+            .put("${direction}ActiveId", JSONObject.NULL)
 
         val plan = success(HostedMediaPlanner.plan(payload(wallpaper = sharedOnly, theme = "NONE")))
 
@@ -263,7 +269,7 @@ class HostedMediaPlannerTest {
     @Test
     fun sharedCarouselLibraryWithoutAnExplicitSelectionKeepsTheTheme() {
         val sharedOnly = customWallpaper(mode = "CAROUSEL", items = listOf(video(11), video(12)))
-            .put("landscapeActiveId", JSONObject.NULL)
+            .put("${direction}ActiveId", JSONObject.NULL)
 
         val plan = success(
             HostedMediaPlanner.plan(
@@ -284,7 +290,7 @@ class HostedMediaPlannerTest {
         // Shared entries stay in the library: an explicit playlist decision wins even when
         // this device never had an active custom item.
         val sharedOnly = customWallpaper(mode = "CAROUSEL", items = listOf(video(11), video(12)))
-            .put("landscapeActiveId", JSONObject.NULL)
+            .put("${direction}ActiveId", JSONObject.NULL)
 
         val plan = success(
             HostedMediaPlanner.plan(
@@ -303,7 +309,7 @@ class HostedMediaPlannerTest {
     @Test
     fun libraryStillListsSharedItemsWhenNoItemIsSelected() {
         val sharedOnly = customWallpaper(mode = "CAROUSEL", items = listOf(video(11), video(12)))
-            .put("landscapeActiveId", JSONObject.NULL)
+            .put("${direction}ActiveId", JSONObject.NULL)
 
         val parsed = library(payload(wallpaper = sharedOnly))
 
@@ -506,7 +512,7 @@ class HostedMediaPlannerTest {
                     media = listOf(
                         media("kids.jpg", kind = "IMAGE"),
                         media("fish.mp4", kind = "VIDEO"),
-                        media("portrait.jpg", kind = "IMAGE", orientation = "portrait"),
+                        media("sideways.jpg", kind = "IMAGE", orientation = otherOrientation),
                     ),
                 ),
             ),
@@ -528,7 +534,7 @@ class HostedMediaPlannerTest {
                 payload(
                     wallpaper = customWallpaper(items = emptyList()),
                     theme = "MEDIA",
-                    media = listOf(media("portrait.jpg", orientation = "portrait")),
+                    media = listOf(media("sideways.jpg", orientation = otherOrientation)),
                 ),
             ),
         )
@@ -993,14 +999,14 @@ class HostedMediaPlannerTest {
     }
 
     @Test
-    fun librarySkipsPortraitThemeMedia() {
+    fun librarySkipsThemeMediaOfTheOtherOrientation() {
         val parsed = library(
             payload(
                 wallpaper = customWallpaper(items = emptyList()),
                 theme = "MEDIA",
                 media = listOf(
                     media("wide.jpg", kind = "IMAGE"),
-                    media("tall.jpg", kind = "IMAGE", orientation = "portrait"),
+                    media("sideways.jpg", kind = "IMAGE", orientation = otherOrientation),
                 ),
             ),
         )

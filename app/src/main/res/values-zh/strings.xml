@@ -2,6 +2,8 @@
 <resources>
     <string name="guard_name">PlanYourTV 桌面守护</string>
     <string name="guard_description">在不允许更换桌面的电视上，让 PlanYourTV 保持为主屏幕。不会读取任何屏幕内容。</string>
+    <string name="esc_back_name">PlanYourTV 键盘返回键</string>
+    <string name="esc_back_description">在其他应用中把键盘的 Esc 键当作遥控器的返回键。不会读取任何屏幕内容。</string>
     <string name="guard_channel_name">守护运行状态</string>
     <string name="guard_channel_description">显示桌面守护正在后台运行。</string>
     <string name="guard_notification_title">PlanYourTV 桌面守护运行中</string>
@@ -147,11 +149,19 @@
     <string name="cc_status_self_heal_hint">未授权时，被系统关闭的守护需要手动重新开启。</string>
     <string name="cc_status_usage">使用情况访问</string>
     <string name="cc_status_overlay">悬浮窗（倒计时）</string>
+    <string name="cc_status_install_apps">允许安装应用</string>
+    <string name="cc_status_install_apps_hint">用于本应用升级和安装优小贝果园。</string>
+    <string name="cc_status_microphone">麦克风权限</string>
+    <string name="cc_status_microphone_hint">英语朗读需要用麦克风录音；未授权时孩子无法完成朗读答题。</string>
     <string name="cc_status_autostart_hint">重启后要保留守护，请在系统设置中允许本应用自启动，并关闭电池优化。</string>
     <string name="cc_status_autostart_open">自启动设置</string>
     <string name="cc_status_autostart_failed">读取本机自启动配置失败，请在系统设置中手动开启。</string>
     <string name="cc_status_group_home">桌面与重启</string>
     <string name="cc_status_group_permissions">权限</string>
+    <string name="cc_status_group_extra">增强保护</string>
+    <string name="cc_status_page_footer">状态来自系统当前设置，从设置页返回后会自动刷新。</string>
+    <string name="cc_status_page_manual_steps">手动设置方法</string>
+    <string name="cc_status_page_open_failed">无法打开系统设置，请到系统设置中手动调整。</string>
     <string name="cc_status_notifications">通知权限</string>
     <string name="cc_status_notifications_hint">未授权时，Android 会隐藏守护的运行通知；守护本身仍在运行。</string>
     <string name="cc_status_foreground">后台服务</string>
@@ -172,6 +182,15 @@
     <string name="cc_status_power_save_hint_unverified">该品牌尚未在本机验证，状态仅供参考；如超级省电仍可用，请在系统设置中关闭。</string>
     <string name="cc_status_power_save_hint_unsupported">该品牌没有可安全屏蔽的超级省电入口，请在系统设置中关闭。</string>
     <string name="cc_status_power_save_hint_unknown">无法读取超级省电状态，请重新检查。</string>
+    <string name="cc_status_power_save_tile_blocked">磁贴已屏蔽</string>
+    <string name="cc_status_power_save_tile_present">磁贴仍在</string>
+    <string name="cc_status_power_save_needs_permission">需要 ADB 授权</string>
+    <string name="cc_status_power_save_guard_off">保活未运行</string>
+    <string name="cc_status_power_save_no_tile">未发现磁贴</string>
+    <string name="cc_status_power_save_hint_tile_present">超级省电磁贴仍在快捷设置中，保活会再次移除。若反复出现，请检查 ADB 授权与保活服务。</string>
+    <string name="cc_status_power_save_hint_needs_permission">请重新运行安装脚本，或在电脑上执行 adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS，然后重新检查。</string>
+    <string name="cc_status_power_save_hint_guard_off">保活服务未运行，快捷设置可能把磁贴加回来。请重新打开应用。</string>
+    <string name="cc_status_power_save_hint_no_tile">当前系统的快捷设置中没有发现超级省电磁贴。如果系统设置里的超级省电仍可开启，请在电池设置中关闭。</string>
     <string name="cc_status_background_popup_hint">部分手机会阻止后台应用拉起守护，请在系统设置中允许 PlanYourTV 后台弹出界面。</string>
     <string name="cc_status_background_popup_open">后台弹出界面设置</string>
     <string name="cc_status_background_popup_query">后台弹出界面</string>
@@ -226,6 +245,10 @@
     <string name="move_hint">用方向键移动 · 按确定键完成</string>
     <string name="move_hint_touch">用方向键移动，或点一下要放的位置 · 按确定键或点这个 App 完成</string>
     <string name="policy_lock_move_hint">方向键选择位置 · 确定键移动 · 长按确定键合并成文件夹 · 返回键取消</string>
+    <string name="policy_desktop_search_hint">搜索应用</string>
+    <string name="policy_desktop_search_empty">没有找到应用</string>
+    <string name="policy_desktop_search_clear">清除搜索</string>
+    <string name="policy_desktop_search_close">关闭搜索</string>
 
     <string name="hidden_title">隐藏的 App</string>
     <string name="hidden_hint">选择一个 App 放回主屏幕</string>

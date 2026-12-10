@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,8 @@ import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
+import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.RestrictedKind
 import app.orchard.tv.system.HisenseLaserPanel
 import app.orchard.tv.system.OutputDevice
 import app.orchard.tv.ui.components.consumeTaps
@@ -51,6 +56,8 @@ import app.orchard.tv.ui.home.MenuRow
 import app.orchard.tv.ui.home.dateText
 import app.orchard.tv.ui.home.rememberNow
 import app.orchard.tv.ui.home.timeText
+import app.orchard.tv.ui.policy.KidsWallPanelContent
+import app.orchard.tv.ui.policy.KidsWallWebPage
 import app.orchard.tv.ui.policy.ParentCenterQrHint
 import app.orchard.tv.ui.policy.parentQrVisible
 import app.orchard.tv.ui.theme.Glyph
@@ -61,7 +68,10 @@ import app.orchard.tv.ui.theme.Type
  * The lock screen's parent panel, opened from the top-right status pill. It borrows Aerial's
  * Control Center model instead of re-implementing a menu: the same top-right drop-in, 300 dp
  * glass, 16 dp padding and scrim, and the same volume and brightness rows Control Center uses in
- * Kids mode. Network, settings and personalization stay off the lock screen. When the parent
+ * Kids mode. On a phone those two rows are left out: the phone's own quick settings have both.
+ * Network and settings stay off the lock screen; the one addition is the children-only
+ * Personalize row: the code page Control Center shows on TV, and on a phone the same page
+ * directly in a full-screen WebView (a phone has no second device to scan with). When the parent
  * turned on the TV-input switch, the same round input button Control Center puts at the panel's
  * top-left is a TV-use entry like an entertainment icon: it opens the challenge, and the earned
  * session opens Home's input list. The input itself runs outside Aerial, which is why the parent
@@ -84,15 +94,38 @@ fun LockGuardPanel(
 ) {
     val context = LocalContext.current
     val laser = remember { HisenseLaserPanel.usable(context) }
-    val showsVolume = remember { OutputDevice.showsVolume(context) }
-    val showsBrightness = remember { OutputDevice.showsBrightness() }
+    // PHONE-SEAM: a phone changes sound and brightness from its own quick settings, so this
+    // panel does not repeat those sliders (TV keeps them).
+    val showsVolume = remember { !ProductTraits.isPhone && OutputDevice.showsVolume(context) }
+    val showsBrightness = remember { !ProductTraits.isPhone && OutputDevice.showsBrightness() }
     // A null level means Aerial cannot change this panel's brightness; its row would fall back to
     // the TV's picture settings, which a child must not reach from the lock screen. Leave it out.
     val hasBrightness = showsBrightness && vm.brightness != null
     val volumeFocus = remember { FocusRequester() }
     val brightnessFocus = remember { FocusRequester() }
     val inputsFocus = remember { FocusRequester() }
+    val personalizeFocus = remember { FocusRequester() }
     val exitFocus = remember { FocusRequester() }
+    // Children only: an elders-mode TV has no children wallpaper to personalize.
+    val personalizeVisible = Restricted.kind == RestrictedKind.Kids
+    // The code page replaces the rows inside this panel. BACK leaves the page first; a second
+    // BACK (or a tap outside) closes the panel as before. On a phone the page is a full-screen
+    // WebView instead, and owns BACK there (closing it returns to this panel).
+    var personalizeOpen by remember { mutableStateOf(false) }
+    var personalizeWasOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = visible && personalizeOpen && !ProductTraits.isPhone) { personalizeOpen = false }
+    LaunchedEffect(visible) { if (!visible) personalizeOpen = false }
+    LaunchedEffect(personalizeOpen) {
+        if (personalizeOpen) {
+            personalizeWasOpen = true
+        } else if (personalizeWasOpen) {
+            personalizeWasOpen = false
+            if (visible) {
+                withFrameNanos { }
+                runCatching { personalizeFocus.requestFocus() }
+            }
+        }
+    }
     // The switch is the parent's decision; sourceEntriesAllowed() is the same gate Control
     // Center uses, and it no longer requires a running session (the lock screen itself is not
     // Home, so this only reaches the parent panel).
@@ -119,9 +152,18 @@ fun LockGuardPanel(
             showInputs -> inputsFocus
             showsVolume -> volumeFocus
             hasBrightness -> brightnessFocus
+            personalizeVisible -> personalizeFocus
             else -> exitFocus
         }
         runCatching { target.requestFocus() }
+    }
+    // PHONE-SEAM: a phone cannot scan its own screen and needs no second device, so Personalize
+    // opens the same wallpaper page the code opens, directly in a full-screen WebView. The panel
+    // and its scrim are left out while the page is up; closing it returns to the panel. TV keeps
+    // the QR page below, unchanged.
+    if (ProductTraits.isPhone && personalizeOpen) {
+        KidsWallWebPage(onClose = { personalizeOpen = false })
+        return
     }
     // The scrim and the panel animate separately, as Control Center's do: it fades in over the
     // dock while the glass grows out of the corner.
@@ -175,100 +217,140 @@ fun LockGuardPanel(
                     )
                     BasicText(dateText(now), style = Type.Callout)
                     Spacer(Modifier.height(12.dp))
-                    // The input button sits where Aerial's Control Center puts it: top-left,
-                    // under the clock, above the volume slider. It is a quiz entry, not a shortcut
-                    // to a list the child could browse before the challenge.
-                    if (showInputs) {
-                        Row(Modifier.fillMaxWidth()) {
-                            RoundButton(
-                                glyph = Glyph.Input,
-                                label = stringResource(R.string.cc_inputs),
-                                focusRequester = inputsFocus,
+                    if (personalizeOpen) {
+                        // The code page takes the whole panel while it is open; BACK returns here.
+                        KidsWallPanelContent(
+                            takeFocus = visible,
+                            onBack = { personalizeOpen = false },
+                        )
+                    } else {
+                        // The input button sits where Aerial's Control Center puts it: top-left,
+                        // under the clock, above the volume slider. It is a quiz entry, not a shortcut
+                        // to a list the child could browse before the challenge.
+                        if (showInputs) {
+                            Row(Modifier.fillMaxWidth()) {
+                                RoundButton(
+                                    glyph = Glyph.Input,
+                                    label = stringResource(R.string.cc_inputs),
+                                    focusRequester = inputsFocus,
+                                    modifier = Modifier.focusProperties {
+                                        up = inputsFocus
+                                        down = when {
+                                            showsVolume -> volumeFocus
+                                            hasBrightness -> brightnessFocus
+                                            personalizeVisible -> personalizeFocus
+                                            else -> exitFocus
+                                        }
+                                        left = inputsFocus
+                                        right = inputsFocus
+                                    },
+                                ) {
+                                    onDismiss()
+                                    onSourceEntry()
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (showsVolume) {
+                            VolumeRow(
+                                vm = vm,
+                                returnTo = volumeFocus,
+                                focusRequester = volumeFocus,
                                 modifier = Modifier.focusProperties {
-                                    up = inputsFocus
+                                    up = if (showInputs) inputsFocus else volumeFocus
                                     down = when {
-                                        showsVolume -> volumeFocus
                                         hasBrightness -> brightnessFocus
+                                        personalizeVisible -> personalizeFocus
                                         else -> exitFocus
                                     }
-                                    left = inputsFocus
-                                    right = inputsFocus
                                 },
-                            ) {
-                                onDismiss()
-                                onSourceEntry()
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    if (showsVolume) {
-                        VolumeRow(
-                            vm = vm,
-                            returnTo = volumeFocus,
-                            focusRequester = volumeFocus,
-                            modifier = Modifier.focusProperties {
-                                up = if (showInputs) inputsFocus else volumeFocus
-                                down = if (hasBrightness) brightnessFocus else exitFocus
-                            },
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    if (hasBrightness) {
-                        BrightnessRow(
-                            vm = vm,
-                            laser = laser,
-                            focusRequester = brightnessFocus,
-                            modifier = Modifier.focusProperties {
-                                up = when {
-                                    showsVolume -> volumeFocus
-                                    showInputs -> inputsFocus
-                                    else -> brightnessFocus
-                                }
-                                down = exitFocus
-                            },
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    MenuRow(
-                        glyph = Glyph.Shield,
-                        text = stringResource(R.string.policy_exit_child_mode),
-                        onClick = onExitChildMode,
-                        focusRequester = exitFocus,
-                        modifier = Modifier.focusProperties {
-                            up = when {
-                                hasBrightness -> brightnessFocus
-                                showsVolume -> volumeFocus
-                                showInputs -> inputsFocus
-                                else -> exitFocus
-                            }
-                            down = exitFocus
-                            left = exitFocus
-                            right = exitFocus
-                        },
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    // PHONE-SEAM: the phone keeps the TV's parent-center block verbatim; only
-                    // the code plate is smaller. A phone cannot scan its own screen, so the
-                    // block opens the in-app parent center when tapped. When the mode has no
-                    // usable phone surface the block is hidden, and the row keeps the in-app
-                    // door reachable.
-                    if (ProductTraits.isPhone) {
-                        if (parentQrVisible()) {
-                            ParentCenterQrHint(
-                                load = visible,
-                                compact = true,
-                                onClick = { PolicyProduct.openParentSettings() },
                             )
-                        } else {
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (hasBrightness) {
+                            BrightnessRow(
+                                vm = vm,
+                                laser = laser,
+                                focusRequester = brightnessFocus,
+                                modifier = Modifier.focusProperties {
+                                    up = when {
+                                        showsVolume -> volumeFocus
+                                        showInputs -> inputsFocus
+                                        else -> brightnessFocus
+                                    }
+                                    down = if (personalizeVisible) personalizeFocus else exitFocus
+                                },
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        // Children only: the same Personalize door Control Center shows, here
+                        // right above the exit row. It opens the phone code page, not an editor.
+                        if (personalizeVisible) {
                             MenuRow(
-                                glyph = Glyph.Shield,
-                                text = stringResource(R.string.cc_parent_control),
-                                onClick = { PolicyProduct.openParentSettings() },
+                                glyph = Glyph.Photo,
+                                text = stringResource(R.string.cc_personalize),
+                                onClick = { personalizeOpen = true },
+                                focusRequester = personalizeFocus,
+                                modifier = Modifier.focusProperties {
+                                    up = when {
+                                        hasBrightness -> brightnessFocus
+                                        showsVolume -> volumeFocus
+                                        showInputs -> inputsFocus
+                                        else -> personalizeFocus
+                                    }
+                                    down = exitFocus
+                                    left = personalizeFocus
+                                    right = personalizeFocus
+                                },
                                 trailing = "›",
                             )
+                            Spacer(Modifier.height(6.dp))
                         }
-                    } else {
-                        ParentCenterQrHint(load = visible)
+                        MenuRow(
+                            glyph = Glyph.Shield,
+                            text = stringResource(R.string.policy_exit_child_mode),
+                            onClick = onExitChildMode,
+                            focusRequester = exitFocus,
+                            modifier = Modifier.focusProperties {
+                                up = if (personalizeVisible) {
+                                    personalizeFocus
+                                } else {
+                                    when {
+                                        hasBrightness -> brightnessFocus
+                                        showsVolume -> volumeFocus
+                                        showInputs -> inputsFocus
+                                        else -> exitFocus
+                                    }
+                                }
+                                down = exitFocus
+                                left = exitFocus
+                                right = exitFocus
+                            },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        // PHONE-SEAM: the phone keeps the TV's parent-center block verbatim; only
+                        // the code plate is smaller. A phone cannot scan its own screen, so the
+                        // block opens the in-app parent center when tapped. When the mode has no
+                        // usable phone surface the block is hidden, and the row keeps the in-app
+                        // door reachable.
+                        if (ProductTraits.isPhone) {
+                            if (parentQrVisible()) {
+                                ParentCenterQrHint(
+                                    load = visible,
+                                    compact = true,
+                                    onClick = { PolicyProduct.openParentSettings() },
+                                )
+                            } else {
+                                MenuRow(
+                                    glyph = Glyph.Shield,
+                                    text = stringResource(R.string.cc_parent_control),
+                                    onClick = { PolicyProduct.openParentSettings() },
+                                    trailing = "›",
+                                )
+                            }
+                        } else {
+                            ParentCenterQrHint(load = visible)
+                        }
                     }
                 }
             }

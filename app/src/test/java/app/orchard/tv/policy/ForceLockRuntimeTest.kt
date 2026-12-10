@@ -119,6 +119,27 @@ class ForceLockRuntimeTest {
     }
 
     @Test
+    fun forceLockSupersedesAParentTemporaryUnlock() {
+        LocalPolicyRuntime.beginParentOverride(60_000L)
+        assertEquals(GuardStatus.PARENT_OVERRIDE, state().guardState)
+
+        assertEquals(ForceLockStartResult.Started, LocalPolicyRuntime.beginForceLock(10))
+
+        // Entering the lock ends the weaker temporary unlock; only the lease remains.
+        assertTrue(state().forceLocked)
+        assertEquals(GuardStatus.ENFORCING, state().guardState)
+        assertFalse(LocalPolicyRuntime.isTemporaryUnlocked())
+        assertTrue(LocalPolicyRuntime.isLockScreen())
+
+        // Releasing the lock must not restore the parent's temporary unlock.
+        assertTrue(LocalPolicyRuntime.cancelForceLock(ForceLockEndReason.USER_CANCEL))
+        assertFalse(state().forceLocked)
+        assertEquals(GuardStatus.ENFORCING, state().guardState)
+        assertFalse(LocalPolicyRuntime.isTemporaryUnlocked())
+        assertTrue(LocalPolicyRuntime.isLockScreen())
+    }
+
+    @Test
     fun beginForceLockRejectsInvalidDuration() {
         assertEquals(
             ForceLockStartResult.Rejected(ForceLockRejectReason.INVALID_DURATION),
@@ -167,6 +188,24 @@ class ForceLockRuntimeTest {
             ForceLockStartResult.Rejected(ForceLockRejectReason.INVALID_DURATION),
             LocalPolicyRuntime.beginForceLock(ForceLockTiming.REMOTE_MIN_MINUTES - 1, remote = true),
         )
+    }
+
+    @Test
+    fun remoteForceLockAlsoSupersedesTheHostedTemporaryUnlock() {
+        assertTrue(
+            LocalPolicyRuntime.enterHostedMode(LocalRuleSets.from(rules()), 1L, subjectId = 42L),
+        )
+        LocalPolicyRuntime.activate()
+        LocalPolicyRuntime.beginParentOverride(60_000L)
+        assertEquals(GuardStatus.PARENT_OVERRIDE, state().guardState)
+
+        assertEquals(
+            ForceLockStartResult.Started,
+            LocalPolicyRuntime.beginForceLock(30, remote = true),
+        )
+        assertTrue(state().forceLocked)
+        assertEquals(GuardStatus.ENFORCING, state().guardState)
+        assertFalse(LocalPolicyRuntime.isTemporaryUnlocked())
     }
 
     @Test

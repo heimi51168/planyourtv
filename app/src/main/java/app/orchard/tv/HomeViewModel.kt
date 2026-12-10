@@ -90,7 +90,7 @@ sealed interface Overlay {
     data object SuperControl : Overlay
 }
 
-enum class CcPage { Main, Inputs, InputSettings, Update, Setup }
+enum class CcPage { Main, Inputs, InputSettings, Update, Setup, KidsWall }
 
 enum class ControlCenterFocus { Default, Personalize }
 
@@ -111,7 +111,8 @@ private const val STATUS_PROMPT_SEEN = "status_prompt_seen"
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val context get() = getApplication<Application>()
     // PHONE-SEAM: the phone home follows the iPad's folder rule; the TV keeps its folders as they were.
-    private val store = LayoutStore(app, dissolveLoneFolder = ProductTraits.isPhone)
+    // The product plane chooses the store: owner Home, or the active child's own layout.
+    private val store: LayoutStore get() = PolicyProduct.layoutStore(getApplication())
     private var all: List<AppEntry> = emptyList()
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList()); private set
@@ -501,6 +502,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun arrange() {
+        // The store and the layout switch together: a scope change waits for this step.
+        PolicyProduct.commitLayoutScope()
         // Pinned TV inputs share the grid, order and hiding with the apps.
         val pinned = shownSources
             .filter { it.id in AerialSettings.pinnedSources && PolicyModeCoordinator.allowsSourceEntry(it.id) }

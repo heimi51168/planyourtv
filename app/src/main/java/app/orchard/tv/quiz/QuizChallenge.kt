@@ -2,10 +2,7 @@ package app.orchard.tv.quiz
 
 import com.planyourtv.quiz.*
 import com.planyourtv.runtime.FamilyHub
-import com.planyourtv.runtime.LocalPolicyRuntime
-import app.orchard.tv.policy.PolicyCloud
 import app.orchard.tv.policy.PolicyModeCoordinator
-import app.orchard.tv.policy.QuizSettlementAnswer
 import com.planyourtv.policy.Activation
 import com.planyourtv.policy.LockReason
 import com.planyourtv.policy.PolicyFlowTrace
@@ -21,10 +18,10 @@ import com.planyourtv.policy.quiz.QUIZ_EXTRA_PRACTICE_BATCH
 import com.planyourtv.policy.quiz.QUIZ_MAX_EARNED_MINUTES
 import com.planyourtv.policy.quiz.QUIZ_MAX_EXPLANATION_CHARS
 import com.planyourtv.policy.quiz.QUIZ_MAX_ITEMS
-import com.planyourtv.policy.quiz.QUIZ_MAX_LISTEN_TEXT_CHARS
 import com.planyourtv.policy.quiz.QUIZ_MAX_PULL_COUNT
 import com.planyourtv.policy.quiz.QUIZ_MIN_LOCAL_PULL_COUNT
 import com.planyourtv.policy.quiz.QuizConfig
+import com.planyourtv.policy.quiz.QuizDictationText
 import com.planyourtv.policy.quiz.QuizExtraPracticeGate
 import com.planyourtv.policy.quiz.QuizFeedbackHold
 import com.planyourtv.policy.quiz.QuizItem
@@ -36,15 +33,14 @@ import com.planyourtv.policy.quiz.QuizSessionStatus
 import com.planyourtv.policy.quiz.QuizSubmission
 import com.planyourtv.quiz.QuizQuestionCache
 import android.util.Log
+import androidx.annotation.VisibleForTesting
+import app.orchard.tv.ProductTraits
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.util.Locale
 import java.util.UUID
 import kotlin.math.min
+import org.json.JSONObject
 
 /**
  * The exam-like challenge state machine. It deliberately lives outside the policy
@@ -62,9 +58,6 @@ object QuizChallenge {
     private const val TAG = "QuizChallenge"
     const val LOCAL_BANK_SESSION_SOURCE = "local-bank"
     private const val LOCAL_BANK_SESSION_TTL_MS = 7L * 24 * 60 * 60 * 1000L
-
-    /** Single-flight for the hosted HTTP settlement; @Synchronized cannot wrap suspend. */
-    private val hostedReviewMutex = Mutex()
 
     sealed interface BeginResult {
         data object Started : BeginResult
@@ -111,13 +104,12 @@ object QuizChallenge {
         val quotaRemainingSeconds: Long?,
         /** True when a later wrong answer could drop the score below the threshold. */
         val penaltyPossible: Boolean,
-        /** Unified QB run: the server still offers another auto-extra batch. */
-        val canContinue: Boolean = true,
         /**
-         * Unified QB run: the server accepts "unlock with the time earned so
-         * far" while the round has not yet reached its cap.
+         * True when another full extra-practice batch can actually be appended:
+         * the question budget (pack or local bank) has room and the item cap
+         * allows one more batch.
          */
-        val waiveAvailable: Boolean = false,
+        val canContinue: Boolean = true,
     ) {
         /** The most this round can grant: the lower of the per-session cap and today's quota. */
         val ceilingSeconds: Long
@@ -133,9 +125,9 @@ object QuizChallenge {
         val viewResultVisible: Boolean
             get() = unlockReached && grantSeconds > 0L
 
-        /** At least one way out of the group-end dialog is legal. */
+        /** The result button is the only way out below the threshold. */
         val resultVisible: Boolean
-            get() = viewResultVisible || waiveAvailable
+            get() = viewResultVisible
     }
 
     sealed interface ReviewOutcome {
@@ -145,18 +137,12 @@ object QuizChallenge {
         data object Cleared : ReviewOutcome
         /** The review is still readable and the policy engine refused to start. */
         data class Failed(val code: String) : ReviewOutcome
-        /**
-         * Hosted settlement was refused with the backend's user-facing reason and
-         * the review is still retryable. [message] is safe to display verbatim.
-         */
-        data class Rejected(val message: String) : ReviewOutcome
 
         /** Stable label for logs; R8 renames the classes themselves in release builds. */
         fun logLabel(): String = when (this) {
             Started -> "STARTED"
             Cleared -> "CLEARED"
             is Failed -> "FAILED($code)"
-            is Rejected -> "REJECTED"
         }
     }
 
@@ -271,9 +257,10 @@ object QuizChallenge {
             QuizRuntime.refresh()
             return BeginResult.Rejected("EXPIRED")
         }
-        // Unified QB run: grading, extra practice and settlement all live on
-        // the server; the TV only renders questions and submits answers, so no
-        // question-cache reservation happens here.
+        // Cloud pack round: the items carry the answers and the engine grades,
+        // rewards and settles locally exactly like a local-bank round; the
+        // network is only used for the pack fetch and the best-effort result
+        // report. No question-cache reservation happens here.
         if (session.cloudRunUid != null) {
             return startUnifiedRound(session, nowMs)
         }
@@ -288,14 +275,17 @@ object QuizChallenge {
     }
 
     /**
-     * Starts a READY unified QB run. The items carry no answers — the server
-     * judges every submission — so the only local work is the optional option
-     * shuffle; the chosen display order is persisted as [QuizItem.optionOrder].
+     * Starts a READY cloud pack round. The items carry the answers, so grading
+     * is local; the option shuffle must move the answer indices with the
+     * options exactly like a local-bank round.
      */
     private fun startUnifiedRound(session: QuizSession, nowMs: Long): BeginResult {
         if (session.items.isEmpty()) return BeginResult.Rejected("NOT_READY")
+        // Read-aloud items are rendered by the dedicated read-aloud page and
+        // scored through answerReadAloudCloud; the option shuffle below leaves
+        // them untouched.
         val items = if (session.config.shuffleOptions) {
-            shuffleUnifiedOptions(session.items)
+            shuffleOptions(session.items)
         } else {
             session.items
         }
@@ -309,7 +299,9 @@ object QuizChallenge {
             status = QuizSessionStatus.RUNNING,
             items = items,
             run = startedRun,
-            cloudAutoExtraPrompt = null,
+            // 本地执行轮次的加练可用标记在取包时算出（服务端对这类轮次恒不提示），
+            // 这里必须原样带进 RUNNING，组末弹窗靠它判断还能不能继续加练。
+            cloudAutoExtraPrompt = session.cloudAutoExtraPrompt,
             updatedAt = nowMs,
         )
         if (!QuizSessionStore.saveSession(running)) {
@@ -388,12 +380,20 @@ object QuizChallenge {
             ?: return BeginResult.Rejected("NO_LEVELS")
         val explicitLevel = !levelId.isNullOrBlank()
         val scope = QuizQuestionCache.LOCAL_SCOPE
-        val unused = QuizQuestionCache.packageAvailability(
+        val availability = QuizQuestionCache.packageAvailability(
             target,
             nowMs,
             subjectUserId = subject,
             activeSubjectUserId = subject,
-        ).available
+        )
+        // A level containing read-aloud sources never silently starts without
+        // them: missing device support, scoring key, consent or rows each get
+        // their own refusal so the phone page can name the exact setup step.
+        readAloudStartIssue(target, availability)?.let { return BeginResult.Rejected(it) }
+        // Dictation needs no scoring key or consent on any shell, but an empty
+        // derived bank must not start a round that silently omits those sources.
+        dictationStartIssue(target, availability)?.let { return BeginResult.Rejected(it) }
+        val unused = availability.available
         if (unused <= 0) return BeginResult.Rejected("LOCAL_BANK_EMPTY")
         // Any level the child explicitly picked, including wrong review, must
         // supply the full configured round. Only the legacy caller without a
@@ -420,15 +420,7 @@ object QuizChallenge {
         }
         if (reserved.isEmpty()) return BeginResult.Rejected("LOCAL_BANK_INSUFFICIENT")
 
-        val published = reserved.map { cached ->
-            cached.question.copy(
-                cacheId = cached.cacheId,
-                sourceKind = cached.sourceKind,
-                sourceRef = cached.sourceRef.orEmpty(),
-                timeLimitSec = config.defaultTimeLimitSec,
-                recommendedTimeSec = config.defaultTimeLimitSec,
-            )
-        }
+        val published = reserved.map { publishReserved(it, config.defaultTimeLimitSec) }
         val items = if (config.shuffleOptions) shuffleOptions(published) else published
         if (items.isEmpty()) {
             QuizQuestionCache.settleRound(roundId, scope, emptyList(), nowMs)
@@ -484,6 +476,73 @@ object QuizChallenge {
         return BeginResult.Started
     }
 
+    /**
+     * Read-aloud start gates, in the order the parent can fix them. A level
+     * without read-aloud sources is unaffected. Returning the first issue keeps
+     * the refusal concrete; a selected level never falls through to a
+     * choice-only round when one of its sources cannot be executed.
+     */
+    @VisibleForTesting
+    internal fun readAloudStartIssue(
+        target: QuizLevelPackage,
+        availability: QuizQuestionCache.PackageAvailability,
+        phone: Boolean = ProductTraits.isPhone,
+    ): String? {
+        val readAloud = target.readAloudSourceIndexes()
+        if (readAloud.isEmpty()) return null
+        // The TV has no recording UI; hiding the entry is not enough because a
+        // level id can still be passed from a stale or synced document.
+        if (!phone) return "READ_ALOUD_UNSUPPORTED_DEVICE"
+        if (!ReadAloudScoringStore.configured()) return "READ_ALOUD_KEY_MISSING"
+        if (!ReadAloudScoringStore.consentAccepted()) return "READ_ALOUD_CONSENT_MISSING"
+        if (readAloud.any { availability.sourceCounts.getOrElse(it) { 0 } <= 0 }) {
+            return "READ_ALOUD_BANK_EMPTY"
+        }
+        return null
+    }
+
+    /**
+     * Dictation start gates. It runs on every shell and needs neither a scoring
+     * key nor consent, but at least one derived row per dictation source is
+     * mandatory. An empty bank refuses instead of silently dropping those
+     * questions from the round.
+     */
+    @VisibleForTesting
+    internal fun dictationStartIssue(
+        target: QuizLevelPackage,
+        availability: QuizQuestionCache.PackageAvailability,
+    ): String? {
+        val dictation = target.dictationSourceIndexes()
+        if (dictation.isEmpty()) return null
+        if (dictation.any { availability.sourceCounts.getOrElse(it) { 0 } <= 0 }) {
+            return "DICTATION_BANK_EMPTY"
+        }
+        return null
+    }
+
+    /**
+     * A drawn row becomes a session item. Choice questions and dictation keep
+     * the round's default time limit (2026-12-08: dictation timing is just the
+     * quiz's configured per-question limit); a read-aloud item keeps its own
+     * recording window, because the generic limit would cut long readings short.
+     */
+    @VisibleForTesting
+    internal fun publishReserved(
+        cached: QuizQuestionCache.CachedQuestion,
+        defaultTimeLimitSec: Int,
+    ): QuizItem {
+        val item = cached.question.copy(
+            cacheId = cached.cacheId,
+            sourceKind = cached.sourceKind,
+            sourceRef = cached.sourceRef.orEmpty(),
+        )
+        if (item.isReadAloud) return item
+        return item.copy(
+            timeLimitSec = defaultTimeLimitSec,
+            recommendedTimeSec = defaultTimeLimitSec,
+        )
+    }
+
     fun answer(
         selectedIndex: Int?,
         timedOut: Boolean,
@@ -512,6 +571,12 @@ object QuizChallenge {
         val run = session.run ?: return AnswerOutcome.Failed("NOT_RUNNING")
         if (run.feedbackOpen) return AnswerOutcome.Failed("FEEDBACK_OPEN")
         val item = session.items.getOrNull(run.index) ?: return AnswerOutcome.Failed("STATE")
+        // Read-aloud answers go through answerReadAloud and dictation answers
+        // through answerDictation; a tap path must never grade either as a
+        // choice question.
+        if (item.isReadAloud || item.isDictation) {
+            return AnswerOutcome.Failed("WRONG_ANSWER_KIND")
+        }
         // One answer per question, ever. This is the final guard behind the UI's
         // submitting flag: a timeout and a tap can race, but only the first call
         // can append a submission and therefore only one score applies.
@@ -530,12 +595,8 @@ object QuizChallenge {
                 return AnswerOutcome.Failed("INVALID_ANSWER")
             }
         }
-        // Unified QB run: the server judges the submission; the TV only
-        // forwards the answer and mirrors the judgement back into the session.
-        if (session.cloudRunUid != null) {
-            return answerUnified(session, run, item, chosen, expired, nowMs)
-        }
-
+        // Cloud pack rounds and local-bank rounds share this exact judging:
+        // the pack carries the answers, so nothing here depends on the network.
         val correct = !expired && chosen.isNotEmpty() && chosen.toSet() == item.correctIndices.toSet()
         // v6 freezes the nominal feedback floor when the answer is recorded, so
         // a later config edit cannot shorten the stay this child already sees.
@@ -555,6 +616,325 @@ object QuizChallenge {
             feedbackHoldMs = feedbackHoldMs,
             selectedIndices = if (expired || !item.isMultipleChoice) emptyList() else chosen,
         )
+        return commitSubmission(session, run, item, submission, nowMs)
+    }
+
+    /**
+     * Commits one read-aloud answer. Scoring happens before this call: a failed
+     * scoring request must leave the round untouched and be retried by the
+     * answer page. It is not a wrong answer and must never produce a fabricated
+     * score. [recordedAt] is when the recording stopped, so a slow network
+     * response cannot turn a timely recording into a timeout.
+     */
+    @Synchronized
+    fun answerReadAloud(
+        score: Int?,
+        timedOut: Boolean,
+        recordedAt: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): AnswerOutcome {
+        val state = QuizRuntime.refresh()
+        val session = state.session ?: return AnswerOutcome.Failed("NOT_RUNNING")
+        if (session.status != QuizSessionStatus.RUNNING) return AnswerOutcome.Failed("NOT_RUNNING")
+        val run = session.run ?: return AnswerOutcome.Failed("NOT_RUNNING")
+        if (run.feedbackOpen) return AnswerOutcome.Failed("FEEDBACK_OPEN")
+        val item = session.items.getOrNull(run.index) ?: return AnswerOutcome.Failed("STATE")
+        if (!item.isReadAloud) return AnswerOutcome.Failed("WRONG_ANSWER_KIND")
+        // Cloud rounds are scored by the server; their answers go through
+        // answerReadAloudCloud and never carry a client-computed score.
+        if (session.cloudRunUid != null) {
+            return AnswerOutcome.Failed("READ_ALOUD_CLOUD_UNSUPPORTED")
+        }
+        if (run.submissions.any { it.questionId == item.questionId }) {
+            return AnswerOutcome.Failed("DUPLICATE_ANSWER")
+        }
+        val spec = item.readAloud ?: return AnswerOutcome.Failed("STATE")
+        if (recordedAt <= 0L) return AnswerOutcome.Failed("INVALID_ANSWER")
+        if (timedOut) {
+            // A timeout means no recording was accepted, so a score would be
+            // fabricated; the round still counts it as an incorrect answer.
+            if (score != null) return AnswerOutcome.Failed("INVALID_ANSWER")
+        } else if (score == null || score !in 0..100) {
+            return AnswerOutcome.Failed("INVALID_ANSWER")
+        }
+        val correct = !timedOut && score != null && score >= spec.passScore
+        // Freeze the same nominal hold as a choice answer: a wrong reading shows
+        // the correction audio and needs the same explanation time.
+        val feedbackHoldMs = QuizFeedbackHold.frozenHoldMs(
+            correct = correct,
+            timedOut = timedOut,
+            extraHoldSec = session.config.feedbackExtraHoldSec,
+            originSchemaVersion = session.originSchemaVersion,
+        )
+        val submission = QuizSubmission(
+            questionId = item.questionId,
+            selectedIndex = null,
+            correct = correct,
+            timedOut = timedOut,
+            answeredAt = recordedAt,
+            feedbackHoldMs = feedbackHoldMs,
+            selectedIndices = emptyList(),
+            score = if (timedOut) null else score,
+        )
+        return commitSubmission(session, run, item, submission, nowMs)
+    }
+
+    /**
+     * Commits one dictation answer. The prompt is the answer, so grading is a
+     * case-insensitive letter comparison; the page only sends letters. A
+     * timeout keeps whatever the child had typed (the feedback page shows it)
+     * but is always wrong. [answeredAt] is when the answer was submitted, so a
+     * slow save cannot turn a timely spelling into a timeout.
+     */
+    @Synchronized
+    fun answerDictation(
+        textAnswer: String?,
+        timedOut: Boolean,
+        answeredAt: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): AnswerOutcome {
+        val state = QuizRuntime.refresh()
+        val session = state.session ?: return AnswerOutcome.Failed("NOT_RUNNING")
+        if (session.status != QuizSessionStatus.RUNNING) return AnswerOutcome.Failed("NOT_RUNNING")
+        val run = session.run ?: return AnswerOutcome.Failed("NOT_RUNNING")
+        if (run.feedbackOpen) return AnswerOutcome.Failed("FEEDBACK_OPEN")
+        val item = session.items.getOrNull(run.index) ?: return AnswerOutcome.Failed("STATE")
+        if (!item.isDictation) return AnswerOutcome.Failed("WRONG_ANSWER_KIND")
+        // The pack must carry the spelling; without it there is nothing to
+        // grade locally, and server grading is no longer a fallback.
+        if (!item.answerKnown) return AnswerOutcome.Failed("DICTATION_ANSWER_UNKNOWN")
+        if (run.submissions.any { it.questionId == item.questionId }) {
+            return AnswerOutcome.Failed("DUPLICATE_ANSWER")
+        }
+        if (answeredAt <= 0L) return AnswerOutcome.Failed("INVALID_ANSWER")
+        if (!timedOut && textAnswer.isNullOrBlank()) {
+            return AnswerOutcome.Failed("INVALID_ANSWER")
+        }
+        // Normalize before the length guard so a stylus/IME path that inserts
+        // decoration cannot smuggle in an overlong answer.
+        val normalized = QuizDictationText.normalizeInput(textAnswer.orEmpty())
+        if (normalized.length > QuizDictationText.MAX_INPUT_LETTERS) {
+            return AnswerOutcome.Failed("INVALID_ANSWER")
+        }
+        val correct = !timedOut && QuizDictationText.isMatch(item.prompt, normalized)
+        // Freeze the same nominal hold as a choice answer; a wrong spelling
+        // shows the answer and hints for the same explanation time.
+        val feedbackHoldMs = QuizFeedbackHold.frozenHoldMs(
+            correct = correct,
+            timedOut = timedOut,
+            extraHoldSec = session.config.feedbackExtraHoldSec,
+            originSchemaVersion = session.originSchemaVersion,
+        )
+        val submission = QuizSubmission(
+            questionId = item.questionId,
+            selectedIndex = null,
+            correct = correct,
+            timedOut = timedOut,
+            answeredAt = answeredAt,
+            feedbackHoldMs = feedbackHoldMs,
+            selectedIndices = emptyList(),
+            textAnswer = normalized,
+        )
+        return commitSubmission(session, run, item, submission, nowMs)
+    }
+
+    /**
+     * Commits one cloud read-aloud answer. The audio (or the timeout marker)
+     * goes to the QB scoring endpoint; the returned score / correctness are
+     * authoritative and are mirrored into the session submission. Retrying the
+     * same [clientRequestId] replays the stored outcome instead of consuming a
+     * new attempt, which is how a lost response is recovered. The item itself
+     * stays serverJudged=false — the read-aloud item codec forbids patching
+     * server results into it.
+     */
+    @Synchronized
+    fun answerReadAloudCloud(
+        wav: ByteArray?,
+        timedOut: Boolean,
+        recordedAt: Long,
+        clientRequestId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): AnswerOutcome {
+        val state = QuizRuntime.refresh()
+        val session = state.session ?: return AnswerOutcome.Failed("NOT_RUNNING")
+        if (session.status != QuizSessionStatus.RUNNING) return AnswerOutcome.Failed("NOT_RUNNING")
+        val run = session.run ?: return AnswerOutcome.Failed("NOT_RUNNING")
+        if (run.feedbackOpen) return AnswerOutcome.Failed("FEEDBACK_OPEN")
+        val item = session.items.getOrNull(run.index) ?: return AnswerOutcome.Failed("STATE")
+        if (!item.isReadAloud) return AnswerOutcome.Failed("WRONG_ANSWER_KIND")
+        if (session.cloudRunUid == null) return AnswerOutcome.Failed("STATE")
+        if (run.submissions.any { it.questionId == item.questionId }) {
+            return AnswerOutcome.Failed("DUPLICATE_ANSWER")
+        }
+        val spec = item.readAloud ?: return AnswerOutcome.Failed("STATE")
+        if (recordedAt <= 0L) return AnswerOutcome.Failed("INVALID_ANSWER")
+        if (timedOut) {
+            if (wav != null && wav.isNotEmpty()) return AnswerOutcome.Failed("INVALID_ANSWER")
+        } else if (wav == null || wav.isEmpty()) {
+            return AnswerOutcome.Failed("INVALID_ANSWER")
+        }
+        val orderNo = CloudRunClient.orderNoOf(item.questionId)
+            ?: return AnswerOutcome.Failed("STATE")
+        if (orderNo != run.index + 1) return AnswerOutcome.Failed("STATE")
+        val spentMs = item.timeLimitSec * 1_000L - (run.deadlineAt - recordedAt).coerceAtLeast(0L)
+        val elapsedSec = spentMs.coerceIn(0L, 3_600_000L).toInt() / 1_000
+        val call = try {
+            CloudRunClient.scoreReadAloud(
+                session = session,
+                orderNo = orderNo,
+                clientRequestId = clientRequestId,
+                audio = wav,
+                timedOut = timedOut,
+                elapsedSec = elapsedSec,
+            )
+        } catch (error: CloudRunClient.RunExpiredException) {
+            Log.w(TAG, "read-aloud refused: run expired", error)
+            return AnswerOutcome.Failed("EXPIRED", "本轮答题已经结束，请返回重新选择关卡")
+        } catch (error: QbClient.QbContractException) {
+            Log.e(TAG, "read-aloud contract failed", error)
+            return AnswerOutcome.Failed("CONTRACT")
+        } catch (error: QbClient.QbException) {
+            val rejection = readAloudRejection(error)
+            // The server already has this answer (the response was lost, or the
+            // app restarted and this retry used a new idempotency key). Rebuild
+            // the session from the authoritative run state so the child sees
+            // the real result instead of a dead, apparently unanswered question.
+            if (rejection is AnswerOutcome.Failed &&
+                rejection.code == "READ_ALOUD_ALREADY_ANSWERED" &&
+                recoverReadAloudAnswer(session, run, item, orderNo, recordedAt, nowMs)
+            ) {
+                Log.w(TAG, "read-aloud already answered server-side; outcome recovered from pack")
+                QuizRuntime.refresh()
+                return AnswerOutcome.Answered
+            }
+            return rejection
+        } catch (error: IOException) {
+            Log.w(TAG, "read-aloud failed", error)
+            return AnswerOutcome.Failed("NETWORK")
+        }
+        val result = call.result
+        if (result.optString("runUid", "").trim() != session.cloudRunUid) {
+            return AnswerOutcome.Failed("CONTRACT")
+        }
+        if (result.optInt("orderNo", 0) != orderNo) return AnswerOutcome.Failed("CONTRACT")
+        if (!"READ_ALOUD".equals(result.optString("questionType", "").trim(), ignoreCase = true)) {
+            return AnswerOutcome.Failed("CONTRACT")
+        }
+        val passScore = result.optInt("passScore", 0)
+        if (passScore != spec.passScore) return AnswerOutcome.Failed("CONTRACT")
+        val serverTimedOut = result.optBoolean("timedOut", false)
+        val serverCorrect = result.optBoolean("correct", false)
+        if (serverTimedOut && serverCorrect) return AnswerOutcome.Failed("CONTRACT")
+        val score = if (result.isNull("readAloudScore")) {
+            null
+        } else {
+            result.optInt("readAloudScore", -1)
+        }
+        if (serverTimedOut) {
+            // A timeout carries no score; a replay of an already-scored
+            // question comes back with timedOut=false above and is handled
+            // by the scored branch.
+            if (score != null) return AnswerOutcome.Failed("CONTRACT")
+        } else {
+            if (score == null || score !in 0..100) return AnswerOutcome.Failed("CONTRACT")
+            if (serverCorrect != (score >= passScore)) return AnswerOutcome.Failed("CONTRACT")
+        }
+        val rewardSeconds = result.optInt("rewardSeconds", 0)
+        val penaltySeconds = result.optInt("penaltySeconds", 0)
+        if (rewardSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS ||
+            penaltySeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS ||
+            (rewardSeconds > 0 && penaltySeconds > 0)
+        ) {
+            return AnswerOutcome.Failed("CONTRACT")
+        }
+        val submission = QuizSubmission(
+            questionId = item.questionId,
+            selectedIndex = null,
+            correct = serverCorrect,
+            timedOut = serverTimedOut,
+            answeredAt = recordedAt,
+            feedbackHoldMs = QuizFeedbackHold.frozenHoldMs(
+                correct = serverCorrect,
+                timedOut = serverTimedOut,
+                extraHoldSec = session.config.feedbackExtraHoldSec,
+                originSchemaVersion = session.originSchemaVersion,
+            ),
+            selectedIndices = emptyList(),
+            rewardSeconds = rewardSeconds,
+            penaltySeconds = penaltySeconds,
+            score = score,
+        )
+        val nextIndex = run.index + 1
+        val nextItem = session.items.getOrNull(nextIndex)
+        val nextRun = run.copy(
+            index = nextIndex,
+            correctCount = run.correctCount + if (serverCorrect) 1 else 0,
+            earnedPoints = run.earnedPoints + if (serverCorrect) item.points else 0,
+            feedbackOpen = true,
+            feedbackRemainingMs = nextItem?.timeLimitSec?.times(1_000L) ?: 0L,
+            submissions = run.submissions + submission,
+        )
+        val answered = session.copy(
+            run = nextRun,
+            cloudRunToken = call.credential.token,
+            cloudRunTokenExpiresAt = call.credential.tokenExpiresAt,
+            // 加练可用标记由取包时的冻结预算决定，服务端对本地执行的轮次不提示；
+            // 答完一题不会改变「还能不能加练」，原样保留即可。
+            cloudAutoExtraPrompt = session.cloudAutoExtraPrompt,
+            updatedAt = nowMs,
+        )
+        if (!QuizSessionStore.saveSession(answered)) return AnswerOutcome.Failed("STORAGE")
+        QuizRuntime.refresh()
+        return AnswerOutcome.Answered
+    }
+
+    /**
+     * Scoring rejection → UI retry code. The api code is the primary contract
+     * (400 unusable audio, 409 conflict, 429 quota / throttle, 503 definite
+     * scoring failure); the message text only separates the cases the QB
+     * documents with the same code. Messages themselves reach the child
+     * verbatim, so no server detail is invented here.
+     */
+    private fun readAloudRejection(error: QbClient.QbException): AnswerOutcome {
+        Log.w(
+            TAG,
+            "read-aloud refused: http=${error.httpCode} code=${error.apiCode}",
+            error,
+        )
+        val message = error.businessMessage
+        val code = when {
+            error.httpCode == 401 || error.apiCode == 401 -> "EXPIRED"
+            // 2026-12-09: QB no longer rate-limits; 429 only means the family
+            // 30-day window is exhausted and carries the next available time.
+            // The server message is shown verbatim, retry is pointless.
+            error.apiCode == 429 -> "READ_ALOUD_EXHAUSTED"
+            error.apiCode == 400 -> "READ_ALOUD_INVALID_AUDIO"
+            error.apiCode == 409 && message?.contains("正在评分") == true -> "READ_ALOUD_SCORING"
+            error.apiCode == 409 && message?.contains("已经评过") == true ->
+                "READ_ALOUD_ALREADY_ANSWERED"
+            error.apiCode == 409 && message?.contains("已经结束") == true -> "EXPIRED"
+            error.apiCode == 409 -> "SERVER_REJECTED"
+            error.apiCode == 503 -> "READ_ALOUD_UNKNOWN"
+            message != null -> "SERVER_REJECTED"
+            else -> "NETWORK"
+        }
+        return AnswerOutcome.Failed(code, message)
+    }
+
+    /**
+     * Shared submission tail for choice and read-aloud answers. The caller has
+     * already validated the answer; this advances the run, persists the
+     * session, mirrors the outcome into the bank rows and refreshes the runtime.
+     */
+    private fun commitSubmission(
+        session: QuizSession,
+        run: QuizRun,
+        item: QuizItem,
+        submission: QuizSubmission,
+        nowMs: Long,
+    ): AnswerOutcome {
+        val correct = submission.correct
+        val expired = submission.timedOut
         // A wrong answer or timeout never ends the round. The child still gets
         // every remaining question, and the score is settled only after the last
         // feedback page closes. This keeps one mistake from throwing away the
@@ -595,220 +975,13 @@ object QuizChallenge {
                         selectedIndex = storedIndex,
                         correct = correct,
                         timedOut = expired,
-                        answeredAt = nowMs,
+                        answeredAt = submission.answeredAt,
                         selectedIndices = storedIndices,
                     ),
                 ),
                 nowMs,
             )
         }
-        QuizRuntime.refresh()
-        return AnswerOutcome.Answered
-    }
-
-    /** Display-order selection mirrored from the answer response. */
-    private data class DisplaySelection(
-        val selectedIndex: Int?,
-        val selectedIndices: List<Int>,
-    )
-
-    /**
-     * Submits one answer to the unified QB run. Correctness, the correct set,
-     * the explanation and the per-question seconds all come from the answer
-     * response — the TV never grades a cloud run locally. The server also
-     * echoes the run's auto-extra prompt, which the group-end dialog reads.
-     */
-    private fun answerUnified(
-        session: QuizSession,
-        run: QuizRun,
-        item: QuizItem,
-        chosen: List<Int>,
-        expired: Boolean,
-        nowMs: Long,
-    ): AnswerOutcome {
-        val orderNo = CloudRunClient.orderNoOf(item.questionId)
-            ?: return AnswerOutcome.Failed("STATE")
-        if (orderNo != run.index + 1) return AnswerOutcome.Failed("STATE")
-        val published = chosen.mapNotNull { toPublishedIndex(item, it) }
-        if (!expired && published.size != chosen.size) {
-            return AnswerOutcome.Failed("STATE")
-        }
-        val elapsedSec = (
-            (item.timeLimitSec * 1_000L - (run.deadlineAt - nowMs).coerceAtLeast(0L))
-                .coerceIn(0L, 3_600_000L) / 1_000L
-            ).toInt()
-        val call = try {
-            CloudRunClient.answer(
-                session = session,
-                orderNo = orderNo,
-                choiceIndex = if (expired || item.isMultipleChoice) null else published.first(),
-                choiceIndexes = if (expired || !item.isMultipleChoice) null else published,
-                elapsedSec = elapsedSec,
-            )
-        } catch (error: CloudRunClient.RunExpiredException) {
-            Log.w(TAG, "unified answer refused: run expired", error)
-            return AnswerOutcome.Failed("EXPIRED", "本轮答题已经结束，请返回重新选择关卡")
-        } catch (error: QbClient.QbContractException) {
-            Log.e(TAG, "unified answer contract failed", error)
-            return AnswerOutcome.Failed("CONTRACT")
-        } catch (error: QbClient.QbException) {
-            Log.w(
-                TAG,
-                "unified answer refused: http=${error.httpCode} code=${error.apiCode}",
-                error,
-            )
-            return AnswerOutcome.Failed(
-                if (error.businessMessage != null) "SERVER_REJECTED" else "NETWORK",
-                error.businessMessage,
-            )
-        } catch (error: IOException) {
-            Log.w(TAG, "unified answer failed", error)
-            return AnswerOutcome.Failed("NETWORK")
-        }
-        val result = call.result
-        if (result.optString("runUid", "").trim() != session.cloudRunUid) {
-            return AnswerOutcome.Failed("CONTRACT")
-        }
-        if (result.optInt("orderNo", 0) != orderNo) return AnswerOutcome.Failed("CONTRACT")
-        val expectedType = if (item.isMultipleChoice) "MULTIPLE" else "SINGLE"
-        if (result.optString("questionType", "").trim().uppercase(Locale.ROOT) != expectedType) {
-            return AnswerOutcome.Failed("CONTRACT")
-        }
-        val serverTimedOut = result.optBoolean("timedOut", false)
-        val serverCorrect = result.optBoolean("correct", false)
-        if (serverTimedOut && serverCorrect) return AnswerOutcome.Failed("CONTRACT")
-
-        val selection = when {
-            serverTimedOut -> DisplaySelection(null, emptyList())
-            item.isMultipleChoice -> {
-                val raw = result.optJSONArray("choiceIndexes")
-                    ?: return AnswerOutcome.Failed("CONTRACT")
-                val display = LinkedHashSet<Int>()
-                for (i in 0 until raw.length()) {
-                    display += toDisplayIndex(item, raw.optInt(i, -1))
-                        ?: return AnswerOutcome.Failed("CONTRACT")
-                }
-                val sorted = display.sorted()
-                if (sorted.isEmpty()) return AnswerOutcome.Failed("CONTRACT")
-                DisplaySelection(sorted.first(), sorted)
-            }
-            else -> {
-                val echo = result.opt("choiceIndex")
-                if (echo == null || echo == org.json.JSONObject.NULL) {
-                    return AnswerOutcome.Failed("CONTRACT")
-                }
-                val display = toDisplayIndex(item, result.optInt("choiceIndex", -1))
-                    ?: return AnswerOutcome.Failed("CONTRACT")
-                DisplaySelection(display, emptyList())
-            }
-        }
-        val correctDisplay = when {
-            item.isMultipleChoice -> {
-                val raw = result.optJSONArray("correctIndexes")
-                    ?: return AnswerOutcome.Failed("CONTRACT")
-                val display = (0 until raw.length()).map { i ->
-                    toDisplayIndex(item, raw.optInt(i, -1))
-                        ?: return AnswerOutcome.Failed("CONTRACT")
-                }.distinct().sorted()
-                if (display.size !in 2..item.options.size) {
-                    return AnswerOutcome.Failed("CONTRACT")
-                }
-                display
-            }
-            else -> {
-                val echo = result.opt("correctIndex")
-                if (echo == null || echo == org.json.JSONObject.NULL) {
-                    return AnswerOutcome.Failed("CONTRACT")
-                }
-                listOf(
-                    toDisplayIndex(item, result.optInt("correctIndex", -1))
-                        ?: return AnswerOutcome.Failed("CONTRACT"),
-                )
-            }
-        }
-        val explanation = if (result.isNull("explanation")) {
-            ""
-        } else {
-            val text = result.optString("explanation", "")
-            if (text.length > QUIZ_MAX_EXPLANATION_CHARS) {
-                // Display-only fields stay capped so the session survives the
-                // store round-trip; the QB contract keeps its own copy.
-                Log.w(
-                    TAG,
-                    "unified explanation truncated: run=${session.cloudRunUid} order=$orderNo",
-                )
-                text.take(QUIZ_MAX_EXPLANATION_CHARS)
-            } else {
-                text
-            }
-        }
-        val listenText = if (result.isNull("listenText")) {
-            ""
-        } else {
-            val text = result.optString("listenText", "")
-            if (text.length > QUIZ_MAX_LISTEN_TEXT_CHARS) {
-                Log.w(TAG, "unified listen text truncated: run=${session.cloudRunUid} order=$orderNo")
-                text.take(QUIZ_MAX_LISTEN_TEXT_CHARS)
-            } else {
-                text
-            }
-        }
-        val rewardSeconds = result.optInt("rewardSeconds", 0)
-        val penaltySeconds = result.optInt("penaltySeconds", 0)
-        if (rewardSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS ||
-            penaltySeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS ||
-            (rewardSeconds > 0 && penaltySeconds > 0)
-        ) {
-            return AnswerOutcome.Failed("CONTRACT")
-        }
-        val prompt = if (result.isNull("autoExtraPrompt")) {
-            null
-        } else {
-            result.optJSONObject("autoExtraPrompt")
-        }
-        val answeredItem = item.copy(
-            answerKnown = true,
-            answerIndex = correctDisplay.first(),
-            answerIndices = if (item.isMultipleChoice) correctDisplay else emptyList(),
-            explanation = explanation,
-            serverJudged = true,
-            listenText = listenText,
-        )
-        val submission = QuizSubmission(
-            questionId = item.questionId,
-            selectedIndex = selection.selectedIndex,
-            correct = serverCorrect,
-            timedOut = serverTimedOut,
-            answeredAt = nowMs,
-            feedbackHoldMs = QuizFeedbackHold.frozenHoldMs(
-                correct = serverCorrect,
-                timedOut = serverTimedOut,
-                extraHoldSec = session.config.feedbackExtraHoldSec,
-                originSchemaVersion = session.originSchemaVersion,
-            ),
-            selectedIndices = selection.selectedIndices,
-            rewardSeconds = rewardSeconds,
-            penaltySeconds = penaltySeconds,
-        )
-        val nextIndex = run.index + 1
-        val nextItem = session.items.getOrNull(nextIndex)
-        val nextRun = run.copy(
-            index = nextIndex,
-            correctCount = run.correctCount + if (serverCorrect) 1 else 0,
-            earnedPoints = run.earnedPoints + if (serverCorrect) item.points else 0,
-            feedbackOpen = true,
-            feedbackRemainingMs = nextItem?.timeLimitSec?.times(1_000L) ?: 0L,
-            submissions = run.submissions + submission,
-        )
-        val answered = session.copy(
-            items = session.items.toMutableList().also { it[run.index] = answeredItem },
-            run = nextRun,
-            cloudRunToken = call.credential.token,
-            cloudRunTokenExpiresAt = call.credential.tokenExpiresAt,
-            cloudAutoExtraPrompt = prompt,
-            updatedAt = nowMs,
-        )
-        if (!QuizSessionStore.saveSession(answered)) return AnswerOutcome.Failed("STORAGE")
         QuizRuntime.refresh()
         return AnswerOutcome.Answered
     }
@@ -901,15 +1074,9 @@ object QuizChallenge {
         lastSubmission: QuizSubmission,
         nowMs: Long,
     ): FeedbackOutcome {
-        // Unified QB run: finish settles on the QB/main-backend side (dispatch
-        // included) and the response carries the authoritative earned amounts.
-        if (session.cloudRunUid != null) {
-            return settleUnified(session, run, lastSubmission, nowMs)
-        }
         val config = session.config
-        // v6 local rounds use the frozen seconds profile and v5 local rounds the
-        // minute engine ([QuizSettlement]); cloud rounds stay backend-authoritative
-        // and v2/v3/v4 records keep the legacy fields below.
+        // v6 rounds use the frozen seconds profile and v5 rounds the minute
+        // engine ([QuizSettlement]); v2/v3/v4 records keep the legacy fields below.
         val earnedSeconds = QuizSettlement.earnedSeconds(session) ?: when {
             session.originSchemaVersion >= 4 -> {
                 if (run.correctCount >= config.minCorrectCount) {
@@ -940,6 +1107,11 @@ object QuizChallenge {
             updatedAt = nowMs,
         )
         if (!QuizSessionStore.saveSession(settling)) return FeedbackOutcome.Failed("STORAGE")
+        // 云端题库轮次：先落本地上报队列（占位 granted=0），真正开始娱乐会话时再
+        // 用实际发放秒数补全。网络只影响上报延迟，不影响本地计时与下一题。
+        if (session.cloudRunUid != null) {
+            QuizResultReporter.enqueue(settling)
+        }
         QuizRecovery.scopeFor(session, PolicyModeCoordinator.state.value.deviceNo)?.let { cacheScope ->
             QuizQuestionCache.settleRound(
                 roundId = session.id,
@@ -948,107 +1120,6 @@ object QuizChallenge {
                 nowMs = nowMs,
             )
         }
-        QuizRuntime.refresh()
-        val answeredItem = session.items.firstOrNull {
-            it.questionId == lastSubmission.questionId
-        } ?: session.items.last()
-        return FeedbackOutcome.Finished(
-            result(
-                answeredItem,
-                lastSubmission.correct,
-                lastSubmission.timedOut,
-                run.correctCount,
-                earnedMinutes,
-                earnedSeconds,
-            ),
-        )
-    }
-
-    /**
-     * Settles the unified QB run. `finish` is idempotent on the server and the
-     * whole grant (pool, single-round cap, dispatch) happens there; the TV only
-     * stores the amounts the response reports. `waiveMinUnlock` is legal
-     * exactly when the server left an auto-extra prompt on the run.
-     */
-    private fun settleUnified(
-        session: QuizSession,
-        run: QuizRun,
-        lastSubmission: QuizSubmission,
-        nowMs: Long,
-    ): FeedbackOutcome {
-        val waive = session.cloudAutoExtraPrompt != null
-        val result = try {
-            CloudRunClient.finish(session, waive).result
-        } catch (error: CloudRunClient.RunExpiredException) {
-            Log.w(TAG, "unified finish refused: run expired", error)
-            return FeedbackOutcome.Failed("EXPIRED", "本轮答题已经结束，请返回重新选择关卡")
-        } catch (error: QbClient.QbContractException) {
-            Log.e(TAG, "unified finish contract failed", error)
-            return FeedbackOutcome.Failed("CONTRACT")
-        } catch (error: QbClient.QbException) {
-            Log.w(
-                TAG,
-                "unified finish refused: http=${error.httpCode} code=${error.apiCode}",
-                error,
-            )
-            return FeedbackOutcome.Failed(
-                "SETTLE_RETRY",
-                error.businessMessage ?: "答题结算暂时没有完成，请重试",
-            )
-        } catch (error: IOException) {
-            Log.w(TAG, "unified finish failed", error)
-            return FeedbackOutcome.Failed("SETTLE_RETRY", "答题结算暂时没有完成，请重试")
-        }
-        // Field diagnosis (2026-12-04): the settle response is the only place that distinguishes
-        // scored seconds from granted minutes. Log every gate input so a sub-minute round that
-        // lands on the report's 返回 button can be followed with `adb logcat -s PolicyFlow`.
-        PolicyFlowTrace.event(
-            "quiz.settle.result",
-            "runUid" to session.cloudRunUid,
-            "waive" to waive,
-            "earnedMinutes" to result.optInt("earnedMinutes", -1),
-            "earnedSeconds" to result.optInt("earnedSeconds", -1),
-            "grantedSeconds" to result.optInt("grantedSeconds", -1),
-            "pendingSeconds" to result.optInt("pendingSeconds", -1),
-            "delivered" to result.optBoolean("delivered", false),
-            "minUnlockSeconds" to result.optInt("minUnlockSeconds", -1),
-            "maxEarnedSeconds" to result.optInt("maxEarnedSeconds", -1),
-            "message" to result.optString("message", ""),
-        )
-        if (result.optString("runUid", "").trim() != session.cloudRunUid) {
-            PolicyFlowTrace.event(
-                "quiz.settle.contract",
-                "reason" to "RUN_UID",
-                "expected" to session.cloudRunUid,
-                "actual" to result.optString("runUid", ""),
-            )
-            return FeedbackOutcome.Failed("CONTRACT")
-        }
-        val earnedMinutes = result.optInt("earnedMinutes", -1)
-        val earnedSeconds = result.optInt("earnedSeconds", -1)
-        if (earnedMinutes !in 0..QUIZ_MAX_EARNED_MINUTES ||
-            earnedSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS
-        ) {
-            PolicyFlowTrace.event(
-                "quiz.settle.contract",
-                "reason" to "RANGE",
-                "earnedMinutes" to earnedMinutes,
-                "earnedSeconds" to earnedSeconds,
-            )
-            return FeedbackOutcome.Failed("CONTRACT")
-        }
-        val settling = session.copy(
-            status = QuizSessionStatus.SETTLING,
-            run = run.copy(
-                earnedMinutes = earnedMinutes,
-                earnedSeconds = earnedSeconds,
-                feedbackOpen = false,
-                feedbackRemainingMs = 0L,
-            ),
-            cloudAutoExtraPrompt = null,
-            updatedAt = nowMs,
-        )
-        if (!QuizSessionStore.saveSession(settling)) return FeedbackOutcome.Failed("STORAGE")
         QuizRuntime.refresh()
         val answeredItem = session.items.firstOrNull {
             it.questionId == lastSubmission.questionId
@@ -1105,9 +1176,12 @@ object QuizChallenge {
         }
         val target = loaded.packages.firstOrNull { it.id == levelId && it.enabled }
             ?: return AppendOutcome.Failed("LEVEL_UNAVAILABLE")
+        // 2026-12-10 用户口径：所有题型都支持加练。加练题块与初始题块走同一套题目页面
+        // （朗读/听写各自有答题页），因此不再把朗读/听写来源从加练池里剔掉。
+        val practiceTarget = target
         val reserved = try {
             QuizQuestionCache.reserveExtraForRound(
-                level = target,
+                level = practiceTarget,
                 count = QUIZ_EXTRA_PRACTICE_BATCH,
                 sessionId = session.id,
                 existingItems = session.items,
@@ -1121,14 +1195,8 @@ object QuizChallenge {
         if (reserved.size < QUIZ_EXTRA_PRACTICE_BATCH) {
             return AppendOutcome.Failed("LOCAL_BANK_INSUFFICIENT")
         }
-        val published = reserved.map { cached ->
-            cached.question.copy(
-                cacheId = cached.cacheId,
-                sourceKind = cached.sourceKind,
-                sourceRef = cached.sourceRef.orEmpty(),
-                timeLimitSec = session.config.defaultTimeLimitSec,
-                recommendedTimeSec = session.config.defaultTimeLimitSec,
-            )
+        val published = reserved.map {
+            publishReserved(it, session.config.defaultTimeLimitSec)
         }
         val batchItems = if (session.config.shuffleOptions) {
             shuffleOptions(published)
@@ -1165,11 +1233,12 @@ object QuizChallenge {
     }
 
     /**
-     * Appends one server-side auto-extra batch to a unified QB run. QB owns the
-     * pool and the remaining-batch counter; the response carries the new batch
-     * and the next prompt. When the local write fails the server has already
-     * added the questions, so the session is rebuilt from the authoritative
-     * run state instead of leaving the round on stale items.
+     * Appends one server-side auto-extra batch to a unified QB run.
+     *
+     * 本地执行口径：QB 的 auto-extra 只负责扩题（响应里的题项不带答案），追加后
+     * 必须重新取一次 `pack` 拿到新题答案，再走与本地题库完全相同的物化 / 打乱 /
+     * 展示流程。加练预算是取包时冻结的（`cloudAutoExtraPrompt.canContinue`），
+     * 追加完成后按新包重算，供下一次组末判断。
      */
     private fun appendUnifiedBatch(
         session: QuizSession,
@@ -1177,13 +1246,12 @@ object QuizChallenge {
         nowMs: Long,
     ): AppendOutcome {
         val prompt = session.cloudAutoExtraPrompt ?: return AppendOutcome.Failed("LIMIT")
-        if (!prompt.optBoolean("canContinue", false)) {
+        if (!prompt.optBoolean(CloudQuizPreparer.CAN_CONTINUE_FIELD, false)) {
             return AppendOutcome.Failed("LIMIT", "加练已达上限，可以按当前已获得的时间解锁")
         }
         // `cloudRunUid` lives in the :policy module, so read it into a local
         // before the null check — a cross-module property never smart-casts.
         val runUid = session.cloudRunUid ?: return AppendOutcome.Failed("CONTRACT")
-        val startOrderNo = session.items.size + 1
         val call = try {
             CloudRunClient.autoExtra(session)
         } catch (error: CloudRunClient.RunExpiredException) {
@@ -1210,35 +1278,65 @@ object QuizChallenge {
         if (result.optString("runUid", "").trim() != runUid) {
             return AppendOutcome.Failed("CONTRACT")
         }
-        if (result.optInt("autoExtraAdded", 0) <= 0) return AppendOutcome.Failed("CONTRACT")
-        val runItems = try {
-            CloudRunClient.parseItems(result, runUid, startOrderNo)
-        } catch (error: QbClient.QbContractException) {
-            Log.e(TAG, "unified auto-extra questions are invalid", error)
-            return AppendOutcome.Failed("CONTRACT")
-        } catch (error: IOException) {
-            Log.w(TAG, "unified auto-extra question parsing failed", error)
-            return AppendOutcome.Failed("NETWORK")
-        }
-        if (session.items.size + runItems.items.size > QUIZ_MAX_ITEMS) {
+        val added = result.optInt("autoExtraAdded", 0)
+        if (added <= 0) return AppendOutcome.Failed("CONTRACT")
+        if (session.items.size + added > QUIZ_MAX_ITEMS) {
             return AppendOutcome.Failed("LIMIT", "加练题目已经超出本轮上限，请直接结算")
         }
-        val newItems = when (val attached = CloudQuizPreparer.attachVisualsNow(runItems)) {
+        // 新题必须从带答案的包里取：服务端 auto-extra 响应只供旧前端展示，不含答案。
+        val packed = try {
+            CloudRunClient.pack(
+                session.copy(
+                    cloudRunToken = call.credential.token,
+                    cloudRunTokenExpiresAt = call.credential.tokenExpiresAt,
+                ),
+            )
+        } catch (error: CloudRunClient.RunExpiredException) {
+            Log.w(TAG, "unified auto-extra pack refused: run expired", error)
+            return AppendOutcome.Failed("EXPIRED", "本轮答题已经结束，请返回重新选择关卡")
+        } catch (error: QbClient.QbException) {
+            Log.w(TAG, "unified auto-extra pack refused: ${error.message}", error)
+            return AppendOutcome.Failed(
+                "SERVER_REJECTED",
+                error.businessMessage ?: "加练题目获取失败，请重试",
+            )
+        } catch (error: IOException) {
+            Log.w(TAG, "unified auto-extra pack failed", error)
+            return AppendOutcome.Failed("NETWORK")
+        }
+        val packItems = try {
+            CloudRunClient.parsePackItems(packed.result, runUid, 1)
+        } catch (error: QbClient.QbContractException) {
+            Log.e(TAG, "unified auto-extra pack is invalid", error)
+            return AppendOutcome.Failed("CONTRACT")
+        } catch (error: IOException) {
+            Log.w(TAG, "unified auto-extra pack parsing failed", error)
+            return AppendOutcome.Failed("NETWORK")
+        }
+        // 包内前 session.items.size 题就是本轮已物化的题（顺序冻结），追加部分在其后。
+        val newItems = packItems.items.drop(session.items.size)
+        if (newItems.size != added) {
+            Log.e(
+                TAG,
+                "unified auto-extra pack disagrees with the added count: " +
+                    "added=$added fresh=${newItems.size} known=${session.items.size}",
+            )
+            return AppendOutcome.Failed("CONTRACT")
+        }
+        val attachedItems = when (
+            val attached = CloudQuizPreparer.attachVisualsNow(packItems.copy(items = newItems))
+        ) {
             is CloudQuizPreparer.VisualAttachResult.Ready -> attached.items
             is CloudQuizPreparer.VisualAttachResult.Failed -> {
                 Log.w(TAG, "unified auto-extra figure failed: ${attached.reason}")
                 return AppendOutcome.Failed("VISUAL", "题目图片下载失败，请检查网络后重试")
             }
         }
+        // 带答案的题项与本地题库同一套打乱：答案下标随选项一起移动。
         val prepared = if (session.config.shuffleOptions) {
-            shuffleUnifiedOptions(newItems)
+            shuffleOptions(attachedItems)
         } else {
-            newItems
-        }
-        val promptAfter = if (result.isNull("autoExtraPrompt")) {
-            null
-        } else {
-            result.optJSONObject("autoExtraPrompt")
+            attachedItems
         }
         val appended = session.copy(
             items = session.items + prepared,
@@ -1247,22 +1345,22 @@ object QuizChallenge {
                 feedbackOpen = false,
                 feedbackRemainingMs = 0L,
             ),
-            cloudRunToken = call.credential.token,
-            cloudRunTokenExpiresAt = call.credential.tokenExpiresAt,
-            cloudAutoExtraPrompt = promptAfter,
+            cloudRunToken = packed.credential.token,
+            cloudRunTokenExpiresAt = packed.credential.tokenExpiresAt,
+            cloudAutoExtraPrompt = JSONObject().put(
+                CloudQuizPreparer.CAN_CONTINUE_FIELD,
+                packItems.canContinueExtra(),
+            ),
             updatedAt = nowMs,
         )
         if (!QuizSessionStore.saveSession(appended)) {
-            val healed = healUnifiedFromState(session, nowMs, call.credential) ||
-                healUnifiedFromState(session, nowMs, call.credential)
-            if (!healed) return AppendOutcome.Failed("STORAGE")
-            QuizRuntime.refresh()
-            return AppendOutcome.Started
+            // 服务端已扩题但本地没落盘：重新进关卡会按新包重建，绝不在这里悄悄换题。
+            return AppendOutcome.Failed("STORAGE")
         }
         QuizRuntime.refresh()
         PolicyFlowTrace.event(
             "quiz.extra.append",
-            "source" to "CLOUD_RUN",
+            "source" to "CLOUD_PACK",
             "batch" to prepared.size,
             "total" to appended.items.size,
         )
@@ -1270,142 +1368,102 @@ object QuizChallenge {
     }
 
     /**
-     * Rebuilds a unified session from the authoritative QB run state after the
-     * local write of a server-side append failed. Answered items keep their
-     * already-patched local copy (display option order and selections stay
-     * consistent); everything else comes from the run snapshot.
+     * Rebuilds one read-aloud answer the server already recorded even though
+     * its response never reached this device (lost response, or a retry with a
+     * new idempotency key). The pack's answered view is the authority for the
+     * score and correctness; only this one submission is appended, so the rest
+     * of the local round — items, option order, earlier submissions — stays
+     * exactly as the child saw it.
      */
-    private fun healUnifiedFromState(
+    private fun recoverReadAloudAnswer(
         session: QuizSession,
+        run: QuizRun,
+        item: QuizItem,
+        orderNo: Int,
+        recordedAt: Long,
         nowMs: Long,
-        credential: CloudRunClient.Credential?,
     ): Boolean {
         val runUid = session.cloudRunUid ?: return false
-        val state = try {
-            CloudRunClient.state(session).result
+        val spec = item.readAloud ?: return false
+        val packed = try {
+            CloudRunClient.pack(session)
         } catch (error: Exception) {
-            Log.e(TAG, "unified state rebuild failed", error)
+            Log.w(TAG, "read-aloud recovery pack failed", error)
             return false
         }
-        if (state.optString("runUid", "").trim() != runUid) return false
-        if (state.optString("status", "").trim() != "IN_PROGRESS") return false
-        val runItems = try {
-            CloudRunClient.parseItems(state, runUid, 1)
-        } catch (error: Exception) {
-            Log.e(TAG, "unified state rebuild questions invalid", error)
+        val result = packed.result
+        if (result.optString("runUid", "").trim() != runUid) return false
+        if (result.optString("status", "").trim() != "IN_PROGRESS") return false
+        val view = result.optJSONObject("answers")?.optJSONObject(orderNo.toString())
+            ?: return false
+        if (!"READ_ALOUD".equals(view.optString("questionType", "").trim(), ignoreCase = true)) {
             return false
         }
-        val fresh = when (val attached = CloudQuizPreparer.attachVisualsNow(runItems)) {
-            is CloudQuizPreparer.VisualAttachResult.Ready -> attached.items
-            is CloudQuizPreparer.VisualAttachResult.Failed -> {
-                Log.w(TAG, "unified state rebuild figure failed: ${attached.reason}")
-                return false
-            }
-        }
-        val answers = state.optJSONObject("answers")
-        val knownItems = session.items.associateBy { it.questionId }
-        val knownSubmissions = session.run?.submissions?.associateBy { it.questionId }.orEmpty()
-        val submissions = ArrayList<QuizSubmission>(fresh.size)
-        val rebuilt = fresh.map { item ->
-            val orderNo = CloudRunClient.orderNoOf(item.questionId) ?: return false
-            val view = answers?.optJSONObject(orderNo.toString()) ?: return@map item
-            val existingItem = knownItems[item.questionId]?.takeIf { it.answerKnown }
-            val existingSubmission = knownSubmissions[item.questionId]
-            if (existingItem != null && existingSubmission != null) {
-                submissions += existingSubmission
-                return@map existingItem
-            }
-            val timedOut = view.optBoolean("timedOut", false)
-            val correct = view.optBoolean("correct", false)
-            val selection: DisplaySelection
-            val correctDisplay: List<Int>
-            if (item.isMultipleChoice) {
-                val rawChoice = view.optJSONArray("choiceIndexes")
-                val chosen = if (rawChoice == null) {
-                    emptyList()
-                } else {
-                    (0 until rawChoice.length()).map { i -> rawChoice.optInt(i, -1) }
-                        .filter { it in item.options.indices }
-                }.distinct().sorted()
-                selection = if (timedOut || chosen.isEmpty()) {
-                    DisplaySelection(null, emptyList())
-                } else {
-                    DisplaySelection(chosen.first(), chosen)
-                }
-                val rawCorrect = view.optJSONArray("correctIndexes") ?: return false
-                correctDisplay = (0 until rawCorrect.length()).map { i ->
-                    rawCorrect.optInt(i, -1).takeIf { it in item.options.indices } ?: return false
-                }.distinct().sorted()
-            } else {
-                val index = view.optInt("choiceIndex", -1)
-                selection = if (timedOut || index !in item.options.indices) {
-                    DisplaySelection(null, emptyList())
-                } else {
-                    DisplaySelection(index, emptyList())
-                }
-                val indexCorrect = view.optInt("correctIndex", -1)
-                if (indexCorrect !in item.options.indices) return false
-                correctDisplay = listOf(indexCorrect)
-            }
-            submissions += QuizSubmission(
-                questionId = item.questionId,
-                selectedIndex = selection.selectedIndex,
-                correct = correct,
-                timedOut = timedOut,
-                answeredAt = nowMs,
-                feedbackHoldMs = QuizFeedbackHold.frozenHoldMs(
-                    correct = correct,
-                    timedOut = timedOut,
-                    extraHoldSec = session.config.feedbackExtraHoldSec,
-                    originSchemaVersion = session.originSchemaVersion,
-                ),
-                selectedIndices = selection.selectedIndices,
-            )
-            item.copy(
-                answerKnown = true,
-                answerIndex = correctDisplay.first(),
-                answerIndices = if (item.isMultipleChoice) correctDisplay else emptyList(),
-                explanation = view.optString("explanation", "")
-                    .take(QUIZ_MAX_EXPLANATION_CHARS),
-                serverJudged = true,
-                listenText = view.optString("listenText", "")
-                    .take(QUIZ_MAX_LISTEN_TEXT_CHARS),
-            )
-        }
-        val nextItem = rebuilt.getOrNull(submissions.size)
-        val prompt = if (state.isNull("autoExtraPrompt")) {
+        if (view.optInt("passScore", -1) != spec.passScore) return false
+        val timedOut = view.optBoolean("timedOut", false)
+        val correct = view.optBoolean("correct", false)
+        if (timedOut && correct) return false
+        val score = if (view.isNull("readAloudScore")) {
             null
         } else {
-            state.optJSONObject("autoExtraPrompt")
+            view.optInt("readAloudScore", -1)
         }
-        val rebuiltRun = QuizRun(
-            startedAt = session.run?.startedAt ?: nowMs,
-            startedDate = session.run?.startedDate ?: QuizSessionStore.today(nowMs),
-            index = submissions.size,
-            correctCount = submissions.count { it.correct },
-            earnedPoints = submissions.filter { it.correct }.sumOf { submission ->
-                rebuilt.firstOrNull { it.questionId == submission.questionId }?.points ?: 0
+        if (timedOut) {
+            if (score != null) return false
+        } else {
+            if (score == null || score !in 0..100) return false
+            if (correct != (score >= spec.passScore)) return false
+        }
+        // 每题金额按冻结画像推导（与结算同一口径），不采信服务端响应里的展示字段；
+        // 画像缺失说明这不是本地执行轮次，宁可保持失败也不猜一个金额。
+        val profile = session.rewardProfile ?: return false
+        val submission = QuizSubmission(
+            questionId = item.questionId,
+            selectedIndex = null,
+            correct = correct,
+            timedOut = timedOut,
+            answeredAt = recordedAt,
+            feedbackHoldMs = QuizFeedbackHold.frozenHoldMs(
+                correct = correct,
+                timedOut = timedOut,
+                extraHoldSec = session.config.feedbackExtraHoldSec,
+                originSchemaVersion = session.originSchemaVersion,
+            ),
+            selectedIndices = emptyList(),
+            rewardSeconds = if (correct) {
+                QuizScoringV6.correctSeconds(item.difficulty, profile)
+            } else {
+                0
             },
-            deadlineAt = nowMs + (nextItem?.timeLimitSec?.times(1_000L) ?: 0L),
-            configVersion = session.run?.configVersion ?: 0L,
-            submissions = submissions,
+            penaltySeconds = if (correct) {
+                0
+            } else {
+                QuizScoringV6.penaltySeconds(item.difficulty, profile)
+            },
+            score = if (timedOut) null else score,
         )
-        val healed = session.copy(
-            status = QuizSessionStatus.RUNNING,
-            items = rebuilt,
-            run = rebuiltRun,
-            cloudRunToken = credential?.token ?: session.cloudRunToken,
-            cloudRunTokenExpiresAt = credential?.tokenExpiresAt
-                ?: session.cloudRunTokenExpiresAt,
-            cloudAutoExtraPrompt = prompt,
+        val nextIndex = run.index + 1
+        val nextItem = session.items.getOrNull(nextIndex)
+        val nextRun = run.copy(
+            index = nextIndex,
+            correctCount = run.correctCount + if (correct) 1 else 0,
+            earnedPoints = run.earnedPoints + if (correct) item.points else 0,
+            feedbackOpen = true,
+            feedbackRemainingMs = nextItem?.timeLimitSec?.times(1_000L) ?: 0L,
+            submissions = run.submissions + submission,
+        )
+        val recovered = session.copy(
+            run = nextRun,
+            cloudRunToken = packed.credential.token,
+            cloudRunTokenExpiresAt = packed.credential.tokenExpiresAt,
             updatedAt = nowMs,
         )
         Log.w(
             TAG,
-            "unified session rebuilt from run state: run=$runUid " +
-                "answered=${submissions.size} total=${rebuilt.size}",
+            "read-aloud outcome recovered from pack: run=$runUid order=$orderNo " +
+                "correct=$correct timedOut=$timedOut",
         )
-        return QuizSessionStore.saveSession(healed)
+        return QuizSessionStore.saveSession(recovered)
     }
 
     /**
@@ -1418,10 +1476,6 @@ object QuizChallenge {
         nowMs: Long = System.currentTimeMillis(),
     ): ExtraPracticeOffer? {
         val run = session.run ?: return null
-        // Unified QB run: the prompt echoed by the server is the only source
-        // for the remaining batches, the current score and whether "unlock
-        // with what was earned" is legal. No prompt = settle directly.
-        if (session.cloudRunUid != null) return unifiedExtraOffer(session)
         if (session.originSchemaVersion < 6) return null
         val cloud = session.source == QbClient.CLOUD_SESSION_SOURCE
         if (cloud) {
@@ -1439,27 +1493,21 @@ object QuizChallenge {
             // rounds let the day's quota do that job, exactly as V61 does.
             applyCap = cloud,
         )
-        // The source only supplies the scoring ceiling and the grant projection;
-        // the offer itself uses the same gate for local and hosted rounds. A
+        // The source only supplies the scoring ceiling; the grant projection is
+        // the same local planner for both — a cloud round is only a question
+        // source, its payout goes through the identical unlock route. A
         // threshold above the scoring ceiling can never be reached, so more
         // questions would not help. A threshold merely above the session cap is
-        // still reachable and must keep the dialog.
+        // still reachable and must keep the dialog. Null projection = this
+        // mode has no local grant route, so continuing would promise nothing.
         val scoringCeiling = if (cloud) {
             profile.maxEarnedSeconds
         } else {
             QUIZ_DOC_MAX_MAX_EARNED_SECONDS
         }
-        val projection = if (cloud) {
-            LocalPolicyRuntime.QuizGrantProjection(
-                grantSeconds = score.earnedSeconds.toLong(),
-                capSeconds = profile.maxEarnedSeconds.toLong(),
-                quotaRemainingSeconds = null,
-            )
-        } else {
-            PolicyModeCoordinator.localQuizGrantProjection(
-                score.earnedSeconds.toLong(),
-            ) ?: return null
-        }
+        val projection = PolicyModeCoordinator.localQuizGrantProjection(
+            score.earnedSeconds.toLong(),
+        ) ?: return null
         // Do not add a source-specific zero-grant stop here: when the threshold
         // is 0 the round is already unlocked, but a below-cap round can still
         // earn time by continuing. Only the shared ceiling decides.
@@ -1485,39 +1533,15 @@ object QuizChallenge {
             penaltyPossible = profile.penaltySeconds.easy > 0 ||
                 profile.penaltySeconds.medium > 0 ||
                 profile.penaltySeconds.hard > 0,
-        )
-    }
-
-    /**
-     * Group-end offer for a unified run, read from the prompt the server
-     * echoed with the last answer. The QB contract sets `minUnlockSeconds`
-     * equal to `targetSeconds`, so the "unlock now" choice is exactly the
-     * waiver `finish` accepts while a prompt is present.
-     */
-    private fun unifiedExtraOffer(session: QuizSession): ExtraPracticeOffer? {
-        val prompt = session.cloudAutoExtraPrompt ?: return null
-        val targetSeconds = prompt.optInt("targetSeconds", 0)
-        val currentSeconds = prompt.optInt("currentSeconds", 0)
-        if (targetSeconds <= 0 || currentSeconds < 0) return null
-        return ExtraPracticeOffer(
-            thresholdSeconds = prompt.optInt("minUnlockSeconds", targetSeconds),
-            earnedSeconds = currentSeconds,
-            grantSeconds = currentSeconds.toLong(),
-            capSeconds = targetSeconds.toLong(),
-            quotaRemainingSeconds = null,
-            penaltyPossible = session.rewardProfile?.let { profile ->
-                profile.penaltySeconds.easy > 0 ||
-                    profile.penaltySeconds.medium > 0 ||
-                    profile.penaltySeconds.hard > 0
-            } ?: false,
-            canContinue = prompt.optBoolean("canContinue", false),
-            waiveAvailable = true,
+            canContinue = hasFullExtraBatch(session, nowMs) &&
+                session.items.size + QUIZ_EXTRA_PRACTICE_BATCH <= QUIZ_MAX_ITEMS,
         )
     }
 
     private fun hasFullExtraBatch(session: QuizSession, nowMs: Long): Boolean {
         if (session.cloudRunUid != null) {
-            return session.cloudAutoExtraPrompt?.optBoolean("canContinue", false) == true
+            return session.cloudAutoExtraPrompt
+                ?.optBoolean(CloudQuizPreparer.CAN_CONTINUE_FIELD, false) == true
         }
         if (session.items.size + QUIZ_EXTRA_PRACTICE_BATCH > QUIZ_MAX_ITEMS) return false
         if (session.source == QbClient.CLOUD_SESSION_SOURCE) return false
@@ -1527,8 +1551,11 @@ object QuizChallenge {
         if (loaded !is QuizLevelPackageStore.LoadResult.Ok) return false
         val target = loaded.packages.firstOrNull { it.id == levelId && it.enabled }
             ?: return false
+        // 2026-12-10 用户口径：所有题型都支持加练；可用题数按关卡完整来源统计，
+        // 与 appendBatch 实际抽取的口径一致（含朗读/听写）。
+        val practiceTarget = target
         val availability = QuizQuestionCache.packageAvailability(
-            level = target,
+            level = practiceTarget,
             nowMs = nowMs,
             scopeKey = QuizQuestionCache.LOCAL_SCOPE,
             subjectUserId = session.localSubjectUserId,
@@ -1686,16 +1713,16 @@ object QuizChallenge {
         if (session.status == QuizSessionStatus.START_FAILED) {
             return ReviewOutcome.Failed(run.startErrorCode ?: "NOT_AVAILABLE")
         }
-        // A v6 local round may earn seconds that do not fill a whole minute; the
-        // payout uses that exact value. Older rounds paid minutes, so derive it.
-        val earnedSeconds = if (session.originSchemaVersion >= 6 &&
-            !isCloudSession(session)
-        ) {
+        // A v6 round — local bank or cloud pack, both settled by the local
+        // engine — may earn seconds that do not fill a whole minute; the payout
+        // uses that exact value. Older rounds paid minutes, so derive it.
+        val earnedSeconds = if (session.originSchemaVersion >= 6) {
             run.earnedSeconds
         } else {
             run.earnedMinutes * 60
         }
         if (earnedSeconds <= 0) {
+            if (session.cloudRunUid != null) QuizResultReporter.finalize(session, 0)
             QuizSessionStore.clearSession()
             QuizRuntime.refresh()
             return ReviewOutcome.Cleared
@@ -1723,6 +1750,9 @@ object QuizChallenge {
                 // The session is real: remember the app before the lock screen leaves the
                 // composition, because this coroutine is canceled with it.
                 QuizLaunchTarget.confirm(targetPackage)
+                if (session.cloudRunUid != null) {
+                    QuizResultReporter.finalize(session, grantedSecondsAfterStart(session.cloudRunUid))
+                }
                 QuizSessionStore.clearSession()
                 QuizRuntime.refresh()
                 ReviewOutcome.Started
@@ -1737,6 +1767,7 @@ object QuizChallenge {
                         updatedAt = nowMs,
                     ),
                 )
+                if (session.cloudRunUid != null) QuizResultReporter.finalize(session, 0)
                 QuizRuntime.refresh()
                 ReviewOutcome.Failed(RejectReason.INVALID_COMMAND.name)
             }
@@ -1746,6 +1777,9 @@ object QuizChallenge {
                 // clearing the quiz record. Treat it as success.
                 if (recovered && startResult.reason == RejectReason.BUSY) {
                     QuizLaunchTarget.confirm(targetPackage)
+                    if (session.cloudRunUid != null) {
+                        QuizResultReporter.finalize(session, grantedSecondsAfterStart(session.cloudRunUid))
+                    }
                     QuizSessionStore.clearSession()
                     QuizRuntime.refresh()
                     return ReviewOutcome.Started
@@ -1758,10 +1792,35 @@ object QuizChallenge {
                         updatedAt = nowMs,
                     ),
                 )
+                if (session.cloudRunUid != null) QuizResultReporter.finalize(session, 0)
                 QuizRuntime.refresh()
                 ReviewOutcome.Failed(code)
             }
         }
+    }
+
+    /**
+     * Seconds the policy engine actually put on the running session. The
+     * coordinator publishes synchronously on a Started start (or keeps the
+     * blocking session's budget on a BUSY recovery), so this is the honest
+     * grant to report. Never fabricate a value here: an unresolved budget is
+     * reported as 0 with an explicit error.
+     */
+    private fun grantedSecondsAfterStart(runUid: String?): Int {
+        val granted = PolicyModeCoordinator.state.value.totalSeconds
+        if (granted <= 0L) {
+            Log.e(
+                TAG,
+                "quiz reward start published no budget: run=$runUid totalSeconds=$granted",
+            )
+            PolicyFlowTrace.event(
+                "quiz.result.grant_unresolved",
+                "run" to (runUid ?: "-"),
+                "state" to granted,
+            )
+            return 0
+        }
+        return granted.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
     /** True when the TV is bound and its policy comes from the phone. */
@@ -1783,286 +1842,6 @@ object QuizChallenge {
     fun isCloudSession(session: QuizSession): Boolean =
         session.source == QbClient.CLOUD_SESSION_SOURCE
 
-    /**
-     * Hosted counterpart of [completeReview]. The TV sends only the score and the
-     * config version frozen at [start]; the backend recomputes the minutes from the
-     * config it owns and dispatches the trusted manual session over MQTT. The
-     * unbound path above is untouched: it has no cloud account to settle against.
-     *
-     * <p>Settlement is idempotent by session id, so a lost response is safe to
-     * retry; only a definitive business refusal marks the round failed.
-     */
-    suspend fun completeReviewHosted(
-        nowMs: Long = System.currentTimeMillis(),
-        targetPackage: String? = null,
-    ): ReviewOutcome {
-        PolicyFlowTrace.event("quiz.settle.begin")
-        val outcome = hostedReviewMutex.withLock { settleHostedLocked(nowMs, targetPackage) }
-        PolicyFlowTrace.event(
-            "quiz.settle.result",
-            "result" to outcome.logLabel(),
-        )
-        return outcome
-    }
-
-    private suspend fun settleHostedLocked(
-        nowMs: Long,
-        targetPackage: String?,
-    ): ReviewOutcome {
-        val state = QuizRuntime.refresh()
-        val session = state.session
-        if (session == null) {
-            PolicyFlowTrace.event("quiz.settle.skip", "reason" to "NO_SESSION")
-            return ReviewOutcome.Failed("NOT_READY")
-        }
-        if (session.status != QuizSessionStatus.SETTLING &&
-            session.status != QuizSessionStatus.STARTING &&
-            session.status != QuizSessionStatus.START_FAILED
-        ) {
-            PolicyFlowTrace.event("quiz.settle.skip", "reason" to "STATE", "status" to session.status)
-            return ReviewOutcome.Failed("STATE")
-        }
-        val run = session.run
-        if (run == null) {
-            PolicyFlowTrace.event("quiz.settle.skip", "reason" to "NO_RUN", "status" to session.status)
-            return ReviewOutcome.Failed("STATE")
-        }
-        if (session.status == QuizSessionStatus.START_FAILED) {
-            val code = run.startErrorCode ?: "NOT_AVAILABLE"
-            PolicyFlowTrace.event(
-                "quiz.settle.skip",
-                "reason" to "ALREADY_FAILED",
-                "code" to code,
-                "detail" to run.startErrorMessage.orEmpty().take(120),
-            )
-            return ReviewOutcome.Failed(code)
-        }
-        // Unified QB run: `finish` already settled and dispatched on the
-        // backend. This step only starts the granted session; nothing is
-        // recomputed or re-sent through the hosted settlement channel.
-        if (session.cloudRunUid != null) {
-            return completeUnifiedReviewLocked(session, run, nowMs, targetPackage)
-        }
-        PolicyFlowTrace.event(
-            "quiz.settle.state",
-            "status" to session.status,
-            "correct" to run.correctCount,
-            "total" to session.items.size,
-            "earnedMinutes" to run.earnedMinutes,
-            "earnedSeconds" to run.earnedSeconds,
-            "configVersion" to run.configVersion,
-        )
-        // A v6 round (the QCD profile is frozen at start) can earn less than a
-        // whole minute; only a real zero payout skips settlement. Older cloud
-        // rounds carry minutes only, so their derived seconds stay the guard.
-        val payoutSeconds = if (session.originSchemaVersion >= 6 &&
-            session.rewardProfile != null
-        ) {
-            run.earnedSeconds
-        } else {
-            run.earnedMinutes * 60
-        }
-        if (payoutSeconds <= 0) {
-            PolicyFlowTrace.event("quiz.settle.skip", "reason" to "NO_EARNED_TIME")
-            QuizSessionStore.clearSession()
-            QuizRuntime.refresh()
-            return ReviewOutcome.Cleared
-        }
-
-        val deviceNo = PolicyModeCoordinator.state.value.deviceNo
-        if (deviceNo.isBlank()) {
-            PolicyFlowTrace.event("quiz.settle.skip", "reason" to "NO_DEVICE_BINDING")
-            return ReviewOutcome.Failed("NOT_AVAILABLE")
-        }
-
-        if (session.status != QuizSessionStatus.STARTING) {
-            val starting = session.copy(status = QuizSessionStatus.STARTING, updatedAt = nowMs)
-            if (!QuizSessionStore.saveSession(starting)) return ReviewOutcome.Failed("STORAGE")
-        }
-
-        // Cloud settlement is profile-driven: the backend needs the per-question
-        // difficulty and outcome, not just the score, to apply the member's
-        // difficulty reward/penalty rules. The frozen member id and document
-        // revision identify which round this is; the backend still owns the
-        // amounts and recomputes them from the current cloud config.
-        val itemsById = session.items.associateBy { it.questionId }
-        val answers = run.submissions
-            .distinctBy { it.questionId }
-            .mapNotNull { submission ->
-                val item = itemsById[submission.questionId] ?: return@mapNotNull null
-                QuizSettlementAnswer(
-                    questionId = submission.questionId,
-                    difficulty = item.difficulty,
-                    correct = submission.correct,
-                    timedOut = submission.timedOut,
-                )
-            }
-        val settled = PolicyCloud.settleQuizEarned(
-            deviceNo = deviceNo,
-            sessionId = session.id,
-            totalCount = session.items.size,
-            correctCount = run.correctCount,
-            configVersion = run.configVersion,
-            learnerId = session.cloudMemberId,
-            docRevision = session.docRevision.takeIf { it > 0L },
-            answers = answers,
-        )
-        return settled.fold(
-            onSuccess = { reward ->
-                PolicyFlowTrace.event(
-                    "quiz.settle.ok",
-                    "correct" to run.correctCount,
-                    "total" to session.items.size,
-                    "earnedMinutes" to reward.earnedMinutes,
-                    "earnedSeconds" to reward.earnedSeconds,
-                    "alreadyGranted" to reward.alreadyGranted,
-                )
-                // The backend dispatches the trusted manual grant over MQTT.
-                // Confirm it here so pressing the report's start button enters
-                // timing directly instead of returning to the lock screen for
-                // a second confirmation. The target is confirmed outside the
-                // review composition, which is disposed when the session
-                // becomes ACTIVE.
-                QuizLaunchTarget.confirm(targetPackage)
-                confirmHostedStart()
-                QuizSessionStore.clearSession()
-                QuizRuntime.refresh()
-                ReviewOutcome.Started
-            },
-            onFailure = { error ->
-                PolicyFlowTrace.event(
-                    "quiz.settle.fail",
-                    "error" to PolicyCloud.errorDetail(error),
-                    "retryable" to PolicyCloud.isRetryableSettlement(error),
-                )
-                val message = PolicyCloud.businessMessage(error)
-                when {
-                    message != null && PolicyCloud.isRetryableSettlement(error) -> {
-                        // Another settlement is in flight; keep the round readable.
-                        QuizSessionStore.saveSession(
-                            session.copy(status = QuizSessionStatus.SETTLING, updatedAt = nowMs),
-                        )
-                        QuizRuntime.refresh()
-                        ReviewOutcome.Rejected(message)
-                    }
-                    message != null -> {
-                        val code = "SERVER_REJECTED"
-                        QuizSessionStore.saveSession(
-                            session.copy(
-                                status = QuizSessionStatus.START_FAILED,
-                                run = run.copy(
-                                    startErrorCode = code,
-                                    startErrorMessage = message.take(160),
-                                ),
-                                updatedAt = nowMs,
-                            ),
-                        )
-                        QuizRuntime.refresh()
-                        ReviewOutcome.Failed(code)
-                    }
-                    else -> {
-                        // Transport/HTTP failure: the request may or may not have
-                        // reached the backend, so retry with the same id is safe.
-                        QuizSessionStore.saveSession(
-                            session.copy(status = QuizSessionStatus.SETTLING, updatedAt = nowMs),
-                        )
-                        QuizRuntime.refresh()
-                        ReviewOutcome.Failed("SETTLE_RETRY")
-                    }
-                }
-            },
-        )
-    }
-
-    /**
-     * Starts the session granted by the unified QB run. `finish` has already
-     * settled and dispatched on the backend, so nothing is recomputed here: a
-     * run that earned no whole minute is cleared, otherwise the same start
-     * confirmation as the hosted path runs.
-     */
-    private suspend fun completeUnifiedReviewLocked(
-        session: QuizSession,
-        run: QuizRun,
-        nowMs: Long,
-        targetPackage: String?,
-    ): ReviewOutcome {
-        PolicyFlowTrace.event(
-            "quiz.settle.state",
-            "source" to "CLOUD_RUN",
-            "status" to session.status,
-            "correct" to run.correctCount,
-            "total" to session.items.size,
-            "earnedMinutes" to run.earnedMinutes,
-            "earnedSeconds" to run.earnedSeconds,
-        )
-        if (run.earnedMinutes <= 0) {
-            // Diagnosis (2026-12-04): this is the branch that turns the report into 返回 and
-            // starts no timer. Keep both amounts on the line so a 30-second score granted as
-            // 0 whole minutes is distinguishable from a truly empty round.
-            PolicyFlowTrace.event(
-                "quiz.settle.skip",
-                "reason" to "NO_EARNED_TIME",
-                "earnedMinutes" to run.earnedMinutes,
-                "earnedSeconds" to run.earnedSeconds,
-                "status" to session.status,
-            )
-            QuizSessionStore.clearSession()
-            QuizRuntime.refresh()
-            return ReviewOutcome.Cleared
-        }
-        PolicyFlowTrace.event(
-            "quiz.settle.start",
-            "earnedMinutes" to run.earnedMinutes,
-            "earnedSeconds" to run.earnedSeconds,
-            "target" to targetPackage,
-        )
-        if (session.status != QuizSessionStatus.STARTING) {
-            val starting = session.copy(status = QuizSessionStatus.STARTING, updatedAt = nowMs)
-            if (!QuizSessionStore.saveSession(starting)) return ReviewOutcome.Failed("STORAGE")
-        }
-        QuizLaunchTarget.confirm(targetPackage)
-        confirmHostedStart()
-        QuizSessionStore.clearSession()
-        QuizRuntime.refresh()
-        return ReviewOutcome.Started
-    }
-
-    /**
-     * Confirms the hosted grant that this settlement just earned. The backend
-     * dispatches the start command over MQTT and normally arms it before the
-     * settlement response arrives, but the two channels can race; retry briefly
-     * so one press on the report enters timing directly. A definitive rejection
-     * is not retried: the lock screen keeps the pending gate for a manual start.
-     */
-    private suspend fun confirmHostedStart(): Boolean {
-        repeat(20) {
-            val result = runCatching { PolicyModeCoordinator.startSession() }
-                .getOrElse {
-                    SessionStartResult.Rejected(RejectReason.INVALID_COMMAND)
-                }
-            when (result) {
-                SessionStartResult.Started -> {
-                    PolicyFlowTrace.event("quiz.start.confirm", "result" to "STARTED")
-                    return true
-                }
-                SessionStartResult.Pending -> Unit
-                is SessionStartResult.Rejected -> {
-                    if (result.reason != RejectReason.INVALID_COMMAND) {
-                        PolicyFlowTrace.event(
-                            "quiz.start.confirm",
-                            "result" to "REJECTED",
-                            "reason" to result.reason,
-                        )
-                        return false
-                    }
-                }
-            }
-            delay(100)
-        }
-        PolicyFlowTrace.event("quiz.start.confirm", "result" to "NO_PENDING")
-        return false
-    }
-
     private fun result(
         item: QuizItem,
         correct: Boolean,
@@ -2080,48 +1859,27 @@ object QuizChallenge {
         earnedSeconds = earnedSeconds,
     )
 
-    private fun shuffleOptions(items: List<QuizItem>): List<QuizItem> = items.map { item ->
+    @VisibleForTesting
+    internal fun shuffleOptions(items: List<QuizItem>): List<QuizItem> = items.map { item ->
+        // Read-aloud and dictation have no options and use answerIndex -1 as a
+        // marker; the choice shuffle would rewrite it to 0 and corrupt the round.
+        if (item.isReadAloud || item.isDictation) return@map item
         val order = item.options.indices.shuffled()
         val displayIndices = item.correctIndices
             .map { publishedIndex -> order.indexOf(publishedIndex) }
             .sorted()
         item.copy(
             options = order.map { item.options[it] },
+            optionPinyin = if (item.optionPinyin.size == order.size) {
+                order.map { item.optionPinyin[it] }
+            } else {
+                emptyList()
+            },
             answerIndex = displayIndices.firstOrNull() ?: 0,
             answerIndices = if (item.isMultipleChoice) displayIndices else emptyList(),
             // Display position -> published position, persisted with the session
             // so a process restart cannot lose the cloud upload mapping.
             optionOrder = order,
         )
-    }
-
-    /**
-     * Shuffles a unified item's options. The answers are withheld until the
-     * server judges the submission, so only the option order and the
-     * display→published mapping change; answer fields stay empty.
-     */
-    private fun shuffleUnifiedOptions(items: List<QuizItem>): List<QuizItem> = items.map { item ->
-        val order = item.options.indices.shuffled()
-        item.copy(
-            options = order.map { item.options[it] },
-            // Display position -> published position, persisted so answers,
-            // judgements and TTS all map back to the QB order.
-            optionOrder = order,
-        )
-    }
-
-    /** Display index → published (QB) index; identity when never shuffled. */
-    private fun toPublishedIndex(item: QuizItem, displayIndex: Int): Int? {
-        if (displayIndex !in item.options.indices) return null
-        if (item.optionOrder.isEmpty()) return displayIndex
-        return item.optionOrder.getOrNull(displayIndex)
-    }
-
-    /** Published (QB) index → display index; null when it cannot be mapped. */
-    private fun toDisplayIndex(item: QuizItem, publishedIndex: Int): Int? {
-        if (publishedIndex !in item.options.indices) return null
-        if (item.optionOrder.isEmpty()) return publishedIndex
-        val display = item.optionOrder.indexOf(publishedIndex)
-        return display.takeIf { it in item.options.indices }
     }
 }

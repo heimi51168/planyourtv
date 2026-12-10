@@ -33,6 +33,8 @@ data class QuizCloudLevel(
     val runScope: JSONObject?,
     val available: Int,
     val unavailableReason: String?,
+    /** QCD 关卡自带的年级；null = 综合练习等未绑定教材的关卡，展示回落到 [QuizCloudRoundPlan.learnerGrade]。 */
+    val grade: Int? = null,
 )
 
 /**
@@ -62,6 +64,10 @@ data class QuizCloudRoundPlan(
     val checkinMessage: String?,
     /** True = 成人趣味题库; the runtime must not treat it as a child QCD round. */
     val adult: Boolean = false,
+    /** QB 孩子当前年级（主后端学业档案覆盖后）；只用于答题页核对题库实际使用的年级。 */
+    val learnerGrade: Int? = null,
+    /** Levels QB hid because this TV cannot answer their question types (read-aloud). */
+    val excludedLevelCount: Int? = null,
 ) {
     /** The adult bank is always enabled; a child plan follows its QCD. */
     val enabled: Boolean get() = adult || document?.enabled == true
@@ -108,7 +114,9 @@ object QuizCloudRoundPlanner {
      * Reads the active document and its envelope; null active is an explicit refusal.
      *
      * 大果农（成人）走成人趣味题库：主后端 `quiz-unlock/runs` + QB `SOURCE_ADULT` 已支持，
-     * 不读孩子的 QCD（QB 的 deviceLearners 只列小果农，等文档同步只会永远停在「正在同步」）。
+     * 设备端开轮时显式携带 deviceNo，走设备娱乐分钟 + 本地时间结算（2026-12-10 用户口径：
+     * 与 QB web / 果园入口的果时结算互相独立）。不读孩子的 QCD（QB 的 deviceLearners 只列
+     * 小果农，等文档同步只会永远停在「正在同步」）。
      */
     fun plan(nowMs: Long = System.currentTimeMillis()): QuizCloudPlanResult {
         val state = PolicyRuntime.state.value
@@ -137,6 +145,10 @@ object QuizCloudRoundPlanner {
     /**
      * 成人趣味题库的固定计划：一个合成关卡，范围只有 `ADULT`，题数固定。
      * 奖励档案 / 日类型为空：成人轮次的结算金额完全以服务端为准。
+     *
+     * 设备端开轮时显式携带 deviceNo，主后端据此走设备娱乐分钟 + 本地时间结算；
+     * 成人从 QB web / 果园入口答题走独立的果时结算（2026-12-10 用户口径），
+     * 两条链路互不影响。
      */
     private fun adultPlan(memberId: Long): QuizCloudRoundPlan {
         val scope = JSONObject().put("subjects", JSONArray().put(ADULT_SUBJECT))
@@ -245,6 +257,7 @@ object QuizCloudRoundPlanner {
                 unavailableReason = status.optString("unavailableReason", "").ifBlank {
                     if (scopeMissing) "题库服务未返回出题范围，请升级题库服务后再试" else null
                 },
+                grade = level.grade,
             )
         }
 
@@ -260,6 +273,8 @@ object QuizCloudRoundPlanner {
                 levels = levels,
                 checkinBlocked = checkin.optBoolean("blocked", false),
                 checkinMessage = checkin.optString("message", "").ifBlank { null },
+                learnerGrade = active.cloud.learnerGrade,
+                excludedLevelCount = active.cloud.excludedLevelCount,
             ),
         )
     }
@@ -302,4 +317,5 @@ private fun QuizConfigDocument.cloudConfig(
     hardPenaltyMinutes = profile.penaltySeconds.hard / 60,
     minUnlockMinutes = profile.minUnlockSeconds / 60,
     extraPracticeEnabled = rules.extraPractice.enabled,
+    showPinyin = rules.showPinyin,
 )

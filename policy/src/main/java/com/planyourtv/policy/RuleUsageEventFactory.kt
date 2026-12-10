@@ -12,6 +12,8 @@ object RuleUsageEventFactory {
         usageDate: String,
         startedAtEpochMs: Long,
         usedSecondsToday: Long,
+        route: UnlockRoute? = null,
+        memberId: Long = 0L,
     ): RuleUsageEvent = event(
         plan = plan,
         type = RuleUsageEventType.START,
@@ -19,6 +21,8 @@ object RuleUsageEventFactory {
         startedAtEpochMs = startedAtEpochMs,
         sessionUsedSeconds = 0L,
         usedSecondsToday = usedSecondsToday,
+        route = route,
+        memberId = memberId,
     )
 
     fun progress(
@@ -27,6 +31,8 @@ object RuleUsageEventFactory {
         startedAtEpochMs: Long,
         sessionUsedSeconds: Long,
         usedSecondsToday: Long,
+        route: UnlockRoute? = null,
+        memberId: Long = 0L,
     ): RuleUsageEvent = event(
         plan = plan,
         type = RuleUsageEventType.PROGRESS,
@@ -34,6 +40,8 @@ object RuleUsageEventFactory {
         startedAtEpochMs = startedAtEpochMs,
         sessionUsedSeconds = sessionUsedSeconds,
         usedSecondsToday = usedSecondsToday,
+        route = route,
+        memberId = memberId,
     )
 
     fun end(
@@ -44,6 +52,8 @@ object RuleUsageEventFactory {
         sessionUsedSeconds: Long,
         usedSecondsToday: Long,
         endReason: PolicyEndReason,
+        route: UnlockRoute? = null,
+        memberId: Long = 0L,
     ): RuleUsageEvent = event(
         plan = plan,
         type = RuleUsageEventType.END,
@@ -53,6 +63,8 @@ object RuleUsageEventFactory {
         usedSecondsToday = usedSecondsToday,
         endReason = endReason,
         endedAtEpochMs = endedAtEpochMs,
+        route = route,
+        memberId = memberId,
     )
 
     private fun event(
@@ -64,6 +76,8 @@ object RuleUsageEventFactory {
         usedSecondsToday: Long,
         endReason: PolicyEndReason? = null,
         endedAtEpochMs: Long? = null,
+        route: UnlockRoute? = null,
+        memberId: Long = 0L,
     ): RuleUsageEvent {
         val isAppScope = plan.accessMode == AccessMode.APPS
         return RuleUsageEvent(
@@ -83,6 +97,8 @@ object RuleUsageEventFactory {
                 RuleUsageAccessMode.ALL_VALID_APP
             },
             appScopeHash = if (isAppScope) scopeHash(plan.allowedPackages) else "",
+            route = route,
+            memberId = memberId,
         )
     }
 

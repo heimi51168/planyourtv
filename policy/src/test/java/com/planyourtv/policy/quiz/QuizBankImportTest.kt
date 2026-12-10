@@ -306,4 +306,171 @@ class QuizBankImportTest {
         )
     }
 
+    private fun readAloudItem(
+        prompt: String = "classroom",
+        spec: JSONObject? = JSONObject().put("meaning", "教室").put("phonetic", "/ˈklɑːsruːm/"),
+        difficulty: Any? = "easy",
+    ): JSONObject = JSONObject().apply {
+        put("prompt", prompt)
+        put("type", "read_aloud")
+        if (spec != null) put("readAloud", spec)
+        if (difficulty != null) put("difficulty", difficulty)
+    }
+
+    private fun dictationItem(
+        prompt: String = "classroom",
+        spec: JSONObject? = JSONObject().put("meaning", "教室").put("phonetic", "/ˈklɑːsruːm/"),
+        difficulty: Any? = "medium",
+    ): JSONObject = JSONObject().apply {
+        put("prompt", prompt)
+        put("type", "dictation")
+        if (spec != null) put("dictation", spec)
+        if (difficulty != null) put("difficulty", difficulty)
+    }
+
+    @Test
+    fun jsonImportsReadAloudItemsWithTheirSpec() {
+        val item = success(QuizBankImport.parseJsonItems(JSONArray().put(readAloudItem()))).single()
+        assertEquals(QuizAnswerKind.READ_ALOUD, item.answerKind)
+        assertEquals(QuizPresentation.READ_ALOUD, item.presentation)
+        assertTrue(item.options.isEmpty())
+        assertEquals("教室", item.readAloud?.meaning)
+        assertEquals("/ˈklɑːsruːm/", item.readAloud?.phonetic)
+        assertEquals("en", item.readAloud?.language)
+        // Easy defaults to the same recording window as the AI generator.
+        assertEquals(8, item.readAloud?.maxRecordSec)
+        assertEquals(15, item.timeLimitSec)
+        assertEquals(15, item.recommendedTimeSec)
+        assertEquals("教室", item.explanation)
+        // The cache validates an imported row by round-tripping the codec.
+        assertTrue(QuizSessionCodec.decodeItem(QuizSessionCodec.encodeItem(item).toString()) != null)
+    }
+
+    @Test
+    fun readAloudAcceptsAnExplicitRecordingWindow() {
+        val item = success(
+            QuizBankImport.parseJsonItems(
+                JSONArray().put(
+                    readAloudItem(
+                        spec = JSONObject()
+                            .put("phonetic", "/ˈklɑːsruːm/")
+                            .put("meaning", "教室")
+                            .put("maxRecordSec", 20),
+                    ),
+                ),
+            ),
+        ).single()
+        assertEquals(20, item.readAloud?.maxRecordSec)
+        assertEquals(27, item.timeLimitSec)
+    }
+
+    @Test
+    fun readAloudRejectsChoiceFieldsAndMissingOrBadSpecs() {
+        val withChoiceFields = readAloudItem().put("answerIndex", 0)
+            .put("options", JSONArray().put("a").put("b"))
+        assertTrue(
+            errors(QuizBankImport.parseJsonItems(JSONArray().put(withChoiceFields)))
+                .any { it.code == "UNKNOWN_FIELD" },
+        )
+
+        assertEquals(
+            "REQUIRED",
+            errors(QuizBankImport.parseJsonItems(JSONArray().put(readAloudItem(spec = null))))
+                .single().code,
+        )
+        assertEquals(
+            "LANGUAGE",
+            errors(QuizBankImport.parseJsonItems(JSONArray().put(readAloudItem(prompt = "教室"))))
+                .single().code,
+        )
+
+        val missingMeaning = JSONObject().put("phonetic", "/ˈklɑːsruːm/")
+        assertEquals(
+            "REQUIRED",
+            errors(
+                QuizBankImport.parseJsonItems(
+                    JSONArray().put(readAloudItem(spec = missingMeaning)),
+                ),
+            ).single().code,
+        )
+
+        val missingPhonetic = JSONObject().put("meaning", "教室")
+        assertEquals(
+            "REQUIRED",
+            errors(
+                QuizBankImport.parseJsonItems(
+                    JSONArray().put(readAloudItem(spec = missingPhonetic)),
+                ),
+            ).single().code,
+        )
+
+        listOf(4, 31).forEach { seconds ->
+            val badWindow = JSONObject()
+                .put("phonetic", "/ˈklɑːsruːm/")
+                .put("meaning", "教室")
+                .put("maxRecordSec", seconds)
+            assertEquals(
+                "OUT_OF_RANGE",
+                errors(
+                    QuizBankImport.parseJsonItems(
+                        JSONArray().put(readAloudItem(spec = badWindow)),
+                    ),
+                ).single().code,
+            )
+        }
+    }
+
+    @Test
+    fun jsonImportsDictationItemsWithTheirSpec() {
+        val item = success(QuizBankImport.parseJsonItems(JSONArray().put(dictationItem()))).single()
+        assertEquals(QuizAnswerKind.DICTATION, item.answerKind)
+        assertEquals(QuizPresentation.DICTATION, item.presentation)
+        assertTrue(item.options.isEmpty())
+        assertEquals("classroom", item.prompt)
+        assertEquals("教室", item.dictation?.meaning)
+        assertEquals("/ˈklɑːsruːm/", item.dictation?.phonetic)
+        assertEquals(QuizDictationTiming.MEDIUM_SEC, item.timeLimitSec)
+        assertEquals("教室", item.explanation)
+        assertTrue(QuizSessionCodec.decodeItem(QuizSessionCodec.encodeItem(item).toString()) != null)
+    }
+
+    @Test
+    fun dictationRejectsUnspellablePromptsAndMissingSpecs() {
+        assertEquals(
+            "SPELLING",
+            errors(QuizBankImport.parseJsonItems(JSONArray().put(dictationItem(prompt = "教室"))))
+                .single().code,
+        )
+        assertEquals(
+            "REQUIRED",
+            errors(QuizBankImport.parseJsonItems(JSONArray().put(dictationItem(spec = null))))
+                .single().code,
+        )
+        val missingMeaning = JSONObject().put("phonetic", "/ˈklɑːsruːm/")
+        assertEquals(
+            "REQUIRED",
+            errors(
+                QuizBankImport.parseJsonItems(
+                    JSONArray().put(dictationItem(spec = missingMeaning)),
+                ),
+            ).single().code,
+        )
+        val missingPhonetic = JSONObject().put("meaning", "教室")
+        assertEquals(
+            "REQUIRED",
+            errors(
+                QuizBankImport.parseJsonItems(
+                    JSONArray().put(dictationItem(spec = missingPhonetic)),
+                ),
+            ).single().code,
+        )
+        // A choice item cannot masquerade as dictation either.
+        val choiceShape = dictationItem().put("options", JSONArray().put("a").put("b"))
+            .put("answerIndex", 1)
+        assertTrue(
+            errors(QuizBankImport.parseJsonItems(JSONArray().put(choiceShape)))
+                .any { it.code == "UNKNOWN_FIELD" },
+        )
+    }
+
 }

@@ -11,6 +11,8 @@ data class QuizEngineConfig(
     val answerDisplaySec: Int = QUIZ_DEFAULT_ANSWER_DISPLAY_SEC,
     val minutesPerQuestion: Int = 5,
     val shuffleOptions: Boolean = true,
+    /** Render Chinese prompts/options/feedback with ruby pinyin. */
+    val showPinyin: Boolean = false,
 ) {
     fun toQuizConfig(legacy: QuizConfig = QuizConfig()): QuizConfig = legacy.copy(
         defaultTimeLimitSec = defaultTimeLimitSec,
@@ -22,6 +24,7 @@ data class QuizEngineConfig(
         pullCount = pullCount,
         minutesPerQuestion = minutesPerQuestion,
         pointsPerQuestion = 1,
+        showPinyin = showPinyin,
     )
 
     companion object {
@@ -31,6 +34,7 @@ data class QuizEngineConfig(
             answerDisplaySec = config.answerDisplaySec,
             minutesPerQuestion = config.minutesPerQuestion,
             shuffleOptions = config.shuffleOptions,
+            showPinyin = config.showPinyin,
         )
     }
 }

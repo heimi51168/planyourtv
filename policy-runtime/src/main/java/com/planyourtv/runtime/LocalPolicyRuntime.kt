@@ -142,6 +142,12 @@ object LocalPolicyRuntime {
      * record-less PTV dispatch keep running even if the grant poll is empty.
      */
     private var activeRemoteRecordId: Int = 0
+    /**
+     * PHONE-SEAM: packages the shell hard-codes as always allowed (Youxiaobei Orchard on the
+     * phone). TV builds never call the setter, so this stays empty and every published scope is
+     * exactly what the local rules say.
+     */
+    private var platformUnlimitedPackages: Set<String> = emptySet()
 
     /**
      * Durable origin of the running session. A LOCAL start during hosted rule mode has no
@@ -175,27 +181,6 @@ object LocalPolicyRuntime {
      */
     private var studyRound: LocalStudyRound? = null
     private var studyRoundSavedTick = 0L
-    /**
-     * Hosted study-to-earn: when the local study round reaches X minutes, the coordinator books
-     * the reward against the cloud account (study_reward + start_session) instead of starting a
-     * local session. The callback receives false when the booking failed; the runtime then
-     * restores the round with rewardAttempted=true so a network failure does not cost the focus
-     * time or retry the same reward in a loop.
-     */
-    private var hostedStudyRewardHandler:
-        ((HostedStudyRewardClaim, (Boolean) -> Unit) -> Unit)? = null
-
-    /**
-     * One completed hosted study round. [sessionId] is stable across a retry of the same round
-     * so the backend can deduplicate the reward (study:reward:{deviceNo}:{sessionId}).
-     */
-    data class HostedStudyRewardClaim(
-        val sessionId: String,
-        val studyPackage: String,
-        val targetPackage: String?,
-        val studiedSeconds: Int,
-        val usageDate: String,
-    )
 
     /** Grant records already confirmed, stopped or canceled here; a poll must not re-arm them. */
     private val settledGrantRecords = LinkedHashSet<Int>()
@@ -337,9 +322,15 @@ object LocalPolicyRuntime {
         val usageDate: String,
         /** Fixed at the first start: budget + screen-off grace, capped by the day. */
         val wallDeadlineEpochMs: Long,
-        /** Non-zero while the screen is off or an unlimited app is in front. */
+        /**
+         * Non-zero while the screen is off. An unlimited app in front never pauses a session:
+         * the session is a screen-time authorization and counts while the screen is on.
+         */
         val pausedAtEpochMs: Long = 0L,
         val pauseReason: SessionPauseReason? = null,
+        /** Terminal unlock route; reported only when the cloud member is known. */
+        val route: UnlockRoute? = null,
+        val usageMemberId: Long = 0L,
     ) {
         val totalSeconds: Long get() = plan.budgetSeconds
 
@@ -469,10 +460,13 @@ object LocalPolicyRuntime {
                 return ForceLockStartResult.Rejected(ForceLockRejectReason.SETUP_REQUIRED)
             }
         }
-        if (guardStatus == GuardStatus.PARENT_OVERRIDE) {
-            return ForceLockStartResult.Rejected(ForceLockRejectReason.PARENT_OVERRIDE)
-        }
-        if (guardStatus != GuardStatus.ENFORCING && guardStatus != GuardStatus.STUDY_MODE) {
+        // The child mode switch is the only boundary: while it is on, a parent force lock may
+        // supersede any guard phase, including a temporary unlock. The temporary lease is
+        // ended below so the forced surface never falls back to an unlocked TV when it ends.
+        if (guardStatus != GuardStatus.ENFORCING &&
+            guardStatus != GuardStatus.STUDY_MODE &&
+            guardStatus != GuardStatus.PARENT_OVERRIDE
+        ) {
             return ForceLockStartResult.Rejected(ForceLockRejectReason.NOT_CHILD_MODE)
         }
         val now = recoveryNow(nowMs)
@@ -508,6 +502,12 @@ object LocalPolicyRuntime {
             "session" to (session != null),
             "remote" to remote,
         )
+        // A temporary unlock is the parent's weaker state; the force lease supersedes it.
+        // Ending it here keeps one exit: expiry/release returns to the normal child lock and
+        // never restores the remaining temporary-unlock time.
+        if (guardStatus == GuardStatus.PARENT_OVERRIDE) {
+            endParentOverride()
+        }
         publish()
         return ForceLockStartResult.Started
     }
@@ -635,6 +635,8 @@ object LocalPolicyRuntime {
             wallDeadlineEpochMs = wallDeadline,
             pausedAtEpochMs = if (paused) nowMs.coerceAtLeast(1L) else 0L,
             pauseReason = pauseReason.takeIf { paused },
+            route = saved.route,
+            usageMemberId = saved.usageMemberId,
         )
     }
 
@@ -830,6 +832,8 @@ object LocalPolicyRuntime {
                     sessionUsedSeconds = consumed,
                     usedSecondsToday = usedToday,
                     endReason = reason,
+                    route = saved.route.takeIf { saved.usageMemberId > 0L },
+                    memberId = saved.usageMemberId,
                 )
                 val queue = RuleUsageStore.load().also { it.enqueue(event) }
                 RuleUsageStore.save(queue)
@@ -849,17 +853,6 @@ object LocalPolicyRuntime {
         LocalSessionEnd.SESSION_LIMIT -> PolicyEndReason.SESSION_LIMIT
         LocalSessionEnd.DAILY_LIMIT -> PolicyEndReason.DAILY_LIMIT
         LocalSessionEnd.WINDOW_END -> PolicyEndReason.WINDOW_END
-    }
-
-    /**
-     * Installs the hosted study completion callback once at startup. Passing null is only used
-     * by tests / teardown; the runtime itself never switches execution chains.
-     */
-    @Synchronized
-    fun setHostedStudyRewardHandler(
-        handler: ((HostedStudyRewardClaim, (Boolean) -> Unit) -> Unit)?,
-    ) {
-        hostedStudyRewardHandler = handler
     }
 
     @Synchronized
@@ -1092,8 +1085,13 @@ object LocalPolicyRuntime {
             return null
         }
         // A process restart is not a screen-on action: resume a paused session silently when the
-        // screen is lit, otherwise keep it paused so the budget stays untouched.
-        val paused = saved.phase == SessionPhase.PAUSED || !screenInteractive
+        // screen is lit, otherwise keep it paused so the budget stays untouched. A snapshot the
+        // old build paused behind an unlimited app is a legacy state: that pause no longer
+        // exists, so the session counts again as soon as the screen is lit.
+        val legacyUnlimitedPause = saved.phase == SessionPhase.PAUSED &&
+            saved.pauseReason == SessionPauseReason.UNLIMITED_APP
+        val paused = !screenInteractive ||
+            (saved.phase == SessionPhase.PAUSED && !legacyUnlimitedPause)
         val pauseReason = if (!paused) {
             null
         } else {
@@ -1495,22 +1493,9 @@ object LocalPolicyRuntime {
             return
         }
         if (current.isPaused) {
-            // An unlimited app still in front is not a screen-on action; the guard's foreground
-            // report resumes the session when the child returns to a timed app. Screen-off
-            // outranked that pause while the screen was dark, so restore the unlimited reason
-            // here instead of resuming behind an app that must not charge the session.
-            val unlimitedForeground = foregroundPackage?.let {
-                it in rules?.normalized()?.effectiveUnlimitedPackages.orEmpty()
-            } == true
-            if (current.pauseReason == SessionPauseReason.SCREEN_OFF && unlimitedForeground) {
-                session = current.copy(pauseReason = SessionPauseReason.UNLIMITED_APP)
-                checkpointRuntime(durable = true, forceSync = true)
-                publish()
-                return
-            }
-            if (current.pauseReason != SessionPauseReason.UNLIMITED_APP) {
-                resumeSession(now, emitCue = true)
-            }
+            // The screen is lit, so the session counts again. A session the old build paused
+            // behind an unlimited app is resumed silently: that pause reason no longer exists.
+            resumeSession(now, emitCue = current.pauseReason != SessionPauseReason.UNLIMITED_APP)
         } else {
             onTick()
         }
@@ -1522,8 +1507,8 @@ object LocalPolicyRuntime {
         reason: SessionPauseReason = SessionPauseReason.SCREEN_OFF,
     ) {
         val current = session ?: return
-        // Screen-off outranks an unlimited app in front. Upgrade the reason without moving the
-        // pause instant, so turning the screen back on cannot resume behind the unlimited app.
+        // A legacy unlimited-app pause becomes a screen-off pause without moving the pause
+        // instant. The current runtime only pauses for screen-off.
         if (current.isPaused) {
             if (reason == SessionPauseReason.SCREEN_OFF &&
                 current.pauseReason != SessionPauseReason.SCREEN_OFF
@@ -1564,37 +1549,18 @@ object LocalPolicyRuntime {
     }
 
     /**
-     * The guard saw a new foreground activity. An unlimited app freezes the entertainment
-     * session without consuming its budget; returning to any app in the session scope (or
-     * Aerial itself) resumes it. Screen-off pause is handled separately and always wins.
+     * The guard saw a new foreground activity. An unlimited app still freezes a study round — a
+     * round measures focused time in its own app — but it never pauses an entertainment
+     * session: a running session is a screen-time authorization and keeps counting while the
+     * screen is on. Screen-off is handled separately and is the only reason a session pauses.
      */
     @Synchronized
     fun onForegroundChanged(pkg: String) {
         if (!initialized || pkg.isBlank()) return
         foregroundPackage = pkg
         foregroundObservedAtMs = SystemClock.elapsedRealtime()
-        val configured = rules?.normalized()
-        val unlimited = pkg in configured?.effectiveUnlimitedPackages.orEmpty()
-        if (unlimited) {
+        if (pkg in rules?.normalized()?.effectiveUnlimitedWithPlatform().orEmpty()) {
             pauseStudyRound("UNLIMITED_APP")
-            if (guardStatus == GuardStatus.ENFORCING) {
-                pauseSession(
-                    System.currentTimeMillis(),
-                    emitCue = true,
-                    reason = SessionPauseReason.UNLIMITED_APP,
-                )
-            }
-            return
-        }
-        val current = session ?: return
-        if (!current.isPaused ||
-            current.pauseReason != SessionPauseReason.UNLIMITED_APP ||
-            !isScreenInteractive()
-        ) {
-            return
-        }
-        if (pkg == context?.packageName || pkg in current.plan.allowedPackages) {
-            resumeSession(System.currentTimeMillis(), emitCue = true)
         }
     }
 
@@ -2638,51 +2604,10 @@ object LocalPolicyRuntime {
         // nothing to reward, so the round keeps waiting instead of starting an empty session.
         val target = round.targetPackage?.takeIf { it in configured.timedPackages() }
         if (configured.timedPackages().isEmpty()) return false
-        // HOSTED: the grant must be booked on the cloud account before it can start, so the
-        // local start chain stops here. The coordinator owns the HTTP call; if it fails, this
-        // round is put back below without retrying the same reward.
-        if (source == PolicySource.HOSTED) {
-            val handler = hostedStudyRewardHandler
-            if (handler == null) {
-                PolicyFlowTrace.event(
-                    "study.round.reward.hosted.skip",
-                    "reason" to "noHandler",
-                    "study" to round.studyPackage,
-                )
-                return false
-            }
-            val claim = HostedStudyRewardClaim(
-                sessionId = hostedStudySessionId(round),
-                studyPackage = round.studyPackage,
-                targetPackage = target,
-                studiedSeconds = round.studiedSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                usageDate = round.usageDate,
-            )
-            // Last progress before the reward call. The coordinator flushes this outbox first,
-            // so the backend has the focus session that /study-reward is about to settle.
-            emitStudyFocus(round, StudyFocusAction.PROGRESS)
-            clearStudyRoundState()
-            PolicyFlowTrace.event(
-                "study.round.reward.hosted.request",
-                "study" to claim.studyPackage,
-                "target" to claim.targetPackage,
-                "studied" to claim.studiedSeconds,
-                "sessionId" to claim.sessionId,
-            )
-            try {
-                handler(claim) { granted ->
-                    if (!granted) restoreHostedStudyRoundAfterFailure(round)
-                }
-            } catch (e: Exception) {
-                PolicyFlowTrace.event(
-                    "study.round.reward.hosted.error",
-                    "error" to e.javaClass.simpleName,
-                    "sessionId" to claim.sessionId,
-                )
-                restoreHostedStudyRoundAfterFailure(round)
-            }
-            return true
-        }
+        // The last focus progress before the round is cleared. The hosted rule guard books the
+        // reward from the local session itself (same admission as LOCAL mode); the report only
+        // advances the parent's study progress. LOCAL rounds have no cloud member and skip it.
+        emitStudyFocus(round, StudyFocusAction.PROGRESS)
         clearStudyRoundState()
         when (
             val result = startEntertainment(
@@ -2733,31 +2658,6 @@ object LocalPolicyRuntime {
         // readable and within the backend's 64-character session-id contract.
         return "tvstudy-${round.usageDate}-${round.startedAtEpochMs}-" +
             Integer.toHexString(round.studyPackage.hashCode())
-    }
-
-    /**
-     * The cloud booking failed after the round was cleared for the HTTP request. Restore it
-     * only if no session/pending grant has taken over and the day is unchanged; otherwise the
-     * child has already moved on and resurrecting the old round would fight the guard.
-     */
-    @Synchronized
-    private fun restoreHostedStudyRoundAfterFailure(round: LocalStudyRound) {
-        if (source != PolicySource.HOSTED) return
-        if (studyRound != null || session != null || pendingRemoteStart != null) return
-        if (round.usageDate != dayKey) return
-        val restored = round.copy(rewardAttempted = true)
-        studyRound = restored
-        studyRoundSavedTick = 0L
-        LockLaunchPermit.setRoundPackage(restored.studyPackage)
-        persistStudyRound(restored)
-        emitStudyFocus(restored, StudyFocusAction.PROGRESS)
-        PolicyFlowTrace.event(
-            "study.round.reward.hosted.restore",
-            "study" to restored.studyPackage,
-            "remaining" to restored.remainingSeconds,
-            "studied" to restored.studiedSeconds,
-        )
-        publish()
     }
 
     /** The remaining study allowance for [now], or null when the available window is closed. */
@@ -3105,12 +3005,17 @@ object LocalPolicyRuntime {
          */
         autoStart: Boolean = false,
     ): SessionStartResult {
+        // 设备自己发起的果实兑换（autoStart=true）：本地在途 expectation 已证明这条回执
+        // 就是设备刚发起的请求；命令里的 expectedEpoch 可能因 APP 重装/重启后策略快照
+        // 回载而滞后，不能用来否决本地决定。真正的远程指令（autoStart=false）仍严格校验。
+        val effectiveEpoch = if (autoStart) policyEpoch else expectedEpoch
         PolicyFlowTrace.event(
             "grant.mqtt.seen",
             "recordId" to recordId,
             "duration" to durationSeconds,
             "pkgs" to allowedPackages?.size,
             "epoch" to expectedEpoch,
+            "effectiveEpoch" to effectiveEpoch,
             "localEpoch" to policyEpoch,
             "autoStart" to autoStart,
         )
@@ -3155,7 +3060,7 @@ object LocalPolicyRuntime {
             val admission = admitStart(
                 origin = SessionOrigin.REMOTE,
                 durationSeconds = durationSeconds,
-                expectedEpoch = expectedEpoch,
+                expectedEpoch = effectiveEpoch,
                 requestedScope = allowedPackages,
                 expiresAtEpochMs = expiresAtEpochMs,
                 confirmingPending = false,
@@ -3173,7 +3078,7 @@ object LocalPolicyRuntime {
                 armPending(
                     admission = admission,
                     durationSeconds = durationSeconds,
-                    expectedEpoch = expectedEpoch,
+                    expectedEpoch = effectiveEpoch,
                     requestedScope = allowedPackages,
                     recordId = recordId,
                     source = PendingSource.MQTT,
@@ -3282,7 +3187,7 @@ object LocalPolicyRuntime {
             "duration" to durationSeconds,
             "pkgs" to ready.scope.allowedPackages.size,
             "unlimited" to ready.scope.allowedPackages.count {
-                it in ready.configured.effectiveUnlimitedPackages
+                it in ready.configured.effectiveUnlimitedWithPlatform()
             },
             "elapsedMs" to (SystemClock.elapsedRealtime() - startedAt),
         )
@@ -3897,13 +3802,13 @@ object LocalPolicyRuntime {
         configured: LocalRules,
         requested: Set<String>? = null,
     ): ResolvedScope? {
-        val visible = configured.sessionVisiblePackages(installedPackages)
+        val visible = configured.sessionVisibleWithPlatform(installedPackages)
         if (visible.isEmpty()) return null
         if (requested == null) return ResolvedScope(AccessMode.APPS, visible)
         val entertainment = requested intersect visible
         if (entertainment.isEmpty()) return null
         val packages = (entertainment +
-            configured.effectiveUnlimitedPackages +
+            configured.effectiveUnlimitedWithPlatform() +
             configured.manualStudyRewardPackages()) intersect visible
         return if (packages.isEmpty()) null else ResolvedScope(AccessMode.APPS, packages)
     }
@@ -4054,13 +3959,9 @@ object LocalPolicyRuntime {
         val current = session
         if (current != null) {
             if (current.isPaused) {
-                // Covers a missed screen-on broadcast. An unlimited app in front stays paused
-                // until the foreground report names a timed app again.
-                if (current.pauseReason == SessionPauseReason.UNLIMITED_APP) {
-                    publish()
-                    return
-                }
-                resumeSession(now, emitCue = true)
+                // Covers a missed screen-on broadcast: reaching here means the screen is lit.
+                // A legacy unlimited-app pause resumes silently; only screen-off has a cue.
+                resumeSession(now, emitCue = current.pauseReason != SessionPauseReason.UNLIMITED_APP)
                 return
             }
             val remaining = current.remainingSeconds - 1
@@ -4197,6 +4098,8 @@ object LocalPolicyRuntime {
             startedAtEpochMs = nowMs,
             usageDate = dayKey,
             wallDeadlineEpochMs = wallDeadlineFor(plan, nowMs),
+            route = route,
+            usageMemberId = hostedSubjectId,
         )
         // V44: the session and its route count become durable in the same snapshot below.
         // Only a successfully established session consumes one count; every finish path keeps
@@ -4866,6 +4769,10 @@ object LocalPolicyRuntime {
         val sink = usageSink ?: return
         val used = sessionUsedSeconds.coerceAtLeast(0L)
         val today = usedSecondsToday.coerceAtLeast(0L)
+        // The route is only meaningful when the cloud member is known; LOCAL sessions have no
+        // member and already skip the sink entirely.
+        val route = current.route.takeIf { current.usageMemberId > 0L }
+        val memberId = current.usageMemberId
         val event = runCatching {
             when (type) {
                 RuleUsageEventType.START -> RuleUsageEventFactory.start(
@@ -4873,6 +4780,8 @@ object LocalPolicyRuntime {
                     usageDate = current.usageDate,
                     startedAtEpochMs = current.startedAtEpochMs,
                     usedSecondsToday = today,
+                    route = route,
+                    memberId = memberId,
                 )
                 RuleUsageEventType.PROGRESS -> RuleUsageEventFactory.progress(
                     plan = current.plan,
@@ -4880,6 +4789,8 @@ object LocalPolicyRuntime {
                     startedAtEpochMs = current.startedAtEpochMs,
                     sessionUsedSeconds = used,
                     usedSecondsToday = today,
+                    route = route,
+                    memberId = memberId,
                 )
                 RuleUsageEventType.END -> RuleUsageEventFactory.end(
                     plan = current.plan,
@@ -4889,6 +4800,8 @@ object LocalPolicyRuntime {
                     sessionUsedSeconds = used,
                     usedSecondsToday = today,
                     endReason = requireNotNull(endReason) { "END needs a reason" },
+                    route = route,
+                    memberId = memberId,
                 )
             }
         }.getOrNull() ?: return
@@ -5041,6 +4954,8 @@ object LocalPolicyRuntime {
             templateVersion = current.plan.templateVersion,
             restAfterSeconds = current.plan.restAfterSeconds,
             outsidePlan = current.plan.outsidePlan,
+            route = current.route,
+            usageMemberId = current.usageMemberId,
         )
     }
 
@@ -5154,7 +5069,7 @@ object LocalPolicyRuntime {
         val nextWindowIn = configured?.let { secondsUntilNextWindow(it, nowDateTime) } ?: 0L
         val studyUsed = studyUsedSeconds(dayKey)
         val studyLimit = configured?.studyDailyLimitFor(nowDateTime.dayOfWeek.value)
-        val entertainmentUnlimited = configured?.effectiveUnlimitedPackages.orEmpty()
+        val entertainmentUnlimited = configured?.effectiveUnlimitedWithPlatform().orEmpty()
         val fruitFacts = currentFruitFacts()
         val forceNow = recoveryNow(now)
         val forceLease = activeForceLock(forceNow)
@@ -5273,7 +5188,7 @@ object LocalPolicyRuntime {
                 // (when the study switch is on) study apps. Idle keeps the narrower base scope
                 // so the lock-screen gateway and the quiz target list stay unchanged.
                 current != null && source == PolicySource.LOCAL ->
-                    configured?.sessionVisiblePackages(installedPackages).orEmpty()
+                    configured?.sessionVisibleWithPlatform(installedPackages).orEmpty()
                 else -> configured?.timedPackages().orEmpty() + entertainmentUnlimited
             },
             // The guard keeps unlimited apps in front while ordinary child mode is on. The
@@ -5483,6 +5398,7 @@ object LocalPolicyRuntime {
         studyMode = false
         studyRound = null
         studyRoundSavedTick = 0L
+        platformUnlimitedPackages = emptySet()
         LockLaunchPermit.clearRoundPackage()
         installedPackages = emptySet()
         lockReason = LockReason.NONE
@@ -5618,24 +5534,48 @@ object LocalPolicyRuntime {
     }
 
     /**
+     * PHONE-SEAM: the phone shell hard-codes apps that stay usable without a quiz and without
+     * consuming time. Called before [initialize] on the phone; TV builds never call it.
+     */
+    @Synchronized
+    fun setPlatformUnlimitedPackages(packages: Set<String>) {
+        if (platformUnlimitedPackages == packages) return
+        platformUnlimitedPackages = packages
+        if (initialized) publish()
+    }
+
+    /**
      * Effective entertainment scope. All-apps expands to the installed launchers minus the study
      * and unlimited lists. A package in more than one category follows study > unlimited >
      * entertainment.
      */
     private fun LocalRules.timedPackages(): Set<String> =
         if (allowsAllEntertainmentApps) {
-            installedPackages - studyPackages - unlimitedPackages
+            installedPackages - studyPackages - unlimitedPackages - platformUnlimitedPackages
         } else {
-            allowedPackages - studyPackages - unlimitedPackages
+            allowedPackages - studyPackages - unlimitedPackages - platformUnlimitedPackages
         }
 
     /** True when at least one entertainment app can start; study/unlimited-only does not count. */
     private fun LocalRules.hasTimedApps(): Boolean =
         if (allowsAllEntertainmentApps) {
-            installedPackages.any { it !in studyPackages && it !in unlimitedPackages }
+            installedPackages.any {
+                it !in studyPackages && it !in unlimitedPackages && it !in platformUnlimitedPackages
+            }
         } else {
-            (allowedPackages - studyPackages - unlimitedPackages).isNotEmpty()
+            (allowedPackages - studyPackages - unlimitedPackages - platformUnlimitedPackages)
+                .isNotEmpty()
         }
+
+    /**
+     * PHONE-SEAM: shell-level exemptions are unioned in at read time so the stored rules stay
+     * untouched and the TV flavors (empty set) behave exactly as before.
+     */
+    private fun LocalRules.effectiveUnlimitedWithPlatform(): Set<String> =
+        effectiveUnlimitedPackages + platformUnlimitedPackages
+
+    private fun LocalRules.sessionVisibleWithPlatform(installedApps: Set<String>): Set<String> =
+        sessionVisiblePackages(installedApps) + platformUnlimitedPackages
 
     /**
      * The launchable scan excludes stock homes and our own launcher. It is refreshed at start and

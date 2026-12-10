@@ -3,6 +3,8 @@
     <string name="app_name">PlanYourTV</string>
     <string name="guard_name">PlanYourTV Home Guard</string>
     <string name="guard_description">Keeps PlanYourTV as your home screen on TVs that do not let you change it. Reads no screen content.</string>
+    <string name="esc_back_name">PlanYourTV keyboard Back</string>
+    <string name="esc_back_description">Turns a keyboard\'s Escape into the remote\'s Back in other apps. Reads no screen content.</string>
     <string name="guard_channel_name">Guard status</string>
     <string name="guard_channel_description">Shows that the desktop guard is running in the background.</string>
     <string name="guard_notification_title">PlanYourTV desktop guard is running</string>
@@ -151,11 +153,19 @@
     <string name="cc_status_self_heal_hint">Without this permission, a guard the system turns off has to be enabled by hand.</string>
     <string name="cc_status_usage">Usage access</string>
     <string name="cc_status_overlay">Overlay for timers</string>
+    <string name="cc_status_install_apps">Install apps</string>
+    <string name="cc_status_install_apps_hint">Lets the phone install its own updates and the Youxiaobei Orchard app.</string>
+    <string name="cc_status_microphone">Microphone</string>
+    <string name="cc_status_microphone_hint">English read-aloud records with the microphone. Without this permission the child cannot answer read-aloud questions.</string>
     <string name="cc_status_autostart_hint">To keep the guard after a restart, allow this app to start automatically and exempt it from battery restrictions in the system settings.</string>
     <string name="cc_status_autostart_open">Autostart settings</string>
     <string name="cc_status_autostart_failed">Could not read this phone\'s autostart configuration; set it up in the system settings.</string>
     <string name="cc_status_group_home">Home and restart</string>
     <string name="cc_status_group_permissions">Permissions</string>
+    <string name="cc_status_group_extra">Extra protection</string>
+    <string name="cc_status_page_footer">Status reflects the system\'s current settings. Returning from a settings page checks again automatically.</string>
+    <string name="cc_status_page_manual_steps">Manual steps</string>
+    <string name="cc_status_page_open_failed">Could not open system settings. Open them from the Settings app.</string>
     <string name="cc_status_notifications">Notifications</string>
     <string name="cc_status_notifications_hint">Without this permission Android hides the guard\'s status notification. The guard itself keeps running.</string>
     <string name="cc_status_foreground">Background service</string>
@@ -176,6 +186,15 @@
     <string name="cc_status_power_save_hint_unverified">This brand has not been verified on PlanYourTV. If super power save is available, turn it off in system settings.</string>
     <string name="cc_status_power_save_hint_unsupported">No safe super power save package is known for this brand. Turn it off in system settings.</string>
     <string name="cc_status_power_save_hint_unknown">The super power save state could not be read. Check again.</string>
+    <string name="cc_status_power_save_tile_blocked">Tile blocked</string>
+    <string name="cc_status_power_save_tile_present">Tile still present</string>
+    <string name="cc_status_power_save_needs_permission">ADB permission needed</string>
+    <string name="cc_status_power_save_guard_off">Keep-alive off</string>
+    <string name="cc_status_power_save_no_tile">No tile found</string>
+    <string name="cc_status_power_save_hint_tile_present">The super power save tile is still in quick settings. The keep-alive will remove it again; if it keeps coming back, check the ADB permission and the guard service.</string>
+    <string name="cc_status_power_save_hint_needs_permission">Reinstall with the install script, or run adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS on a computer, then check again.</string>
+    <string name="cc_status_power_save_hint_guard_off">The keep-alive service is not running, so quick settings can add the tile back. Open the app again.</string>
+    <string name="cc_status_power_save_hint_no_tile">This system does not expose a super power save tile under a known name. If super power save can still be turned on in system settings, turn it off there.</string>
     <string name="cc_status_background_popup_hint">Some phones stop a background app from opening the guard. Allow background pop-ups for PlanYourTV in the system settings.</string>
     <string name="cc_status_background_popup_open">Background pop-up settings</string>
     <string name="cc_status_background_popup_query">Background pop-ups</string>
@@ -230,6 +249,10 @@
     <string name="move_hint">Use the arrows to move · Press OK when done</string>
     <string name="move_hint_touch">Use the arrows or tap a spot to move · Press OK or tap the app when done</string>
     <string name="policy_lock_move_hint">Arrows choose a spot · OK moves · Hold OK makes a folder · BACK cancels</string>
+    <string name="policy_desktop_search_hint">Search apps</string>
+    <string name="policy_desktop_search_empty">No apps found</string>
+    <string name="policy_desktop_search_clear">Clear search</string>
+    <string name="policy_desktop_search_close">Close search</string>
 
     <string name="hidden_title">Hidden Apps</string>
     <string name="hidden_hint">Select an app to put it back on Home</string>

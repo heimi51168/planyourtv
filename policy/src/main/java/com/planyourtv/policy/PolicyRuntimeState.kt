@@ -28,7 +28,7 @@ data class SessionSnapshot(
     val planDeadlineEpochMs: Long = 0L,
     val wallDeadlineEpochMs: Long = 0L,
     val pausedAtEpochMs: Long = 0L,
-    /** Why the session is paused; screen-off wins over an unlimited app in front. */
+    /** Why the session is paused. Only screen-off pauses a session; the other value is legacy. */
     val pauseReason: SessionPauseReason? = null,
     val checkpointWallMs: Long = 0L,
     val checkpointElapsedMs: Long = 0L,
@@ -44,11 +44,18 @@ data class SessionSnapshot(
     val restAfterSeconds: Long = 0L,
     /** V45 parent-started session outside the child plan; never writes the daily ledger. */
     val outsidePlan: Boolean = false,
+    /** Terminal unlock route and cloud member, reported on rule usage events. */
+    val route: UnlockRoute? = null,
+    val usageMemberId: Long = 0L,
 )
 
 enum class SessionPhase { ACTIVE, PAUSED }
 
-/** Why an active session stopped consuming budget. Recovery/restore leaves this null. */
+/**
+ * Why an active session stopped consuming budget. Recovery/restore leaves this null.
+ * [UNLIMITED_APP] is a legacy snapshot value from builds that froze a session behind an
+ * unlimited app; the current runtime never produces it (only screen-off pauses).
+ */
 enum class SessionPauseReason { SCREEN_OFF, UNLIMITED_APP }
 
 /**

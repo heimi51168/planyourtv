@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.planyourtv.policy.quiz.QuizItem
 import com.planyourtv.quiz.QuizVisualAssetStore
@@ -85,6 +86,34 @@ internal fun quizVisualWidth(item: QuizItem, height: Dp, maxWidth: Dp = 380.dp):
     val rich = item.visual?.rich ?: return 0.dp
     val ratio = rich.width.toFloat() / rich.height.toFloat()
     return (height * ratio).coerceIn(160.dp, maxWidth)
+}
+
+/**
+ * The answers keep at least this width beside the TV figure. A figure question
+ * is answered by inspecting the picture, so the figure gets every dp the row
+ * can spare and the options give way up to this line.
+ */
+private val QuizOptionsMinWidth = 300.dp
+
+/**
+ * TV exam layout: the figure fills the body height and grows its width with
+ * it, instead of the old 190/200dp band that left most of the row empty. The
+ * answers keep [QuizOptionsMinWidth]; a very wide figure stops at that line
+ * and keeps its own aspect ratio rather than being stretched. Phones keep
+ * their own sizing and never call this.
+ */
+internal fun quizVisualSize(
+    item: QuizItem,
+    availableHeight: Dp,
+    availableWidth: Dp,
+    gap: Dp = 16.dp,
+): DpSize {
+    val rich = item.visual?.rich ?: return DpSize(0.dp, 0.dp)
+    val ratio = rich.width.toFloat() / rich.height.toFloat()
+    if (ratio <= 0f) return DpSize(0.dp, 0.dp)
+    val maxWidth = (availableWidth - QuizOptionsMinWidth - gap).coerceAtLeast(0.dp)
+    val height = minOf(availableHeight, maxWidth / ratio)
+    return DpSize(height * ratio, height)
 }
 
 /**

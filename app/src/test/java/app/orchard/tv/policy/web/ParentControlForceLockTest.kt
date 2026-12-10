@@ -257,4 +257,33 @@ class ParentControlForceLockTest {
             actions.getJSONObject("takeOver").getString("reason"),
         )
     }
+
+    @Test
+    fun forceLockIsAvailableWhileTemporarilyUnlocked() {
+        LocalPolicyRuntime.beginParentOverride(60_000L)
+        assertEquals(GuardStatus.PARENT_OVERRIDE, LocalPolicyRuntime.state.value.guardState)
+
+        val actions = ParentControlActions.statusJson().getJSONObject("actions")
+        assertTrue(actions.getJSONObject("forceLock").getBoolean("enabled"))
+        assertEquals("OK", actions.getJSONObject("forceLock").getString("reason"))
+
+        val applied = handle(
+            forceBody("force-lock-override-0001", 10),
+            sensitiveToken = forceToken(),
+        )
+        assertTrue(applied.ok)
+        assertEquals("FORCE_LOCK_APPLIED", applied.code)
+        assertTrue(LocalPolicyRuntime.state.value.forceLocked)
+        // The stronger lock ends the temporary unlock and never restores it.
+        assertEquals(GuardStatus.ENFORCING, LocalPolicyRuntime.state.value.guardState)
+        assertFalse(LocalPolicyRuntime.isTemporaryUnlocked())
+
+        val cancelled = handle(
+            body("CANCEL_FORCE_LOCK", "force-lock-override-0002"),
+            sensitiveToken = forceToken(),
+        )
+        assertEquals("FORCE_LOCK_CANCELLED", cancelled.code)
+        assertEquals(GuardStatus.ENFORCING, LocalPolicyRuntime.state.value.guardState)
+        assertFalse(LocalPolicyRuntime.isTemporaryUnlocked())
+    }
 }

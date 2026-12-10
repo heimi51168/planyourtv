@@ -19,7 +19,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
@@ -37,14 +36,16 @@ import kotlinx.coroutines.launch
 
 /**
  * PHONE-SEAM: the child desktop on the phone shell, arranged by the finger. The tiles, folders
- * and store are the TV dock's ([LockDockTiles], [LockDockData]); only the input differs: holding
- * an icon picks it up, it follows the finger, a release on another tile folds the two into a
- * folder (or into the folder there) and any other release takes the nearest slot. A folder opens
- * as Home's card ([PhoneFolderPopup]); holding a child and carrying it out moves it onto the
- * desktop.
+ * and arrangement are the TV dock's ([LockDockTiles], [LockDockData]); only the input differs:
+ * holding an icon picks it up, it follows the finger, a release on another tile folds the two
+ * into a folder (or into the folder there) and any other release takes the nearest slot. A
+ * folder opens as Home's card ([PhoneFolderPopup]); holding a child and carrying it out moves it
+ * onto the desktop.
  *
- * This is Home's phone drag state machine ([HomeScreen]) applied to the child desktop's own
- * store: Home's parent arrangement is never read or written here.
+ * This is Home's phone drag state machine ([HomeScreen]) applied to the same Home arrangement
+ * the launcher and the session desktop draw, so a move made here is the move the owner sees
+ * after a temporary unlock. The policy still decides which apps are drawn: the tiles come from
+ * [LockDockData], already filtered to the member's configured lists.
  */
 @Composable
 internal fun PhoneLockDesktop(
@@ -58,15 +59,18 @@ internal fun PhoneLockDesktop(
     onStudyAppSelected: (AppEntry, Rect?) -> Unit,
     onUnlimitedAppFocused: (AppEntry) -> Unit,
     onUnlimitedAppSelected: (AppEntry, Rect?) -> Unit,
+    /** A folder tile owns the dock's focus now, by its store key (a keyboard or remote on a pad). */
+    onFolderFocused: (String) -> Unit = {},
     /** False while a modal sheet owns the screen; keeps every tile out of touch and focus. */
     interactive: Boolean = true,
     /** False while an action message uses the line under the dock, so a name cannot overlap it. */
     showNames: Boolean = true,
+    /** True while the bottom search box is out: the tiles end at the box's top edge. */
+    searchBarVisible: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val items = data.items
     if (items.isEmpty()) return
-    val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -111,6 +115,9 @@ internal fun PhoneLockDesktop(
         }
     }
 
+    /** [folderExit], but one-way for the gesture: once the card is left it stays left. */
+    val folderAway = derivedStateOf { folderExit.value || state.folderLeft }
+
     /** The nearest tile under [center], skipping the fixed actions, which never move. */
     fun nearestTileIndex(center: Offset): Int {
         var best = -1
@@ -130,35 +137,32 @@ internal fun PhoneLockDesktop(
     }
 
     /**
-     * The tile a release would fold into, or -1. The lifted icon is judged first and the finger
-     * second, as on Home: the user aims the icon they see, while a fingertip usually holds the
-     * tile below its centre. Fixed actions never take a tile; a folder tile only ever moves.
+     * The tile a release would fold into, or -1. A fold needs the lifted icon to sit on the
+     * target icon ([PhoneLayout.mergeOverlapFraction]): releasing anywhere on a tile's cell
+     * (icon and name) used to group the two, which made an app dragged out of a folder fold into
+     * a neighbour by accident (owner report, 2026-12-05). Anything short of that is a plain move
+     * to the nearest tile. Fixed actions never take a tile; a folder tile only ever moves.
      */
-    fun folderTargetAt(finger: Offset): Int {
+    fun folderTargetAt(): Int {
         val fromFolder = state.dragFolderId
         if (fromFolder == null) {
             val dragged = items.firstOrNull { it.key == state.dragKey }
             if (dragged is LockDockItem.FolderItem) return -1
-        } else if (!folderExit.value) {
-            // The finger is still over the card: the tiles under it are not the drop's target.
+        } else if (!folderAway.value) {
+            // The icon has not left the card yet: the tiles under it are not the drop's target.
             return -1
         }
-        val probes = arrayOf(
-            Offset(state.dragPos.x + tileWpx / 2f, state.dragPos.y + tileHpx / 2f),
-            finger,
-        )
-        for (probe in probes) {
-            val to = nearestTileIndex(probe)
-            if (to !in items.indices) continue
-            val item = items[to]
-            if (!item.enabled) continue
-            // A drag within the desktop never folds a tile into its own slot; an icon out of a
-            // folder may land on any tile except the folder it came from, which is a return.
-            if (fromFolder == null && to == state.dragFrom) continue
-            if (fromFolder != null && item.storeKey == fromFolder) continue
-            if (PhoneLayout.fingerOnTile(probe, slotAt(to), tileWpx, cellHpx, slopPx)) return to
-        }
-        return -1
+        val centre = Offset(state.dragPos.x + tileWpx / 2f, state.dragPos.y + tileHpx / 2f)
+        val to = nearestTileIndex(centre)
+        if (to !in items.indices) return -1
+        val item = items[to]
+        if (!item.enabled) return -1
+        // A drag within the desktop never folds a tile into its own slot; an icon out of a
+        // folder may land on any tile except the folder it came from, which is a return.
+        if (fromFolder == null && to == state.dragFrom) return -1
+        if (fromFolder != null && item.storeKey == fromFolder) return -1
+        val overlap = PhoneLayout.iconOverlapFraction(state.dragPos, slotAt(to), tileWpx, tileHpx)
+        return if (overlap >= PhoneLayout.mergeOverlapFraction) to else -1
     }
 
     /** Whether the finger lines up with a row of tiles; edge scrolling leaves such a row alone. */
@@ -171,8 +175,6 @@ internal fun PhoneLockDesktop(
         return false
     }
 
-    fun folderName(target: AppEntry): String = lockDockFolderName(context, data.store, target)
-
     fun clearDrag() {
         state.dragKey = null
         state.dragFrom = -1
@@ -180,6 +182,7 @@ internal fun PhoneLockDesktop(
         state.dragGhost = null
         state.dragFolderId = null
         state.mergeHover = -1
+        state.folderLeft = false
     }
 
     /** Puts the picked-up icon back where it came from, without dropping it anywhere. */
@@ -194,7 +197,7 @@ internal fun PhoneLockDesktop(
     }
 
     /** The tile a release would fold into right now; the release decides, this only previews. */
-    val mergeTarget = folderTargetAt(fingerNow())
+    val mergeTarget = folderTargetAt()
     // The tile under a held icon pops at once; leaving it calls the pop off. Staying 180ms adds
     // the haptic and sound that confirm the two will fold rather than swap.
     LaunchedEffect(state.dragLive, state.dragKey, mergeTarget) {
@@ -270,7 +273,7 @@ internal fun PhoneLockDesktop(
         PhoneMoveLog.i(
             "child end key=${item.key} moved=$moved from=$from pos=${state.dragPos} " +
                 "finger=${fingerNow()} scroll=${state.scroll.value} " +
-                "nearest=${nearestTileIndex(fingerNow())} merge=${folderTargetAt(fingerNow())}",
+                "nearest=${nearestTileIndex(fingerNow())} merge=${folderTargetAt()}",
         )
         val source = item.storeKey ?: run { cancelDrag(); return }
         state.dragLive = false
@@ -279,17 +282,17 @@ internal fun PhoneLockDesktop(
             cancelDrag()
             return
         }
-        val merge = folderTargetAt(fingerNow())
+        val merge = folderTargetAt()
         if (merge in items.indices) {
-            // Let go on a tile: the two fold into a folder (or into the folder there), and the
-            // icon settles onto that tile first so the folder forms where it visibly landed.
+            // Let go with the lifted icon nearly on top of another tile: the two fold into a
+            // folder (or into the folder there), and the icon settles onto that tile first so
+            // the folder forms where it visibly landed.
             val target = items[merge]
             PhoneMoveLog.i("child end merge key=${item.key} onto=${target.key} slot=$merge")
             settle(merge) {
-                val result = data.store.applyDrop(source, null, target, merge = true, ::folderName)
+                data.layout.applyDrop(source, null, target, merge = true)
                 state.dragKey = null
                 state.dragFrom = -1
-                if (result != null && result.changed) state.layoutRevision++
             }
             return
         }
@@ -305,10 +308,9 @@ internal fun PhoneLockDesktop(
         val target = items.getOrNull(to) ?: run { cancelDrag(); return }
         // The grid takes its new order once the icon has settled into the slot under the finger.
         settle(to) {
-            data.store.applyDrop(source, null, target, merge = false, ::folderName)
+            data.layout.applyDrop(source, null, target, merge = false)
             state.dragKey = null
             state.dragFrom = -1
-            state.layoutRevision++
         }
     }
 
@@ -324,6 +326,7 @@ internal fun PhoneLockDesktop(
         state.dragGrab = grab
         state.dragLive = true
         state.mergeHover = -1
+        state.folderLeft = false
         // The popup reports window bounds; the drag lives in the tiles' content coordinates.
         state.dragPos = Offset(bounds.left, bounds.top + state.scroll.value)
         PhoneMoveLog.i(
@@ -372,7 +375,6 @@ internal fun PhoneLockDesktop(
         state.dragFolderId = null
         state.mergeHover = -1
         state.openFolderId = null
-        state.layoutRevision++
     }
 
     fun endFolderDrag(app: AppEntry, moved: Boolean) {
@@ -383,13 +385,15 @@ internal fun PhoneLockDesktop(
         PhoneMoveLog.i(
             "child folder end pkg=${app.packageName} moved=$moved folder=$folderKey " +
                 "pos=${state.dragPos} finger=${fingerNow()} scroll=${state.scroll.value} " +
-                "exit=${folderExit.value} merge=${folderTargetAt(fingerNow())}",
+                "exit=${folderExit.value} merge=${folderTargetAt()}",
         )
         if (!moved) {
             clearDrag()
             return
         }
-        if (!folderExit.value) {
+        if (!folderAway.value) {
+            // The drag never left the card: the drop means "stay". Once it has left, folderAway
+            // stays true, so a release back over the card's old place is an ordinary drop.
             returnFolderDrag(app)
             return
         }
@@ -407,12 +411,12 @@ internal fun PhoneLockDesktop(
             returnFolderDrag(app)
             return
         }
-        val merge = folderTargetAt(finger)
+        val merge = folderTargetAt()
         if (merge in items.indices) {
             // Onto another tile: the folder it makes (or joins) takes the target's slot.
             val target = items[merge]
             settle(merge) {
-                data.store.applyDrop(app.packageName, folderKey, target, merge = true, ::folderName)
+                data.layout.applyDrop(app.packageName, folderKey, target, merge = true)
                 finishFolderDrop()
             }
             return
@@ -425,7 +429,7 @@ internal fun PhoneLockDesktop(
         }
         val target = items[to]
         settle(to) {
-            data.store.applyDrop(app.packageName, folderKey, target, merge = false, ::folderName)
+            data.layout.applyDrop(app.packageName, folderKey, target, merge = false)
             finishFolderDrop()
         }
     }
@@ -452,8 +456,9 @@ internal fun PhoneLockDesktop(
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
             last = now
-            // A drag from the folder may scroll only once it has left the card.
-            val folderBlocked = state.dragFolderId != null && !folderExit.value
+            // A drag from the folder may scroll only once it has left the card; one-way, so the
+            // card's old place no longer blocks after an exit.
+            val folderBlocked = state.dragFolderId != null && !folderAway.value
             // The finger, not the lifted icon: both move together with the scroll.
             val centre = state.dragPos.y + state.dragGrab.y - state.scroll.value
             val direction = when {
@@ -536,7 +541,7 @@ internal fun PhoneLockDesktop(
                         "child move key=${item.key} delta=$delta pos=${state.dragPos} " +
                             "finger=${fingerNow()} scroll=${state.scroll.value} " +
                             "nearest=${nearestTileIndex(fingerNow())} " +
-                            "merge=${folderTargetAt(fingerNow())}"
+                            "merge=${folderTargetAt()}"
                     }
                 } else {
                     PhoneMoveLog.throttled("child-miss-${item.key}", 500) {
@@ -552,52 +557,58 @@ internal fun PhoneLockDesktop(
     }
 
     Box(modifier.fillMaxSize()) {
-        LockDockTiles(
-            items = items,
-            metrics = metrics,
-            state = state,
-            requesters = requesters,
-            firstFocus = spareFocus,
-            startFocus = spareFocus,
-            resetFocus = false,
-            // The folder's card owns the finger while it is open.
-            interactive = interactive && openFolder == null,
-            showNames = showNames && !state.dragging,
-            nameAlways = true,
-            dragKey = state.dragKey,
-            mergeTargetKey = items.getOrNull(state.mergeHover)?.key,
-            dragPosition = { state.dragPos },
-            onFocused = { item ->
-                if (!state.dragging) {
-                    when (item) {
-                        is LockDockItem.Action -> onFocused(item.slot.id)
-                        is LockDockItem.App -> when (item.category) {
-                            LockDockCategory.GATEWAY -> onGatewayAppFocused(item.app)
-                            LockDockCategory.STUDY -> onStudyAppFocused(item.app)
-                            LockDockCategory.UNLIMITED -> onUnlimitedAppFocused(item.app)
+        // PHONE-SEAM: the bottom search box's seat owns the last strip of the screen while the
+        // box is out; the tiles are cut at its top edge (following its slide) instead of being
+        // drawn under the glass, as the phone's own launcher keeps its grid above the box.
+        // Only the tiles are cut: an open folder's card and a carried icon draw whole above.
+        Box(Modifier.fillMaxSize().searchBarContentClip(searchBarVisible)) {
+            LockDockTiles(
+                items = items,
+                metrics = metrics,
+                state = state,
+                requesters = requesters,
+                firstFocus = spareFocus,
+                startFocus = spareFocus,
+                resetFocus = false,
+                // The folder's card owns the finger while it is open.
+                interactive = interactive && openFolder == null,
+                showNames = showNames && !state.dragging,
+                nameAlways = true,
+                dragKey = state.dragKey,
+                mergeTargetKey = items.getOrNull(state.mergeHover)?.key,
+                dragPosition = { state.dragPos },
+                onFocused = { item ->
+                    if (!state.dragging) {
+                        when (item) {
+                            is LockDockItem.Action -> onFocused(item.slot.id)
+                            is LockDockItem.App -> when (item.category) {
+                                LockDockCategory.GATEWAY -> onGatewayAppFocused(item.app)
+                                LockDockCategory.STUDY -> onStudyAppFocused(item.app)
+                                LockDockCategory.UNLIMITED -> onUnlimitedAppFocused(item.app)
+                            }
+                            is LockDockItem.FolderItem -> onFolderFocused(item.folder.key)
                         }
-                        is LockDockItem.FolderItem -> Unit
                     }
-                }
-            },
-            onClick = { item, bounds ->
-                when (item) {
-                    is LockDockItem.Action -> onSelect(item.slot.id)
-                    is LockDockItem.App -> when (item.category) {
-                        LockDockCategory.GATEWAY -> onGatewayAppSelected(item.app)
-                        LockDockCategory.STUDY -> onStudyAppSelected(item.app, bounds)
-                        LockDockCategory.UNLIMITED -> onUnlimitedAppSelected(item.app, bounds)
+                },
+                onClick = { item, bounds ->
+                    when (item) {
+                        is LockDockItem.Action -> onSelect(item.slot.id)
+                        is LockDockItem.App -> when (item.category) {
+                            LockDockCategory.GATEWAY -> onGatewayAppSelected(item.app)
+                            LockDockCategory.STUDY -> onStudyAppSelected(item.app, bounds)
+                            LockDockCategory.UNLIMITED -> onUnlimitedAppSelected(item.app, bounds)
+                        }
+                        is LockDockItem.FolderItem -> {
+                            state.folderCardBounds = Rect.Zero
+                            state.openFolderId = item.folder.key
+                        }
                     }
-                    is LockDockItem.FolderItem -> {
-                        state.folderCardBounds = Rect.Zero
-                        state.openFolderId = item.folder.key
-                    }
-                }
-            },
-            // Holding a tile is the finger drag's pickup; AppTile takes the hold on the phone.
-            onLongPress = { _, _ -> },
-            drag = drag,
-        )
+                },
+                // Holding a tile is the finger drag's pickup; AppTile takes the hold on the phone.
+                onLongPress = { _, _ -> },
+                drag = drag,
+            )
+        }
 
         // Kept composed through its exit animation, as Home keeps its popup.
         PhoneFolderPopup(
@@ -610,12 +621,16 @@ internal fun PhoneLockDesktop(
             columns = metrics.columns,
             dragKey = state.dragKey,
             canDrag = openFolder != null && interactive,
-            // The card hides as the drag leaves it and stays hidden until the drop is over; its
-            // content remains composed for the whole gesture.
-            dragHidden = state.dragFolderId != null && (folderExit.value || state.dragKey == null),
+            // The card hides as the drag leaves it and stays hidden until the drop is over —
+            // crossing its old place again must not bring it back. Its content remains
+            // composed for the whole gesture.
+            dragHidden = state.dragFolderId != null && (folderAway.value || state.dragKey == null),
             onDragStart = { app, bounds, grab -> startFolderDrag(app, bounds, grab) },
             onDrag = { app, delta ->
-                if (state.dragKey == app.packageName) state.dragPos += delta
+                if (state.dragKey == app.packageName) {
+                    state.dragPos += delta
+                    if (folderExit.value) state.folderLeft = true
+                }
             },
             onDragEnd = { app, moved -> endFolderDrag(app, moved) },
             onDragCancel = { app -> if (state.dragKey == app.packageName) cancelDrag() },

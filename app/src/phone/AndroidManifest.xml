@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Asked on the status page; the app never requests it as a dialog. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- English read-aloud questions record one clip locally and score it; the TV shells never ask. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:theme="@style/Theme.Aerial.Phone"
@@ -38,6 +40,18 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Aerial.Phone.UninstallProtection"
             tools:replace="android:screenOrientation,android:theme" />
+
+        <!-- PHONE-SEAM: the children-wallpaper page from the lock desktop's Personalize row.
+             It is an activity of its own because the page's viewport units and height media
+             queries only resolve in an activity-hosted WebView (the Compose-hosted attempt
+             reported a zero-height media viewport and collapsed every vh-sized sheet). -->
+        <activity
+            android:name="app.orchard.tv.ui.policy.KidsWallWebActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Aerial.Phone.KidsWall"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
         <service
             android:name="app.orchard.tv.guard.GuardForegroundService"

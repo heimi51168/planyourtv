@@ -2,6 +2,8 @@
 <resources>
     <string name="guard_name">PlanYourTV Home Guard</string>
     <string name="guard_description">Басты экранды өзгертуге болмайтын теледидарларда PlanYourTV-ді басты экран ретінде сақтайды. Экран мазмұнын оқымайды.</string>
+    <string name="esc_back_name">PlanYourTV: пернетақтадан Back</string>
+    <string name="esc_back_description">Басқа қолданбаларда пернетақтадағы Escape пернесін қашықтан басқару пультінің «Артқа» түймесіне айналдырады. Экран мазмұнын оқымайды.</string>
     <string name="guard_channel_name">Қорғаныс күйі</string>
     <string name="guard_channel_description">Жұмыс үстелі қорғанысының фонда жұмыс істеп тұрғанын көрсетеді.</string>
     <string name="guard_notification_title">PlanYourTV қорғанысы жұмыс істеп тұр</string>
@@ -146,11 +148,19 @@
     <string name="cc_status_self_heal_hint">Бұл рұқсат болмаса, жүйе өшірген қорғанысты қолмен қосу қажет.</string>
     <string name="cc_status_usage">Пайдалануға қолжетімділік</string>
     <string name="cc_status_overlay">Басқа қолданбалар үстінде</string>
+    <string name="cc_status_install_apps">Қолданба орнату</string>
+    <string name="cc_status_install_apps_hint">Осы қолданбаны жаңарту және Youxiaobei Orchard орнату үшін қажет.</string>
+    <string name="cc_status_microphone">Микрофон</string>
+    <string name="cc_status_microphone_hint">Ағылшынша дауыстап оқу үшін микрофон қажет. Бұл рұқсат болмаса, бала мұндай сұрақтарға жауап бере алмайды.</string>
     <string name="cc_status_autostart_hint">Қайта жүктеуден кейін қорғанысты сақтау үшін жүйе параметрлерінде осы қолданбаның автозапускына рұқсат беріп, батарея оңтайландыруын өшіріңіз.</string>
     <string name="cc_status_autostart_open">Автозапуск параметрлері</string>
     <string name="cc_status_autostart_failed">Бұл телефонның автозапуск параметрлерін оқу мүмкін болмады; оларды жүйе параметрлерінде қолмен қосыңыз.</string>
     <string name="cc_status_group_home">Жұмыс үстелі және қайта іске қосу</string>
     <string name="cc_status_group_permissions">Рұқсаттар</string>
+    <string name="cc_status_group_extra">Қосымша қорғаныс</string>
+    <string name="cc_status_page_footer">Күй жүйенің ағымдағы параметрлерін көрсетеді. Параметрлер бетінен оралғанда тексеру қайта орындалады.</string>
+    <string name="cc_status_page_manual_steps">Қолмен баптау</string>
+    <string name="cc_status_page_open_failed">Жүйе параметрлерін ашу мүмкін болмады. Оларды «Параметрлер» қолданбасынан қолмен ашыңыз.</string>
     <string name="cc_status_notifications">Хабарламалар</string>
     <string name="cc_status_notifications_hint">Бұл рұқсат болмаса, Android қорғаныс туралы хабарламаны жасырады. Қорғаныстың өзі жұмысын жалғастырады.</string>
     <string name="cc_status_foreground">Фондық қызмет</string>
@@ -171,6 +181,15 @@
     <string name="cc_status_power_save_hint_unverified">Бұл бренд PlanYourTV-де тексерілмеген. Супер қуат үнемдеу режимі қолжетімді болса, оны жүйе параметрлерінде өшіріңіз.</string>
     <string name="cc_status_power_save_hint_unsupported">Бұл бренд үшін қауіпсіз супер қуат үнемдеу бумасы белгісіз. Режимді жүйе параметрлерінде өшіріңіз.</string>
     <string name="cc_status_power_save_hint_unknown">Супер қуат үнемдеу күйін оқу мүмкін болмады. Қайта тексеріңіз.</string>
+    <string name="cc_status_power_save_tile_blocked">Плитка бұғатталды</string>
+    <string name="cc_status_power_save_tile_present">Плитка әлі бар</string>
+    <string name="cc_status_power_save_needs_permission">ADB рұқсаты қажет</string>
+    <string name="cc_status_power_save_guard_off">Қорғаныс іске қосылмаған</string>
+    <string name="cc_status_power_save_no_tile">Плитка табылмады</string>
+    <string name="cc_status_power_save_hint_tile_present">Супер қуат үнемдеу плиткасы әлі де жылдам параметрлерде. Қорғаныс оны қайтадан жояды; егер ол қайталап шықса, ADB рұқсатын және қорғаныс қызметін тексеріңіз.</string>
+    <string name="cc_status_power_save_hint_needs_permission">Орнату скриптімен қайта орнатыңыз немесе компьютерде adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS орындап, қайта тексеріңіз.</string>
+    <string name="cc_status_power_save_hint_guard_off">Қорғаныс қызметі іске қосылмаған, сондықтан плитка жылдам параметрлерге қайта қосылуы мүмкін. Қолданбаны қайта ашыңыз.</string>
+    <string name="cc_status_power_save_hint_no_tile">Бұл жүйеде жылдам параметрлерде белгілі атауы бар супер қуат үнемдеу плиткасы жоқ. Егер режим жүйе параметрлерінде әлі де қосылатын болса, оны сонда өшіріңіз.</string>
     <string name="cc_status_background_popup_hint">Кейбір телефондар фондық қолданбаға қорғанысты ашуға рұқсат бермейді. Жүйе параметрлерінде PlanYourTV-ге фонда ашылуға рұқсат етіңіз.</string>
     <string name="cc_status_background_popup_open">Фондық терезе параметрлері</string>
     <string name="cc_status_background_popup_query">Фонда ашылатын терезелер</string>
@@ -222,6 +241,10 @@
     <string name="move_hint">Жылжыту үшін көрсеткілерді пайдаланыңыз · аяқталғанда OK басыңыз</string>
     <string name="move_hint_touch">Орынды таңдау үшін көрсеткілерді пайдаланыңыз немесе түртіңіз · аяқталғанда OK басыңыз немесе қолданбаны түртіңіз</string>
     <string name="policy_lock_move_hint">Көрсеткілермен орын таңдаңыз · OK жылжытады · OK ұстап тұрсаңыз қалта жасалады · «Артқа» болдырмайды</string>
+    <string name="policy_desktop_search_hint">Қолданбаларды іздеу</string>
+    <string name="policy_desktop_search_empty">Қолданбалар табылмады</string>
+    <string name="policy_desktop_search_clear">Іздеуді тазалау</string>
+    <string name="policy_desktop_search_close">Іздеуді жабу</string>
     <string name="hidden_title">Жасырын қолданбалар</string>
     <string name="hidden_hint">Қолданбаны басты экранға қайтару үшін таңдаңыз</string>
     <string name="hidden_empty">Жасырын қолданбалар жоқ</string>

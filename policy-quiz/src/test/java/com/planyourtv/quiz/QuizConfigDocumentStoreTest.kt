@@ -86,6 +86,18 @@ class QuizConfigDocumentStoreTest {
     }
 
     @Test
+    fun aProfileWithoutPriorQuizDataGetsTheStarterLevelMarker() {
+        val created = core.ensureLocalDocument(now) as QuizDocLoadResult.Ok
+        val local = created.document.extensions.getJSONObject("local")
+        val marker = local.optJSONObject(QuizDefaultLevels.MARKER_KEY)
+        assertNotNull(marker)
+        assertEquals(QuizDefaultLevels.MARKER_VERSION, marker!!.optInt("version", -1))
+        // QuizTestHost has no microphone pipeline, so only the dictation
+        // starter is scheduled for this document.
+        assertFalse(marker.optBoolean("readAloud", true))
+    }
+
+    @Test
     fun legacyConfigAndLevelsMigrateWithoutRewritingOldKeys() {
         val legacyConfig = QuizSessionCodec.encodeConfig(
             QuizConfig(
@@ -122,7 +134,15 @@ class QuizConfigDocumentStoreTest {
         // answerDisplaySec was a total hold; it must never become an extra hold.
         // The migrated config takes the product's 10-second feedback default.
         assertEquals(10, document.rules.feedback.extraHoldSec)
-        assertEquals(30, document.extensions.getJSONObject("local").getInt("legacyAnswerDisplaySec"))
+        assertEquals(
+            30,
+            document.extensions.getJSONObject("local").getInt("legacyAnswerDisplaySec"),
+        )
+        // An upgraded install keeps exactly the levels it already had.
+        assertFalse(
+            document.extensions.getJSONObject("local")
+                .has(QuizDefaultLevels.MARKER_KEY),
+        )
         assertEquals(120, document.reward.profiles.default!!.correctSeconds.easy)
         assertEquals(180, document.reward.profiles.default!!.correctSeconds.medium)
         assertEquals(420, document.reward.profiles.default!!.correctSeconds.hard)

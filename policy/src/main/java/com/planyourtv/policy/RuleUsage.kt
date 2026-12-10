@@ -34,11 +34,20 @@ data class RuleUsageEvent(
     val templateVersion: Long,
     val accessMode: RuleUsageAccessMode = RuleUsageAccessMode.ALL_VALID_APP,
     val appScopeHash: String = "",
+    /**
+     * Entertainment unlock route; null for hosted fruit exchanges and manual sessions, which
+     * the backend settles on its own. Non-null marks terminal-side accounting only.
+     */
+    val route: UnlockRoute? = null,
+    /** Cloud member the session belongs to; required when [route] is set. */
+    val memberId: Long = 0L,
     /** Filled by [RuleUsageQueue]; the reporter sends batches in this order. */
     val seq: Long = 0L,
 ) {
     init {
         require(sessionId.isNotBlank() && sessionId.length <= 64) { "invalid sessionId" }
+        require(memberId >= 0) { "memberId must not be negative" }
+        require(route == null || memberId > 0) { "route events need a memberId" }
         require(usageDate.matches(DATE_PATTERN)) { "invalid usageDate" }
         require(startedAtEpochMs > 0) { "startedAtEpochMs must be positive" }
         require(plannedSeconds >= 0) { "plannedSeconds must not be negative" }

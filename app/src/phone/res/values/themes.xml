@@ -8,4 +8,22 @@
     <style name="Theme.Aerial.Phone" parent="@style/Theme.Aerial">
         <item name="android:windowFullscreen">false</item>
     </style>
+
+    <!-- PHONE-SEAM: the in-app children-wallpaper page (KidsWallWebActivity) is the browser view
+         the QR opens — a white page under white system bars. It must be a light platform theme:
+         WebView reports prefers-color-scheme from the app theme, and Theme.Aerial (Theme.Device)
+         is dark, which flipped the page to its dark palette even on a light-mode phone. The
+         parent app shows this same page from Theme.AppCompat.Light; a DeviceDefault.Light parent
+         is the same signal without pulling AppCompat into this module. Light bar icons are
+         applied in the activity: android:windowLightStatusBar is API 23 and
+         windowLightNavigationBar is API 27, so they cannot live in a values/ style with
+         minSdk 21. -->
+    <style name="Theme.Aerial.Phone.KidsWall" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
 </resources>

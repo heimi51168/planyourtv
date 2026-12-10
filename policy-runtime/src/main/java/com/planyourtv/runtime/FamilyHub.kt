@@ -12,6 +12,7 @@ import com.planyourtv.policy.FamilyMigration
 import com.planyourtv.policy.FamilyMigrationResult
 import com.planyourtv.policy.FamilyStore
 import com.planyourtv.policy.LegacyFamilySource
+import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalRuleSets
 import com.planyourtv.policy.SubjectProvisioning
 import com.planyourtv.policy.MemberPin
@@ -282,6 +283,81 @@ object FamilyHub {
             updatedAt = now,
         )
         return subjectStore.saveConfig(document)
+    }
+
+    /**
+     * A non-active member's config read/write (parent Web per-member editor, 2026-12-10).
+     *
+     * The parent Web edits one member at a time, independent of the TV's active pointer. A
+     * sibling's document is read/written directly: the active runtime is not reloaded, no
+     * policy epoch is bumped and no running session or study round is touched. Switching to
+     * that member later reloads the document through
+     * [com.planyourtv.runtime.LocalPolicyRuntime.reloadActiveSubject].
+     *
+     * Missing/corrupt documents are explicit errors, never synthesized here. The active
+     * member must keep using the runtime write path so app-scope changes stay live.
+     */
+    enum class SubjectConfigResult {
+        OK,
+        NOT_READY,
+        UNKNOWN_MEMBER,
+        CONFIG_UNAVAILABLE,
+        STATE_CHANGED,
+        INVALID_RULES,
+        ACTIVE_SUBJECT,
+        FAILED,
+    }
+
+    /** The member's config document; null when not an active member or missing/corrupt. */
+    @Synchronized
+    fun configOf(userId: String): SubjectConfigDocument? {
+        val current = _state.value
+        if (!current.ready) return null
+        val member = current.members.firstOrNull {
+            it.userId == userId && it.status == MemberStatus.ACTIVE
+        } ?: return null
+        val subjectStore = subjects ?: return null
+        return (subjectStore.loadConfig(SubjectRef(current.familyId, member.userId))
+            as? FamilyDecode.Success)?.value
+    }
+
+    /**
+     * Saves an inactive member's rule sets. Active writes must go through the runtime so the
+     * running session, rest cursor and epoch keep their existing side effects; this method
+     * returns [SubjectConfigResult.ACTIVE_SUBJECT] in that case and the caller re-routes.
+     */
+    @Synchronized
+    fun saveSubjectRules(
+        userId: String,
+        newRules: LocalRules,
+        expectedRevision: Long,
+    ): SubjectConfigResult {
+        val current = _state.value
+        if (!current.ready) return SubjectConfigResult.NOT_READY
+        val member = current.members.firstOrNull {
+            it.userId == userId && it.status == MemberStatus.ACTIVE
+        } ?: return SubjectConfigResult.UNKNOWN_MEMBER
+        if (member.userId == current.activeUserId) return SubjectConfigResult.ACTIVE_SUBJECT
+        val subjectStore = subjects ?: return SubjectConfigResult.NOT_READY
+        val existing = when (val decoded = subjectStore.loadConfig(
+            SubjectRef(current.familyId, member.userId),
+        )) {
+            is FamilyDecode.Success -> decoded.value
+            else -> return SubjectConfigResult.CONFIG_UNAVAILABLE
+        }
+        if (expectedRevision >= 0L && existing.revision != expectedRevision) {
+            return SubjectConfigResult.STATE_CHANGED
+        }
+        val normalized = newRules.normalized()
+        if (!normalized.isUsable) return SubjectConfigResult.INVALID_RULES
+        val document = existing.copy(
+            revision = existing.revision + 1L,
+            ruleSets = existing.ruleSets.withRules(normalized),
+            updatedAt = System.currentTimeMillis(),
+        )
+        if (!subjectStore.saveConfig(document)) return SubjectConfigResult.FAILED
+        Log.i(TAG, "subject rules saved userId=${member.userId} revision=${document.revision}")
+        return SubjectConfigResult.OK
     }
 
     @Synchronized

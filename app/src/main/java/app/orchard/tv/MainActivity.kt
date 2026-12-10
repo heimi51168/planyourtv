@@ -105,6 +105,8 @@ import app.orchard.tv.system.WhaleyCecSwitch
 import app.orchard.tv.system.Diagnostics
 import app.orchard.tv.system.MissingClipboard
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.system.escapeAsBack
+import app.orchard.tv.system.pressForLift
 import app.orchard.tv.system.NetKind
 import app.orchard.tv.system.SystemProbe
 import app.orchard.tv.system.HisenseSources
@@ -488,6 +490,12 @@ class MainActivity : ComponentActivity() {
         // strip above the wallpaper once the status bar is hidden. The TV branch below is
         // unchanged: the desktop still runs edge-to-edge with every system bar hidden.
         if (ProductTraits.isPhone) {
+            // PHONE-SEAM: the desktop search is the app's only text field. The manifest keeps
+            // adjustNothing for the TV, where no field ever asks for a keyboard; on the phone,
+            // adjustResize shrinks the window while the IME is up, so the search field and its
+            // results stay above the keyboard. No imePadding is added in the search overlay:
+            // the window already resizes, and padding by the inset too would double the gap.
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             if (Build.VERSION.SDK_INT >= 28) {
                 val attrs = window.attributes
                 attrs.layoutInDisplayCutoutMode =
@@ -947,6 +955,9 @@ class MainActivity : ComponentActivity() {
     /** Keys whose press reached Aerial and which have not been lifted yet; see dispatchKeyEvent. */
     private val keysDown = HashSet<Int>()
 
+    /** The downTime of the last Escape press seen here; a lift without one gets its press back. */
+    private var escapeDownAt = Long.MIN_VALUE
+
     /**
      * Until when every key only finishes waking the screensaver. An IR remote can send one press as
      * two (TCL MT5879: a Down that woke it, then another that moved focus into the grid); Xiaomi's
@@ -1056,7 +1067,11 @@ class MainActivity : ComponentActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(rawEvent: KeyEvent): Boolean {
+        // A physical keyboard's Escape plays the remote's Back on every page.
+        val escaping = rawEvent.keyCode == KeyEvent.KEYCODE_ESCAPE
+        if (escaping && rawEvent.action == KeyEvent.ACTION_DOWN) escapeDownAt = rawEvent.downTime
+        val event = rawEvent.escapeAsBack()
         if (locked) return super.dispatchKeyEvent(event)
         if (event.keyCode == dreamWokeKey) {
             DiagLog.i("key ${KeyEvent.keyCodeToString(event.keyCode)} #${event.repeatCount} is the rest of the press that woke the dream")
@@ -1102,6 +1117,11 @@ class MainActivity : ComponentActivity() {
         if (event.eventTime < maxOf(wakeQuietUntil, dreamWokeAt + WAKE_QUIET_MS)) {
             DiagLog.i("key ${KeyEvent.keyCodeToString(event.keyCode)} right after waking, ignored")
             return true
+        }
+        // The input method takes Escape's press and leaves its lift here alone; hand the pages
+        // the press too, before the lift, so Back is tracked just as the remote's is.
+        if (escaping && rawEvent.action == KeyEvent.ACTION_UP && escapeDownAt != rawEvent.downTime) {
+            super.dispatchKeyEvent(event.pressForLift())
         }
         return super.dispatchKeyEvent(event)
     }

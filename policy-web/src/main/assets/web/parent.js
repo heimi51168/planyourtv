@@ -106,6 +106,7 @@
       avatarCropProcessing: "正在处理照片…",
       avatarCropFailed: "这张图片无法用作头像，请换一张试试",
       memberNotFound: "没有找到这个成员",
+      memberConfigUnavailable: "这位用户的配置还没初始化，请先在电视上切换到该成员一次",
       familyNotReady: "成员资料暂不可用",
       avatarDad: "爸爸",
       avatarMom: "妈妈",
@@ -398,6 +399,7 @@
       saved: "已保存",
       savedNextSession: "已保存，下一次计时生效",
       savedAppScope: "应用范围已保存，立即生效",
+      savedForMember: "已保存；电视切换到这位用户后生效",
       savedQuiz: "答题设置已保存",
       savedSystemEntry: "卸载入口设置已保存",
       savedSource: "来源入口已保存",
@@ -528,6 +530,7 @@
       introVideoUse: "设为片头",
       introVideoHevc: "此电视无法解码 H.265/HEVC；请转换为 H.264 后重试",
       introVideoUnsupportedCodec: "此电视无法解码该视频编码；请转换为 H.264 后重试",
+      introVideoBadOrientationPhone: "手机壁纸需要竖屏视频，请上传 9:16（高大于宽）的视频",
       mediaPageTitle: "儿童模式壁纸",
       mediaCurrentTitle: "当前选择",
       mediaRoleQuiz: "答题闯关片头",
@@ -778,6 +781,7 @@
       avatarCropProcessing: "Processing photo…",
       avatarCropFailed: "This photo cannot be used as an avatar. Try another one.",
       memberNotFound: "Member not found",
+      memberConfigUnavailable: "This member's configuration is not initialized yet. Switch the TV to this member once first.",
       familyNotReady: "Member profiles are not available yet",
       avatarDad: "Dad",
       avatarMom: "Mom",
@@ -1070,6 +1074,7 @@
       saved: "Saved",
       savedNextSession: "Saved; it applies to the next session",
       savedAppScope: "App scope saved and active now",
+      savedForMember: "Saved; it applies when the TV switches to this user",
       savedQuiz: "Quiz setting saved",
       savedSystemEntry: "Uninstall entry setting saved",
       savedSource: "Source entries saved",
@@ -1200,6 +1205,7 @@
       introVideoUse: "Use as intro",
       introVideoHevc: "This TV cannot decode H.265/HEVC; convert it to H.264 and retry.",
       introVideoUnsupportedCodec: "This TV cannot decode this video codec; convert it to H.264 and retry.",
+      introVideoBadOrientationPhone: "Phone wallpapers need a portrait video; upload a 9:16 clip (taller than wide)",
       mediaPageTitle: "Child-mode wallpapers",
       mediaCurrentTitle: "Current selection",
       mediaRoleQuiz: "Quiz intro",
@@ -1450,6 +1456,7 @@
       avatarCropProcessing: "Обработка фото…",
       avatarCropFailed: "Это фото не подходит для аватара. Попробуйте другое.",
       memberNotFound: "Участник не найден",
+      memberConfigUnavailable: "Конфигурация этого участника ещё не создана. Переключите ТВ на этого участника один раз.",
       familyNotReady: "Профили участников пока недоступны",
       avatarDad: "Папа",
       avatarMom: "Мама",
@@ -1742,6 +1749,7 @@
       saved: "Сохранено",
       savedNextSession: "Сохранено; начнёт действовать со следующего сеанса",
       savedAppScope: "Список приложений сохранён и действует сразу",
+      savedForMember: "Сохранено; применится после переключения ТВ на этого пользователя",
       savedQuiz: "Настройка тестов сохранена",
       savedSystemEntry: "Настройка пунктов удаления сохранена",
       savedSource: "Пункты источников сохранены",
@@ -1872,6 +1880,7 @@
       introVideoUse: "Использовать",
       introVideoHevc: "Этот ТВ не может декодировать H.265/HEVC; преобразуйте видео в H.264 и повторите.",
       introVideoUnsupportedCodec: "Этот ТВ не может декодировать этот видеокодек; преобразуйте видео в H.264 и повторите.",
+      introVideoBadOrientationPhone: "Для обоев телефона нужно вертикальное видео; загрузите ролик 9:16 (высота больше ширины)",
       mediaPageTitle: "Обои детского режима",
       mediaCurrentTitle: "Текущий выбор",
       mediaRoleQuiz: "Вступление теста",
@@ -2122,6 +2131,7 @@
       avatarCropProcessing: "Обробка фото…",
       avatarCropFailed: "Це фото не підходить для аватара. Спробуйте інше.",
       memberNotFound: "Учасника не знайдено",
+      memberConfigUnavailable: "Конфігурація цього користувача ще не створена. Перемкніть ТБ на цього користувача один раз.",
       familyNotReady: "Профілі учасників поки недоступні",
       avatarDad: "Тато",
       avatarMom: "Мама",
@@ -2414,6 +2424,7 @@
       saved: "Збережено",
       savedNextSession: "Збережено; почне діяти з наступного сеансу",
       savedAppScope: "Список застосунків збережено й діє одразу",
+      savedForMember: "Збережено; застосується після перемикання ТБ на цього користувача",
       savedQuiz: "Налаштування тестів збережено",
       savedSystemEntry: "Налаштування пунктів видалення збережено",
       savedSource: "Пункти джерел збережено",
@@ -2544,6 +2555,7 @@
       introVideoUse: "Використати",
       introVideoHevc: "Цей ТБ не може декодувати H.265/HEVC; перетворіть відео на H.264 і повторіть.",
       introVideoUnsupportedCodec: "Цей ТБ не може декодувати цей відеокодек; перетворіть відео на H.264 і повторіть.",
+      introVideoBadOrientationPhone: "Для шпалер телефона потрібне вертикальне відео; завантажте відео 9:16 (висота більша за ширину)",
       mediaPageTitle: "Шпалери дитячого режиму",
       mediaCurrentTitle: "Поточний вибір",
       mediaRoleQuiz: "Вступ тесту",
@@ -2794,6 +2806,7 @@
       avatarCropProcessing: "Фото өңделуде…",
       avatarCropFailed: "Бұл фото аватарға жарамайды. Басқасын таңдап көріңіз.",
       memberNotFound: "Мүше табылмады",
+      memberConfigUnavailable: "Бұл мүшенің конфигурациясы әлі жасалмаған. ТВ-ні осы мүшеге бір рет ауыстырыңыз.",
       familyNotReady: "Мүше профильдері әзірге қолжетімсіз",
       avatarDad: "Әке",
       avatarMom: "Ана",
@@ -3086,6 +3099,7 @@
       saved: "Сақталды",
       savedNextSession: "Сақталды; келесі сеанстан бастап қолданылады",
       savedAppScope: "Қолданбалар тізімі сақталды және бірден қолданылады",
+      savedForMember: "Сақталды; ТВ осы пайдаланушыға ауысқанда қолданылады",
       savedQuiz: "Тест баптауы сақталды",
       savedSystemEntry: "Жою сілтемелерінің параметрі сақталды",
       savedSource: "Дереккөз жазбалары сақталды",
@@ -3216,6 +3230,7 @@
       introVideoUse: "Қолдану",
       introVideoHevc: "Бұл ТВ H.265/HEVC декодтай алмайды; бейнені H.264 етіп түрлендіріп, қайталаңыз.",
       introVideoUnsupportedCodec: "Бұл ТВ бұл бейне кодын декодтай алмайды; бейнені H.264 етіп түрлендіріп, қайталаңыз.",
+      introVideoBadOrientationPhone: "Телефон тұсқағазына тік бейне қажет; 9:16 (биіктігі енінен үлкен) бейнені жүктеңіз",
       mediaPageTitle: "Бала режимінің тұсқағаздары",
       mediaCurrentTitle: "Ағымдағы таңдау",
       mediaRoleQuiz: "Тест кіріспесі",
@@ -3435,9 +3450,10 @@
       systemConfigTitle: "系统配置",
       userOnTv: "电视当前：{name}",
       userNoMember: "还没有家庭成员",
-      memberHeaderSubtitle: "{member} · 电视当前：{name}",
-      userSiblingNote: "正在查看「{name}」。把电视切换到这位用户后，可在这里修改 TA 的时间、计时和壁纸。",
+      memberHeaderSubtitle: "{member}",
+      userSiblingNote: "正在配置「{name}」。保存后，电视切换到这位用户时生效。",
       userActiveNote: "这些设置只影响「{name}」；电视同一时间只按一个成员计时。",
+      userSubjectLoadFailed: "切换编辑对象后加载失败，请重新选择成员或刷新页面。",
       userSwitchAction: "切换",
       userPinLabel: "用户密码",
       userPinHint: "6 位数字",
@@ -3480,17 +3496,14 @@
       controlManualLeadPinless: "“用户配置需要输入密码”已关闭，本次不再要求设备管理员密码。电视将立即开始计时。",
       controlManualPinRestored: "“用户配置需要输入密码”已重新开启，请重新打开单次计时并输入设备管理员密码。",
       userConfigPinSaved: "用户配置的设备管理员密码要求已更新",
-      userSwitchTo: "切换到当前用户",
-      userSwitchEnabled: "电视将使用「{name}」",
-      userSwitchDisabled: "电视当前用户",
-      userSwitchConfirm: "切换到「{name}」？",
-      userSwitchTimerWarning: "切换电视到「{name}」会停掉电视正在使用中的用户的计时，确认继续吗？",
       memberSwitched: "已切换",
       tvBusy: "电视正在使用，暂时不能切换",
       userTimeDisabled: "切到电视当前成员后可修改",
       systemAiHint: "模型与密钥",
       systemSpeech: "语音播报",
       systemSpeechHint: "答题朗读开关、来源与音色",
+      systemReadAloud: "英语朗读评分",
+      systemReadAloudHint: "腾讯云口语评测密钥",
       systemGroupFamilyTv: "家庭与电视",
       systemGroupParent: "家长与内容",
       systemGroupAccount: "更新与账号",
@@ -3503,7 +3516,7 @@
       systemDevice: "设备状态",
       systemDeviceHint: "权限、系统与内存",
       systemEntries: "入口显示",
-      systemEntriesHint: "输入源与答题入口",
+      systemEntriesHint: "电视桌面输入源入口",
       systemAppsUninstall: "系统应用与卸载",
       showUninstallEntry: "显示卸载入口",
       showUninstallEntryHint: "关闭时，儿童模式会隐藏设置、安全、应用管理和应用市场，桌面应用菜单也不显示「应用信息」「卸载」。开启后孩子可以打开这些入口；时间规则、其他应用的应用范围和答题规则不受影响。",
@@ -3514,7 +3527,7 @@
       keepHidden: "保持关闭",
       systemUpdates: "软件更新",
       systemUpdatesHint: "自动更新与当前版本",
-      entriesPageHint: "这些开关只影响电视上的入口，不改变已设定的规则。",
+      entriesPageHint: "这个开关只影响电视上的入口，不改变已设定的规则。",
       familyPageHint: "点成员可修改称呼、年级和头像；新增成员从空白开始。",
       memberGradeLabel: "年级",
       memberSemesterLabel: "册次",
@@ -3531,9 +3544,10 @@
       systemConfigTitle: "System settings",
       userOnTv: "On TV now: {name}",
       userNoMember: "No family members yet",
-      memberHeaderSubtitle: "{member} · On TV: {name}",
-      userSiblingNote: "Viewing {name}. Switch the TV to this user to edit their time, timer or wallpaper here.",
+      memberHeaderSubtitle: "{member}",
+      userSiblingNote: "Editing {name}. Saved changes apply when the TV switches to this user.",
       userActiveNote: "These settings apply only to {name}; the TV enforces one member at a time.",
+      userSubjectLoadFailed: "Could not load the selected member. Pick the member again or reload the page.",
       userSwitchAction: "Switch",
       userPinLabel: "User password",
       userPinHint: "6 digits",
@@ -3576,17 +3590,14 @@
       controlManualLeadPinless: "“Require password for user settings” is off, so this timer does not ask for the device admin password. The TV will start immediately.",
       controlManualPinRestored: "“Require password for user settings” was turned back on. Reopen the one-time timer and enter the device admin password.",
       userConfigPinSaved: "User settings device admin password requirement updated",
-      userSwitchTo: "Switch to this user",
-      userSwitchEnabled: "The TV will use {name}",
-      userSwitchDisabled: "Current TV user",
-      userSwitchConfirm: "Switch to {name}?",
-      userSwitchTimerWarning: "Switching the TV to {name} will stop the timer of the user currently using it. Continue?",
       memberSwitched: "Switched",
       tvBusy: "The TV is in use; try again later",
       userTimeDisabled: "Switch to the TV's current member to edit",
       systemAiHint: "Models & keys",
       systemSpeech: "Read aloud",
       systemSpeechHint: "Quiz reading switch, source and voice",
+      systemReadAloud: "English read-aloud scoring",
+      systemReadAloudHint: "Tencent Cloud SOE key",
       systemGroupFamilyTv: "Family & TV",
       systemGroupParent: "Parent & content",
       systemGroupAccount: "Updates & account",
@@ -3599,7 +3610,7 @@
       systemDevice: "Device status",
       systemDeviceHint: "Permissions, system and memory",
       systemEntries: "Entry visibility",
-      systemEntriesHint: "Input sources and quiz entry",
+      systemEntriesHint: "TV input source entries",
       systemAppsUninstall: "System apps & uninstall",
       showUninstallEntry: "Show uninstall entries",
       showUninstallEntryHint: "When off, child mode hides Settings, security, app management and the app market, and the app menu omits App info and Uninstall. When on, the child can open them and may uninstall PlanYourTV or other apps; time rules, the scope of other apps and quiz rules are unchanged.",
@@ -3610,7 +3621,7 @@
       keepHidden: "Keep off",
       systemUpdates: "Software update",
       systemUpdatesHint: "Automatic updates and current version",
-      entriesPageHint: "These switches only change TV entry points; saved rules stay as they are.",
+      entriesPageHint: "This switch only changes a TV entry point; saved rules stay as they are.",
       familyPageHint: "Tap a member to change the name, grade or avatar; a new member starts empty.",
       memberGradeLabel: "Grade",
       memberSemesterLabel: "Semester",
@@ -3627,9 +3638,10 @@
       systemConfigTitle: "Системные настройки",
       userOnTv: "Сейчас на ТВ: {name}",
       userNoMember: "Пока нет членов семьи",
-      memberHeaderSubtitle: "{member} · Сейчас на ТВ: {name}",
-      userSiblingNote: "Открыты настройки «{name}». Переключите ТВ на этого участника, чтобы менять его время, таймер и обои здесь.",
+      memberHeaderSubtitle: "{member}",
+      userSiblingNote: "Настраивается «{name}». Сохранённые изменения применятся после переключения ТВ на этого участника.",
       userActiveNote: "Настройки относятся только к «{name}»; ТВ соблюдает правила одного члена.",
+      userSubjectLoadFailed: "Не удалось загрузить выбранного участника. Выберите его снова или обновите страницу.",
       userSwitchAction: "Сменить",
       userPinLabel: "Пароль пользователя",
       userPinHint: "6 цифр",
@@ -3672,17 +3684,14 @@
       controlManualLeadPinless: "«Требовать пароль для настроек пользователя» выключено, поэтому этот таймер не запрашивает пароль администратора устройства. Телевизор начнёт сразу.",
       controlManualPinRestored: "«Требовать пароль для настроек пользователя» снова включено. Откройте разовый таймер заново и введите пароль администратора устройства.",
       userConfigPinSaved: "Требование пароля администратора устройства для настроек обновлено",
-      userSwitchTo: "Переключить на этого пользователя",
-      userSwitchEnabled: "ТВ будет использовать {name}",
-      userSwitchDisabled: "Текущий пользователь ТВ",
-      userSwitchConfirm: "Переключить на {name}?",
-      userSwitchTimerWarning: "Переключение ТВ на {name} остановит таймер пользователя, который сейчас пользуется телевизором. Продолжить?",
       memberSwitched: "Переключено",
       tvBusy: "ТВ используется; повторите позже",
       userTimeDisabled: "Переключитесь на текущего члена ТВ",
       systemAiHint: "Модели и ключи",
       systemSpeech: "Озвучивание",
       systemSpeechHint: "Переключатель чтения, источник и голос",
+      systemReadAloud: "Оценка чтения вслух",
+      systemReadAloudHint: "Ключ Tencent Cloud SOE",
       systemGroupFamilyTv: "Семья и ТВ",
       systemGroupParent: "Родитель и контент",
       systemGroupAccount: "Обновления и аккаунт",
@@ -3695,7 +3704,7 @@
       systemDevice: "Состояние устройства",
       systemDeviceHint: "Разрешения, система и память",
       systemEntries: "Видимость входов",
-      systemEntriesHint: "Источники ТВ и вход в тесты",
+      systemEntriesHint: "Входы источников ТВ",
       systemAppsUninstall: "Системные приложения и удаление",
       showUninstallEntry: "Показывать пункты удаления",
       showUninstallEntryHint: "Если выключено, детский режим скрывает «Настройки», безопасность, управление приложениями и магазин приложений, а в меню приложения нет «О приложении» и «Удалить». Если включено, ребёнок сможет открыть эти пункты и удалить PlanYourTV или другие приложения; правила времени, список других приложений и правила тестов не меняются.",
@@ -3706,7 +3715,7 @@
       keepHidden: "Оставить выключенным",
       systemUpdates: "Обновление ПО",
       systemUpdatesHint: "Автообновление и текущая версия",
-      entriesPageHint: "Эти переключатели меняют только входы на ТВ; сохранённые правила не меняются.",
+      entriesPageHint: "Этот переключатель меняет только вход на ТВ; сохранённые правила не меняются.",
       familyPageHint: "Нажмите на члена, чтобы изменить имя, класс или аватар; новый член начинается с пустых настроек.",
       memberGradeLabel: "Класс",
       memberSemesterLabel: "Полугодие",
@@ -3723,9 +3732,10 @@
       systemConfigTitle: "Системні налаштування",
       userOnTv: "Зараз на ТБ: {name}",
       userNoMember: "Ще немає членів родини",
-      memberHeaderSubtitle: "{member} · Зараз на ТБ: {name}",
-      userSiblingNote: "Відкрито налаштування «{name}». Перемкніть ТБ на цього учасника, щоб змінювати його час, таймер і шпалери тут.",
+      memberHeaderSubtitle: "{member}",
+      userSiblingNote: "Налаштовується «{name}». Збережені зміни застосуються після перемикання ТБ на цього користувача.",
       userActiveNote: "Ці налаштування стосуються лише «{name}»; ТБ дотримується правил одного учасника.",
+      userSubjectLoadFailed: "Не вдалося завантажити вибраного користувача. Виберіть його знову або оновіть сторінку.",
       userSwitchAction: "Змінити",
       userPinLabel: "Пароль користувача",
       userPinHint: "6 цифр",
@@ -3768,17 +3778,14 @@
       controlManualLeadPinless: "«Потрібен пароль для налаштувань користувача» вимкнено, тому цей таймер не запитує пароль адміністратора пристрою. Телевізор почне одразу.",
       controlManualPinRestored: "«Потрібен пароль для налаштувань користувача» знову ввімкнено. Відкрийте разовий таймер ще раз і введіть пароль адміністратора пристрою.",
       userConfigPinSaved: "Вимогу пароля адміністратора пристрою для налаштувань оновлено",
-      userSwitchTo: "Перемкнути на цього користувача",
-      userSwitchEnabled: "ТБ використовуватиме {name}",
-      userSwitchDisabled: "Поточний користувач ТБ",
-      userSwitchConfirm: "Перемкнути на {name}?",
-      userSwitchTimerWarning: "Перемикання ТБ на {name} зупинить таймер користувача, який зараз користується телевізором. Продовжити?",
       memberSwitched: "Перемкнено",
       tvBusy: "ТБ зараз зайнятий; спробуйте пізніше",
       userTimeDisabled: "Перемкніться на поточного учасника ТБ",
       systemAiHint: "Моделі й ключі",
       systemSpeech: "Озвучення",
       systemSpeechHint: "Перемикач читання, джерело й голос",
+      systemReadAloud: "Оцінювання читання вголос",
+      systemReadAloudHint: "Ключ Tencent Cloud SOE",
       systemGroupFamilyTv: "Родина й ТБ",
       systemGroupParent: "Батьки та вміст",
       systemGroupAccount: "Оновлення й акаунт",
@@ -3791,7 +3798,7 @@
       systemDevice: "Стан пристрою",
       systemDeviceHint: "Дозволи, система й пам'ять",
       systemEntries: "Видимість входів",
-      systemEntriesHint: "Джерела ТБ і вхід у тести",
+      systemEntriesHint: "Входи джерел ТБ",
       systemAppsUninstall: "Системні застосунки й видалення",
       showUninstallEntry: "Показувати пункти видалення",
       showUninstallEntryHint: "Коли вимкнено, дитячий режим приховує «Налаштування», безпеку, керування застосунками та магазин застосунків, а в меню застосунку немає «Про застосунок» і «Видалити». Коли ввімкнено, дитина зможе відкрити ці пункти й видалити PlanYourTV або інші застосунки; правила часу, список інших застосунків і правила тестів не змінюються.",
@@ -3802,7 +3809,7 @@
       keepHidden: "Залишити вимкненим",
       systemUpdates: "Оновлення ПЗ",
       systemUpdatesHint: "Автооновлення й поточна версія",
-      entriesPageHint: "Ці перемикачі змінюють лише входи на ТБ; збережені правила не змінюються.",
+      entriesPageHint: "Цей перемикач змінює лише вхід на ТБ; збережені правила не змінюються.",
       familyPageHint: "Натисніть на учасника, щоб змінити ім'я, клас чи аватар; новий учасник починає з порожніх налаштувань.",
       memberGradeLabel: "Клас",
       memberSemesterLabel: "Семестр",
@@ -3819,9 +3826,10 @@
       systemConfigTitle: "Жүйе параметрлері",
       userOnTv: "Қазір ТВ-де: {name}",
       userNoMember: "Отбасы мүшелері әлі жоқ",
-      memberHeaderSubtitle: "{member} · Қазір ТВ-де: {name}",
-      userSiblingNote: "«{name}» параметрлері ашық. Оның уақытын, таймерін және тұсқағазын осында өзгерту үшін ТВ-ні осы мүшеге ауыстырыңыз.",
+      memberHeaderSubtitle: "{member}",
+      userSiblingNote: "«{name}» параметрлері өңделуде. Сақталған өзгерістер ТВ осы пайдаланушыға ауысқанда қолданылады.",
       userActiveNote: "Бұл параметрлер тек «{name}» үшін; ТВ бір уақытта бір мүшенің ережесін ұстанады.",
+      userSubjectLoadFailed: "Таңдалған мүшені жүктеу мүмкін болмады. Мүшені қайта таңдаңыз немесе бетті жаңартыңыз.",
       userSwitchAction: "Ауыстыру",
       userPinLabel: "Пайдаланушы құпиясөзі",
       userPinHint: "6 цифр",
@@ -3864,17 +3872,14 @@
       controlManualLeadPinless: "«Пайдаланушы параметрлері үшін құпиясөз қажет» өшірілген, сондықтан бұл таймер құрылғы әкімшісінің құпиясөзін сұрамайды. Теледидар бірден басталады.",
       controlManualPinRestored: "«Пайдаланушы параметрлері үшін құпиясөз қажет» қайта қосылды. Бір реттік таймерді қайта ашып, құрылғы әкімшісінің құпиясөзін енгізіңіз.",
       userConfigPinSaved: "Пайдаланушы параметрлері үшін құрылғы әкімшісінің құпиясөз талабы жаңартылды",
-      userSwitchTo: "Осы пайдаланушыға ауысу",
-      userSwitchEnabled: "ТВ {name} пайдаланады",
-      userSwitchDisabled: "ТВ-дегі ағымдағы пайдаланушы",
-      userSwitchConfirm: "{name} пайдаланушысына ауысу керек пе?",
-      userSwitchTimerWarning: "ТВ-ні {name} пайдаланушысына ауыстыру қазір теледидарды пайдаланып отырған пайдаланушының таймерін тоқтатады. Жалғастыру керек пе?",
       memberSwitched: "Ауыстырылды",
       tvBusy: "ТВ қолданыста; кейінірек қайталаңыз",
       userTimeDisabled: "ТВ-дегі ағымдағы мүшеге ауысыңыз",
       systemAiHint: "Модельдер мен кілттер",
       systemSpeech: "Дауыстап оқу",
       systemSpeechHint: "Оқу қосқышы, көзі және дауысы",
+      systemReadAloud: "Дауыстап оқуды бағалау",
+      systemReadAloudHint: "Tencent Cloud SOE кілті",
       systemGroupFamilyTv: "Отбасы және ТВ",
       systemGroupParent: "Ата-ана және мазмұн",
       systemGroupAccount: "Жаңартулар және аккаунт",
@@ -3887,7 +3892,7 @@
       systemDevice: "Құрылғы күйі",
       systemDeviceHint: "Рұқсаттар, жүйе және жады",
       systemEntries: "Кірулердің көрінуі",
-      systemEntriesHint: "ТВ кірістері және тест кіруі",
+      systemEntriesHint: "ТВ кіру көздері",
       systemAppsUninstall: "Жүйелік қолданбалар және жою",
       showUninstallEntry: "Жою сілтемелерін көрсету",
       showUninstallEntryHint: "Өшірулі болса, балалар режимі «Параметрлер», қауіпсіздік, қолданбаларды басқару және қолданбалар дүкенін жасырады, қолданба мәзірінде «Қолданба туралы» және «Жою» болмайды. Қосылса, бала бұл сілтемелерді ашып, PlanYourTV немесе басқа қолданбаларды жоя алады; уақыт ережелері, басқа қолданбалар ауқымы және тест ережелері өзгермейді.",
@@ -3898,7 +3903,7 @@
       keepHidden: "Өшірулі қалдыру",
       systemUpdates: "Бағдарламаны жаңарту",
       systemUpdatesHint: "Автоматты жаңарту және ағымдағы нұсқа",
-      entriesPageHint: "Бұл қосқыштар тек ТВ кірулерін өзгертеді; сақталған ережелер өзгермейді.",
+      entriesPageHint: "Бұл қосқыш тек ТВ кіруін өзгертеді; сақталған ережелер өзгермейді.",
       familyPageHint: "Атын, сыныбын немесе аватарын өзгерту үшін мүшені түртіңіз; жаңа мүше бос параметрлерден басталады.",
       memberGradeLabel: "Сынып",
       memberSemesterLabel: "Жартыжылдық",
@@ -4447,7 +4452,7 @@
       controlForceLockHint: "全屏锁定电视，仅保留时钟、天气和儿童壁纸",
       controlForceLockActive: "剩余 {time} · {clock} 自动解锁",
       controlForceLockReleaseTitle: "解除强制锁屏",
-      controlForceLockSheetLead: "电视会退出本轮答题、专注学习和计时；解除后不会恢复这些进度，只回到普通儿童锁定。",
+      controlForceLockSheetLead: "电视会退出本轮答题、专注学习和计时；如果当前已临时退出儿童模式，会先结束临时退出。解除后不会恢复这些进度，只回到普通儿童锁定。",
       controlForceLockReleaseLead: "电视会立即回到普通儿童锁定。本轮答题、专注和计时已经结束，不会在解除后恢复。",
       controlForceLockDuration: "本次时长",
       controlForceLockStart: "强制锁屏",
@@ -4458,7 +4463,6 @@
       controlForceLockReleaseNoop: "强制锁屏已自动解除",
       controlForceLockNotLocal: "仅本地儿童模式可用",
       controlForceLockChildOff: "请先开启儿童模式",
-      controlForceLockOverride: "请先回到儿童模式",
       controlForceLockSetupRequired: "请先完成儿童模式设置",
       controlForceLockNoPin: "请先设置家长密码",
       controlForceLockInvalidDuration: "时长需为 5–120 分钟",
@@ -4592,7 +4596,7 @@
       controlForceLockHint: "Lock the TV full screen; only the clock, weather and child wallpaper stay",
       controlForceLockActive: "{time} left · unlocks at {clock}",
       controlForceLockReleaseTitle: "Release force lock",
-      controlForceLockSheetLead: "The TV will exit this round of quiz, focus study and timing. Those progress will not resume after release; it returns to the normal child lock.",
+      controlForceLockSheetLead: "The TV will exit this round of quiz, focus study and timing. A temporary child-mode exit also ends first. Those progress will not resume after release; it returns to the normal child lock.",
       controlForceLockReleaseLead: "The TV will return to the normal child lock immediately. This round's quiz, focus study and timing have ended and will not resume.",
       controlForceLockDuration: "Duration",
       controlForceLockStart: "Force lock",
@@ -4603,7 +4607,6 @@
       controlForceLockReleaseNoop: "Force lock ended automatically",
       controlForceLockNotLocal: "Only available in local child mode",
       controlForceLockChildOff: "Turn on child mode first",
-      controlForceLockOverride: "Return to child mode first",
       controlForceLockSetupRequired: "Finish the child mode setup first",
       controlForceLockNoPin: "Set the parent password first",
       controlForceLockInvalidDuration: "Duration must be 5–120 minutes",
@@ -4737,7 +4740,7 @@
       controlForceLockHint: "Заблокировать телевизор на весь экран; останутся только часы, погода и детские обои",
       controlForceLockActive: "Осталось {time} · разблокировка в {clock}",
       controlForceLockReleaseTitle: "Снять принудительную блокировку",
-      controlForceLockSheetLead: "Телевизор выйдет из текущего раунда викторины, фокусной учёбы и таймера. После снятия блокировки этот прогресс не восстановится; телевизор вернётся в обычный детский режим.",
+      controlForceLockSheetLead: "Телевизор выйдет из текущего раунда викторины, фокусной учёбы и таймера. Временный выход из детского режима также сначала завершится. После снятия блокировки этот прогресс не восстановится; телевизор вернётся в обычный детский режим.",
       controlForceLockReleaseLead: "Телевизор сразу вернётся в обычный детский режим. Викторина, фокусная учёба и таймер этого раунда уже завершены и не восстановятся.",
       controlForceLockDuration: "Длительность",
       controlForceLockStart: "Заблокировать",
@@ -4748,7 +4751,6 @@
       controlForceLockReleaseNoop: "Блокировка снята автоматически",
       controlForceLockNotLocal: "Доступно только в локальном детском режиме",
       controlForceLockChildOff: "Сначала включите детский режим",
-      controlForceLockOverride: "Сначала вернитесь в детский режим",
       controlForceLockSetupRequired: "Сначала завершите настройку детского режима",
       controlForceLockNoPin: "Сначала задайте родительский пароль",
       controlForceLockInvalidDuration: "Длительность должна быть от 5 до 120 минут",
@@ -4882,7 +4884,7 @@
       controlForceLockHint: "Заблокувати телевізор на весь екран; залишаться лише годинник, погода й дитячі шпалери",
       controlForceLockActive: "Залишилося {time} · розблокування о {clock}",
       controlForceLockReleaseTitle: "Зняти примусове блокування",
-      controlForceLockSheetLead: "Телевізор вийде з поточного раунду вікторини, фокусного навчання й таймера. Після зняття блокування цей прогрес не відновиться; телевізор повернеться до звичайного дитячого режиму.",
+      controlForceLockSheetLead: "Телевізор вийде з поточного раунду вікторини, фокусного навчання й таймера. Тимчасовий вихід із дитячого режиму також спочатку завершиться. Після зняття блокування цей прогрес не відновиться; телевізор повернеться до звичайного дитячого режиму.",
       controlForceLockReleaseLead: "Телевізор одразу повернеться до звичайного дитячого режиму. Вікторина, фокусне навчання й таймер цього раунду вже завершені й не відновляться.",
       controlForceLockDuration: "Тривалість",
       controlForceLockStart: "Заблокувати",
@@ -4893,7 +4895,6 @@
       controlForceLockReleaseNoop: "Блокування знято автоматично",
       controlForceLockNotLocal: "Доступно лише в локальному дитячому режимі",
       controlForceLockChildOff: "Спочатку увімкніть дитячий режим",
-      controlForceLockOverride: "Спочатку поверніться в дитячий режим",
       controlForceLockSetupRequired: "Спочатку завершіть налаштування дитячого режиму",
       controlForceLockNoPin: "Спочатку задайте батьківський пароль",
       controlForceLockInvalidDuration: "Тривалість має бути від 5 до 120 хвилин",
@@ -5027,7 +5028,7 @@
       controlForceLockHint: "Теледидарды толық экранмен құлыптау; тек сағат, ауа райы және балаға арналған тұсқағаз қалады",
       controlForceLockActive: "{time} қалды · {clock} кезінде ашылады",
       controlForceLockReleaseTitle: "Мәжбүрлі құлыпты ашу",
-      controlForceLockSheetLead: "Теледидар осы раундтағы викторинадан, фокус оқуынан және таймерден шығады. Құлып ашылғаннан кейін бұл прогресс қалпына келмейді; теледидар әдеттегі бала режиміне оралады.",
+      controlForceLockSheetLead: "Теледидар осы раундтағы викторинадан, фокус оқуынан және таймерден шығады. Бала режимінен уақытша шығу да алдымен аяқталады. Құлып ашылғаннан кейін бұл прогресс қалпына келмейді; теледидар әдеттегі бала режиміне оралады.",
       controlForceLockReleaseLead: "Теледидар дереу әдеттегі бала режиміне оралады. Осы раундтағы викторина, фокус оқуы және таймер аяқталды және қалпына келмейді.",
       controlForceLockDuration: "Ұзақтығы",
       controlForceLockStart: "Құлыптау",
@@ -5038,7 +5039,6 @@
       controlForceLockReleaseNoop: "Құлып автоматты түрде ашылды",
       controlForceLockNotLocal: "Тек жергілікті бала режимінде қолжетімді",
       controlForceLockChildOff: "Алдымен бала режимін қосыңыз",
-      controlForceLockOverride: "Алдымен бала режиміне оралыңыз",
       controlForceLockSetupRequired: "Алдымен бала режимін баптауды аяқтаңыз",
       controlForceLockNoPin: "Алдымен ата-ана құпиясөзін орнатыңыз",
       controlForceLockInvalidDuration: "Ұзақтық 5–120 минут аралығында болуы керек",
@@ -5154,6 +5154,7 @@
     SWITCH_PROTECTION_SAVED: "switchProtectionSaved",
     SAVED_NEXT_SESSION: "savedNextSession",
     APP_SCOPE_SAVED: "savedAppScope",
+    SAVED_FOR_MEMBER: "savedForMember",
     QUIZ_ENTRY_SAVED: "savedQuiz",
     SOURCE_SAVED: "savedSource",
     SYSTEM_ENTRY_SAVED: "savedSystemEntry",
@@ -5236,6 +5237,7 @@
     FAMILY_NOT_READY: "familyNotReady",
     SUBJECT_REQUIRED: "memberNotFound",
     SUBJECT_NOT_FOUND: "memberNotFound",
+    SUBJECT_CONFIG_UNAVAILABLE: "memberConfigUnavailable",
     SUBJECT_NAME_INVALID: "memberNameInvalid",
     SUBJECT_AVATAR_INVALID: "memberImageInvalid",
     SUBJECT_AVATAR_EMPTY: "memberImageInvalid",
@@ -5369,6 +5371,10 @@
   let rulesTimer = 0;
   let pendingRules = null;
   let savingRules = false;
+  // True while the snapshot for a newly selected editing member is being loaded. The config
+  // controls stay closed so the previous member's rules can never be edited under the new
+  // member's header.
+  let subjectRefreshPending = false;
   // A cancelled PIN re-verification must not pop the sheet again on its own; the next
   // deliberate edit clears the hold. The release flag defers dropping the proof until the
   // last pending rules write has settled.
@@ -5430,6 +5436,13 @@
   // The quiz page can open a full-page form above the overlay (AI setup, bank manage).
   // Suspending keeps the editor lease and the exact page alive underneath.
   let rootSuspended = false;
+  // The independent kids-wallpaper page reuses this module inside its own document: it
+  // boots straight into the wallpaper page and has no parent tab to go back to.
+  let standalone = false;
+  // The embedding host's action for the page's own back button. A scanned code runs in a
+  // browser and leaves this null; the phone app's WebView supplies it so the bar can close
+  // the page, which has no browser chrome to go back with.
+  let standaloneBack = null;
   let suspendedMode = "user";
   let suspendedSubpage = null;
   let leaseRecovering = false;
@@ -5522,6 +5535,12 @@
     if (code === "PIN_LOCKED") {
       const seconds = Number(error.data && error.data.retryAfterSeconds) || 0;
       return seconds > 0 ? t("pinLockedRetry", { n: seconds }) : t("pinLocked");
+    }
+    // The phone profile accepts only portrait videos, so a landscape clip fails the size or
+    // ratio check. The generic format wording would hide that; the TV shell never rejects a
+    // local upload by ratio and keeps its existing copy.
+    if (code === "INTRO_VIDEO_BAD_RATIO" || code === "INTRO_VIDEO_BAD_RESOLUTION") {
+      return isPhoneDevice() ? t("introVideoBadOrientationPhone") : t("introVideoBadFormat");
     }
     const key = errorKeys[code];
     if (key) return t(key);
@@ -6491,16 +6510,17 @@
    * server is always the authority.
    */
   async function requestUserConfigWrite(path, options, leadKey) {
+    const requestOptions = withEditingSubject(options);
     if (host && snap && snap.userConfigRequirePin === false) {
       try {
-        return await host.request(path, options);
+        return await host.request(path, requestOptions);
       } catch (error) {
         if (!isSensitiveError(error)) throw error;
       }
     }
     return requestWithSensitive(
       path,
-      options,
+      requestOptions,
       "USER_EDIT",
       leadKey || "sensitivePinLeadRules"
     );
@@ -6547,12 +6567,41 @@
 
   // ------------------------------------------------------------------- snapshot / lease
 
-  async function refreshSnapshot() {
-    const data = await host.request("/api/parent/snapshot", {
+  async function refreshSnapshot(retrySubject = true) {
+    const wanted = currentEditingSubjectId();
+    const options = {
       editorToken: editorToken,
       quizAuth: true,
-    });
+    };
+    if (wanted) options.subjectUserId = wanted;
+    let data;
+    try {
+      data = await host.request("/api/parent/snapshot", options);
+    } catch (error) {
+      const code = error && (error.code || error.message);
+      if (retrySubject && wanted && code === "SUBJECT_NOT_FOUND") {
+        // The stored editing member no longer exists (removed in another tab). Reading the
+        // active member is safe; editingContext() then falls back to it as well. Never do
+        // this for a missing config document, which is a real member the parent must see.
+        console.warn("[parent] 编辑对象已不存在，回退读取当前成员");
+        const fallback = await host.request("/api/parent/snapshot", {
+          editorToken: editorToken,
+          quizAuth: true,
+        });
+        if (!fallback || !fallback.snapshot) throw error;
+        adoptSnapshot(fallback.snapshot, Boolean(pendingRules));
+        return snap;
+      }
+      throw error;
+    }
     if (!data || !data.snapshot) throw new Error("INVALID_SNAPSHOT");
+    // The editing member may have changed while this request was in flight. Never paint the
+    // previous member's rules under the new member's header; retry once with the new subject.
+    if (wanted && rootMode === "user" && data.snapshot.editingSubjectId &&
+        String(data.snapshot.editingSubjectId) !== wanted) {
+      if (retrySubject) return refreshSnapshot(false);
+      throw new Error("SUBJECT_CHANGED");
+    }
     // A heartbeat refresh must not visually clobber an unsaved rules draft; the next write
     // carries the refreshed revision and the debounce flush still owns the draft.
     adoptSnapshot(data.snapshot, Boolean(pendingRules));
@@ -6580,12 +6629,15 @@
     if (document.hidden || !rootOpen) return;
     const previous = snap;
     try {
-      const data = await host.request("/api/parent/heartbeat", {
+      const heartbeatOptions = {
         method: "POST",
         body: {},
         editorToken: editorToken,
         quizAuth: true,
-      });
+      };
+      const subject = currentEditingSubjectId();
+      if (subject) heartbeatOptions.subjectUserId = subject;
+      const data = await host.request("/api/parent/heartbeat", heartbeatOptions);
       if (!previous || !snap) {
         await refreshSnapshot();
         render();
@@ -6671,11 +6723,13 @@
     }
     applyStaticText();
     if (!snap) return renderLoading();
-    // The parent backend and TV runtime are still active-member only. Opening a sibling's
-    // time or wallpaper page would silently write to the member the TV is running, so those
-    // pages stay closed until the TV itself switches.
-    if (rootMode === "user" && editingContext().sibling &&
-        (subpage === "time" || subpage === "personalize" || subpage === "apps")) {
+    // The page frame follows the shell: the phone build's wallpapers are 9:16, the TV's are
+    // 16:9. This only flips CSS; every media endpoint and flow stays the same.
+    document.body.classList.toggle("phone-shell", isPhoneDevice());
+    // Time & Apps and the app pickers are per-member config documents and can be edited for
+    // any member. The wallpaper/personalize page still binds to the active member's media
+    // scope, so a sibling's personalize page stays closed until the TV switches.
+    if (rootMode === "user" && editingContext().sibling && subpage === "personalize") {
       subpage = null;
     }
     if (rootMode === "system") {
@@ -6744,9 +6798,31 @@
     };
   }
 
-  function activeMemberName() {
-    const active = familyMembers().find((member) => member.isActive) || familyMembers()[0] || null;
-    return active && active.name ? active.name : "—";
+  /**
+   * The member this page is editing, sent to the server as the subject of every user-config
+   * read/write. Empty means "no subject header": system/control surfaces and the standalone
+   * wallpaper page keep reading the active member.
+   */
+  function currentEditingSubjectId() {
+    if (rootMode !== "user" || standalone) return "";
+    // Trust the picker's id first: it may name a member the current snapshot has not seen
+    // yet (added in another tab). The server validates membership and returns an explicit
+    // error instead of silently editing the active member.
+    const raw = host && typeof host.editingSubjectId === "function"
+      ? String(host.editingSubjectId() || "").trim()
+      : "";
+    if (raw) return raw;
+    if (snap) {
+      const context = editingContext();
+      if (context.member && context.member.userId) return String(context.member.userId);
+    }
+    return "";
+  }
+
+  function withEditingSubject(options) {
+    const subject = currentEditingSubjectId();
+    if (!subject) return options;
+    return Object.assign({}, options || {}, { subjectUserId: subject });
   }
 
   /**
@@ -6771,13 +6847,12 @@
       head.appendChild(el("span", "parent-avatar parent-avatar-head parent-avatar-empty", "?"));
     }
     const copy = el("div", "parent-member-copy");
-    // Same hierarchy as DingTalk: page title on the first line beside the
-    // avatar, the editing member and the TV's current member below it.
+    // The page title and the member being edited. The TV's active member is deliberately not
+    // shown: this page only edits configuration, and the device owns its current user.
     copy.appendChild(el("span", "parent-member-head-name", t("userConfigTitle")));
     copy.appendChild(el("span", "parent-member-head-sub",
       t("memberHeaderSubtitle", {
         member: context.member ? context.member.name : t("userNoMember"),
-        name: activeMemberName(),
       })));
     head.appendChild(copy);
     head.appendChild(el("span", "chevron", "›"));
@@ -6805,45 +6880,24 @@
     const content = el("div", "parent-content parent-more-content");
     content.appendChild(noticeArea());
 
+    if (subjectRefreshPending) {
+      content.appendChild(el("p", "parent-empty", t("loading")));
+      shell.appendChild(content);
+      root.appendChild(shell);
+      controlRefs = null;
+      return;
+    }
+
     content.appendChild(el(
       "p",
       "parent-hint parent-user-note",
       context.sibling
         ? t("userSiblingNote", { name: context.member ? context.member.name : "" })
-        : t("userActiveNote", { name: context.member ? context.member.name : activeMemberName() })
+        : t("userActiveNote", { name: context.member ? context.member.name : "" })
     ));
 
-    // Remote switching shares the TV's own gate: the server refuses while a timer, quiz,
-    // study round or temporary unlock owns the TV, so this row only reflects the active
-    // member and lets the click report "busy" instead of pretending the TV is free.
-    if (context.member) {
-      const isActive = Boolean(context.active &&
-        context.member.userId === context.active.userId);
-      // Highlight the card only while it can actually move the TV to this member. Once the
-      // TV already runs this member, or the server says switching is unavailable, the card
-      // stays a normal row so the tint always means "tap to make this page editable".
-      const canSwitch = !isActive &&
-        Boolean(snap.capabilities && snap.capabilities.canSwitchSubject);
-      const switchCard = el(
-        "div",
-        canSwitch ? "parent-card parent-switch-card is-pending" : "parent-card parent-switch-card"
-      );
-      switchCard.appendChild(row(
-        t("userSwitchTo"),
-        isActive
-          ? t("userSwitchDisabled")
-          : t("userSwitchEnabled", { name: context.member.name || "" }),
-        null,
-        () => confirmRemoteSwitch(context.member),
-        !canSwitch,
-        "parent-row-data"
-      ));
-      content.appendChild(switchCard);
-    }
-
-    // V58 fruit is a member-scoped reward account, not a time rule. Keep it directly below
-    // the TV switch and independent of `blocked`: the parent can credit or spend this
-    // member's fruits whether or not the TV is currently running that member.
+    // V58 fruit is a member-scoped reward account, not a time rule. It is independent of the
+    // TV's active member, so the parent can credit or spend this member's fruits any time.
     content.appendChild(sectionLabel(t("fruitSection")));
     const fruitCard = el("div", "parent-card");
     const fruitMember = context.member;
@@ -6872,12 +6926,12 @@
     }
     content.appendChild(fruitCard);
 
-    const blocked = context.sibling || !context.member;
-    // The timer is short enough to live on this page: a status line and the two actions,
-    // instead of a second-level page the parent has to open first. It only makes sense for
-    // the member the TV is actually running, so a sibling being viewed gets no timer block.
+    // Configuration is edited for whichever member this page targets; only the timer/usage
+    // block stays tied to the TV's active member, because it acts on the running device.
+    const timerBlocked = context.sibling || !context.member;
+    const configBlocked = !context.member;
     let timerRefs = null;
-    if (!blocked) {
+    if (!timerBlocked) {
       content.appendChild(sectionLabel(t("controlTimerSection")));
       const timerStatus = el("p", "parent-more-status");
       const timerDot = el("span", "parent-more-dot");
@@ -6917,69 +6971,27 @@
     card.appendChild(row(
       t("timeAndApps"),
       t("timeAndAppsSummary", { groups: String(dayGroups().length), apps: rulesAppSummary() }),
-      blocked ? t("userTimeDisabled") : null,
+      null,
       enterTimeAndApps,
-      blocked || !(snap.capabilities && snap.capabilities.canEditRules),
+      configBlocked || !(snap.capabilities && snap.capabilities.canEditRules),
       "parent-row-data"
     ));
     content.appendChild(card);
 
     // V45: unlimited apps stay a first-level object but no longer need a summary page of
     // their own. The icons are the entry — one click opens the picker and Save returns here.
-    content.appendChild(renderUnlimitedCard(blocked));
+    content.appendChild(renderUnlimitedCard(configBlocked));
 
-    // A shell without a media center (the phone shell) has no wallpaper page to open.
-    if (capsMediaCenter()) {
-      const personalizeCard = el("div", "parent-card");
-      personalizeCard.appendChild(row(
-        t("personalize"),
-        t("personalizeHint"),
-        mediaSummary(),
-        openPersonalize,
-        blocked
-      ));
-      content.appendChild(personalizeCard);
-    }
+    // The children-mode wallpaper entry was removed from the parent center on 2026-12-08: it now
+    // lives on the TV itself (Kids-mode Control Center → Personalization), which opens a page in
+    // the independent personalization service. The `personalize` subpage below is kept untouched
+    // for history and for shells that still host it; this parent center no longer renders an
+    // entry that opens it.
 
     shell.appendChild(content);
     root.appendChild(shell);
     controlRefs = timerRefs;
     if (controlRefs) paintControl();
-  }
-
-  /** Confirms and moves the TV's active pointer; the selected member is already not active. */
-  function confirmRemoteSwitch(member) {
-    if (!member) return;
-    const name = member.name || "";
-    confirmSheet(
-      t("userSwitchConfirm", { name: name }),
-      t("userSwitchEnabled", { name: name }),
-      t("userSwitchAction"),
-      async () => {
-        const family = snap.family || {};
-        try {
-          const data = await host.request("/api/parent/subjects/activate", {
-            method: "POST",
-            body: {
-              userId: member.userId,
-              expectedActiveEpoch: Number(family.activeEpoch) || 0
-            },
-            editorToken: editorToken,
-            quizAuth: true
-          });
-          if (data && data.snapshot) adoptSnapshot(data.snapshot, false);
-          else await refreshSnapshot();
-          setNotice(successText((data && data.messageKey) || "SUBJECT_SWITCHED"), false);
-          render();
-          if (host.memberProfileChanged) host.memberProfileChanged();
-        } catch (error) {
-          await recoverWrite(error);
-          render();
-        }
-      },
-      t("cancel"),
-      t("userSwitchTimerWarning", { name: name })
-    );
   }
 
   // ------------------------------------------------------------------ V58 fruit ledger
@@ -8162,6 +8174,11 @@
       capsTvSurfaces() ? row(t("systemSpeech"), t("systemSpeechHint"), t("manageAction"), () => {
         if (host && host.openSpeech) host.openSpeech();
       }) : null,
+      // Read-aloud runs on the phone only; the TV answers by remote and has no
+      // microphone. The key page itself still checks the host device kind.
+      isPhoneDevice() ? row(t("systemReadAloud"), t("systemReadAloudHint"), t("manageAction"), () => {
+        if (host && host.openReadAloudKey) host.openReadAloudKey();
+      }) : null,
       // Downloading the parent app only makes sense on the TV shell that shows this QR.
       capsTvSurfaces() ? row(
         t("downloadParentApp"),
@@ -8268,8 +8285,8 @@
     content.appendChild(el("p", "parent-hint", t("entriesPageHint")));
     content.appendChild(sectionLabel(t("tvInputSources")));
     content.appendChild(renderInputSources());
-    content.appendChild(sectionLabel(t("quizChallenge")));
-    content.appendChild(renderQuizChallenge());
+    // 2026-12-11：答题闯关入口开关从家长 Web 隐藏（用户口径：不对外开放、默认关闭）。
+    // renderQuizChallenge() 保留但不再挂载；接口与本机开关行为不变。
     // Uninstall entries stay hidden by default; the backend setting and its enforcement are
     // unchanged, but the switch is no longer exposed as a parent-facing choice.
     shell.appendChild(content);
@@ -10661,10 +10678,8 @@
   async function enterTimeAndApps() {
     if (!snap) return;
     const context = editingContext();
-    if (context.sibling || !context.member) {
-      setNotice(t("userSiblingNote", {
-        name: context.member ? context.member.name : t("userNoMember"),
-      }), true);
+    if (!context.member) {
+      setNotice(t("userNoMember"), true);
       subpage = null;
       render();
       return;
@@ -11062,10 +11077,15 @@
     const scrollTop = root.scrollTop;
     clear(root);
     const shell = el("div", "parent-shell");
-    const bar = barNode(t("mediaPageTitle"), mediaStatusText(), () => {
-      subpage = null;
-      render();
-    });
+    // The standalone page has no parent tab underneath the wallpaper page, so it draws no
+    // back button unless the embedding host supplies one (the phone app's WebView). Its bar
+    // is also the whole page's chrome, so it keeps the title alone: the mode and catalog
+    // counts belong to the parent center, where this page sits under the 用户配置 tab.
+    const bar = barNode(t("mediaPageTitle"), standalone ? null : mediaStatusText(),
+      standalone ? standaloneBack : () => {
+        subpage = null;
+        render();
+      });
     const barState = bar.querySelector(".parent-bar-state");
     if (barState) barState.classList.add("is-media");
     shell.appendChild(bar);
@@ -14642,11 +14662,31 @@
   }
 
   function adoptSnapshot(next, preserveRules) {
-    if (!next) return;
+    if (!next) return false;
+    const wanted = currentEditingSubjectId();
+    if (wanted && rootMode === "user" && next.editingSubjectId &&
+        String(next.editingSubjectId) !== wanted) {
+      const wantedStillExists = Array.isArray(next.members) &&
+        next.members.some((member) =>
+          member && member.userId === wanted && member.status === "ACTIVE");
+      if (wantedStillExists) {
+        // A write landed for the member that was selected before a picker change. Adopting
+        // it would show the old member's rules while the header names the new one.
+        console.warn("[parent] 丢弃过期成员快照:", {
+          wanted: wanted,
+          got: next.editingSubjectId,
+        });
+        return false;
+      }
+      // The editing member was deleted; adopt the roster so editingContext() falls back to
+      // the active member instead of keeping a stale id that the server will reject.
+      console.warn("[parent] 编辑对象已不存在，改用最新快照:", wanted);
+    }
     const pending = preserveRules ? pendingRules : null;
     const localRules = pending || (snap && snap.rules);
     snap = next;
     if (preserveRules && localRules) snap.rules = localRules;
+    return true;
   }
 
   // ---------------------------------------------------------------------- child mode
@@ -15443,7 +15483,6 @@
       case "NOT_LOCAL": return "controlForceLockNotLocal";
       case "SETUP_REQUIRED": return "controlForceLockSetupRequired";
       case "PIN_NOT_SET": return "controlForceLockNoPin";
-      case "PARENT_OVERRIDE": return "controlForceLockOverride";
       case "NOT_READY": return "controlForceLockNotReady";
       case "ALREADY_FORCE_LOCKED": return "controlForceLockActive";
       default: return "controlForceLockHint";
@@ -16131,7 +16170,6 @@
     switch (code) {
       case "NOT_CHILD_MODE": return t("controlForceLockChildOff");
       case "NOT_LOCAL": return t("controlForceLockNotLocal");
-      case "PARENT_OVERRIDE": return t("controlForceLockOverride");
       case "SETUP_REQUIRED": return t("controlForceLockSetupRequired");
       case "PIN_NOT_SET": return t("controlForceLockNoPin");
       case "INVALID_DURATION": return t("controlForceLockInvalidDuration");
@@ -16707,6 +16745,12 @@
       event.preventDefault();
       return;
     }
+    // The standalone page hides its root only by closing the browser; Escape must not
+    // blank a page the parent reached by scanning a code.
+    if (standalone) {
+      event.preventDefault();
+      return;
+    }
     confirmClose();
     event.preventDefault();
   }
@@ -16760,12 +16804,75 @@
     if (!rootOpen || rootSuspended || rootMode !== "user") return;
     subpage = null;
     clearNotices();
+    // A debounced draft belongs to the previous member; drop it before the new snapshot
+    // arrives so it can never be written to the newly selected member.
+    if (rulesTimer) {
+      clearTimeout(rulesTimer);
+      rulesTimer = 0;
+    }
+    pendingRules = null;
+    rulesHold = false;
+    subjectRefreshPending = true;
     render();
+    refreshSnapshot().then(() => {
+      subjectRefreshPending = false;
+      render();
+    }).catch((error) => {
+      // Keep the controls closed: the previous member's rules must not be edited under the
+      // newly selected member's header. The picker stays available to choose another member.
+      console.error("[parent] 切换编辑对象后加载失败:", error);
+      setNotice(t("userSubjectLoadFailed"), true);
+      render();
+    });
+  }
+
+  /**
+   * Boots this module straight into the wallpaper page for the independent kids-wallpaper
+   * service. That page has its own per-scan session and no parent PIN or editor lease, so
+   * it supplies the host callbacks, the first media snapshot and its language directly.
+   */
+  function openKidsWall(h, media, langTag) {
+    if (!h) return;
+    const root = $(ROOT_ID);
+    if (!root) throw new Error("KIDS_WALL_ROOT_MISSING");
+    host = h;
+    bootstrap = { gate: null };
+    lang = LANGS.includes(langTag) ? langTag : "zh";
+    gate = {
+      status: "READY",
+      mode: typeof h.gateMode === "function" ? h.gateMode() : "LOCAL",
+    };
+    standalone = true;
+    standaloneBack = typeof h.back === "function" ? h.back : null;
+    rootMode = "user";
+    rootOpen = true;
+    rootSuspended = false;
+    subpage = "personalize";
+    personalizeView = "library";
+    personalizeLoading = !media;
+    personalizeRefreshing = false;
+    mediaKind = "video";
+    mediaSource = "cloud";
+    audioSource = "cloud";
+    // Every request on this page is authorized by the session id in its address; the host
+    // adapter answers the media routes directly. The sentinel only satisfies the page's
+    // "there is an editor" checks.
+    editorToken = "kidswall";
+    const kind = typeof h.deviceKind === "function" ? String(h.deviceKind() || "") : "";
+    snap = { media: media || {}, capabilities: kind ? { deviceKind: kind } : {} };
+    lastActiveElement = document.activeElement;
+    root.classList.remove("hidden");
+    document.body.classList.add("modal-open", "parent-open");
+    clearNotices();
+    render();
+    window.scrollTo({ top: 0 });
+    refreshMediaPage(false);
   }
 
   window.ParentCenterUI = {
     init: init,
     open: open,
+    openKidsWall: openKidsWall,
     openUser: openUser,
     openSystem: openSystem,
     openControl: openControl,

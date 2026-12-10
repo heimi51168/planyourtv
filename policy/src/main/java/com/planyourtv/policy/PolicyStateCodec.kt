@@ -159,6 +159,8 @@ object PolicyStateCodec {
         .put("templateVersion", templateVersion)
         .put("restAfter", restAfterSeconds)
         .put("outsidePlan", outsidePlan)
+        .put("route", route?.name ?: JSONObject.NULL)
+        .put("usageMemberId", usageMemberId)
 
     private fun JSONObject.toSession(): SessionSnapshot? {
         val sessionId = optString("sessionId", "")
@@ -175,6 +177,13 @@ object PolicyStateCodec {
             runCatching { SessionPauseReason.valueOf(it) }.getOrNull()
         }
         if (stringOrNull("pauseReason") != null && pauseReason == null) return null
+        val route = stringOrNull("route")?.let {
+            runCatching { UnlockRoute.valueOf(it) }.getOrNull()
+        }
+        if (stringOrNull("route") != null && route == null) return null
+        val usageMemberId = optLong("usageMemberId", 0L)
+        if (usageMemberId < 0L) return null
+        if (route != null && usageMemberId <= 0L) return null
         val total = optLong("total", 0L)
         val remaining = optLong("remaining", -1L)
         if (total <= 0L || remaining < 0L || remaining > total) return null
@@ -206,6 +215,8 @@ object PolicyStateCodec {
             templateVersion = optLong("templateVersion", 0L),
             restAfterSeconds = optLong("restAfter", 0L),
             outsidePlan = optBoolean("outsidePlan", false),
+            route = route,
+            usageMemberId = usageMemberId,
         )
     }
 

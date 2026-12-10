@@ -64,6 +64,9 @@ internal fun PolicyDigitPad(
                         onClick = { onDigit(digit) },
                         focusRequester = if (digit == '1') firstFocus else null,
                         width = 74.dp,
+                        // A keypad cell is a grid cell, not a text action: it keeps its
+                        // footprint so the columns stay aligned.
+                        compactPill = false,
                     )
                 }
             }
@@ -75,6 +78,7 @@ internal fun PolicyDigitPad(
                     onClick = onLeftKey,
                     width = 74.dp,
                     labelStyle = Type.Headline.copy(fontSize = 13.sp),
+                    compactPill = false,
                 )
             } else {
                 Spacer(Modifier.width(74.dp).height(48.dp))
@@ -83,11 +87,13 @@ internal fun PolicyDigitPad(
                 label = "0",
                 onClick = { onDigit('0') },
                 width = 74.dp,
+                compactPill = false,
             )
             LockButton(
                 label = stringResource(R.string.policy_delete),
                 onClick = onErase,
                 width = 74.dp,
+                compactPill = false,
             )
         }
     }

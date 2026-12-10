@@ -7,13 +7,19 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.orchard.tv.MainActivity
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.phone.compat.QsTileGuard
 import app.orchard.tv.system.DiagLog
 
 /**
@@ -28,24 +34,80 @@ import app.orchard.tv.system.DiagLog
  * declared in src/phone/AndroidManifest.xml alone.
  */
 class GuardForegroundService : Service() {
+    private val enforceHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Re-applies the quick-settings tile removal while the process is alive. The content observer
+     * is the prompt path (the editor writes the setting and the tile disappears seconds later);
+     * the periodic sweep covers a missed or coalesced callback and a settings provider restart.
+     */
+    private val periodicEnforce = object : Runnable {
+        override fun run() {
+            QsTileGuard.enforce(this@GuardForegroundService, "periodic")
+            enforceHandler.postDelayed(this, TILE_GUARD_INTERVAL_MS)
+        }
+    }
+
+    private val enforceOnChange = Runnable {
+        QsTileGuard.enforce(this@GuardForegroundService, "settings-change")
+    }
+
+    private val tileObserver = object : ContentObserver(enforceHandler) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            enforceHandler.removeCallbacks(enforceOnChange)
+            enforceHandler.postDelayed(enforceOnChange, TILE_GUARD_DEBOUNCE_MS)
+        }
+    }
+
+    private var tileGuardStarted = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         running = true
         startForegroundCompat()
+        startTileGuard()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Also runs after START_STICKY restarts the process: the notification belongs to this
         // process and has to be posted again.
         startForegroundCompat()
+        startTileGuard()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        stopTileGuard()
         running = false
         super.onDestroy()
+    }
+
+    private fun startTileGuard() {
+        if (tileGuardStarted) return
+        tileGuardStarted = true
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(QsTileGuard.SETTING_KEY),
+                false,
+                tileObserver,
+            )
+        }.onFailure { DiagLog.e("QS tile observer not registered", it) }
+        DiagLog.i(
+            "QS tile guard started; removedBefore=${QsTileGuard.removedBefore(this)} " +
+                "tokens=${QsTileGuard.removedTokens(this).joinToString(",")}",
+        )
+        QsTileGuard.enforce(this, "service-start")
+        enforceHandler.postDelayed(periodicEnforce, TILE_GUARD_INTERVAL_MS)
+    }
+
+    private fun stopTileGuard() {
+        if (!tileGuardStarted) return
+        tileGuardStarted = false
+        enforceHandler.removeCallbacksAndMessages(null)
+        runCatching { contentResolver.unregisterContentObserver(tileObserver) }
+            .onFailure { DiagLog.e("QS tile observer not unregistered", it) }
     }
 
     private fun startForegroundCompat() {
@@ -93,6 +155,8 @@ class GuardForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "guard_status"
         private const val NOTIFICATION_ID = 0x4755
+        private const val TILE_GUARD_INTERVAL_MS = 10_000L
+        private const val TILE_GUARD_DEBOUNCE_MS = 300L
 
         @Volatile
         private var running = false

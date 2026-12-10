@@ -815,6 +815,44 @@ fun backgroundMusicIsChosenPerMemberAndDeletedForEveryone() {
     }
 
     @Test
+    fun downloadedCloudFilmCanOpenTheQuizAndTheWallpaperWhateverItsCatalogueRole() {
+        // The portrait catalogue marks its films as wallpaper-only. 2026-12-10: the quiz
+        // intro and the wallpaper accept the same material, so that field no longer gates
+        // either slot on this device.
+        val film = officialVideo("official:cloud-film", durationMs = 12_000)
+        PolicyVideoLibrary.installMemberScope { "usr_a" }
+        prefs().edit().putInt("media_schema", 1).commit()
+
+        assertTrue(
+            PolicyVideoLibrary.capabilityRoles(context, film)
+                .containsAll(PolicyVideoRole.entries),
+        )
+        assertEquals(
+            PolicyVideoLibrary.EditResult.Ok,
+            PolicyVideoLibrary.saveQuizIntroFor(context, film, false, "", "usr_a"),
+        )
+        assertEquals(
+            PolicyVideoLibrary.EditResult.Ok,
+            PolicyVideoLibrary.selectFor(
+                context,
+                setOf(PolicyVideoRole.LOCK_WALLPAPER),
+                film,
+                "usr_a",
+            ),
+        )
+        val intro = PolicyVideoLibrary.quizIntroFor(context, "usr_a")
+        assertEquals(PolicyMediaKind.VIDEO, intro.visual?.kind)
+        assertTrue(intro.visual?.uri?.path?.contains("cloud-film") == true)
+
+        val snapshot = PolicyVideoLibrary.snapshot(context, autoRefreshCatalog = false)
+        val items = snapshot.getJSONArray("items")
+        val item = (0 until items.length()).map { items.getJSONObject(it) }
+            .first { it.getString("id") == film }
+        val capabilities = item.getJSONArray("capabilityRoles")
+        assertTrue((0 until capabilities.length()).any { capabilities.getString(it) == "quiz" })
+    }
+
+    @Test
     fun quizIntroRejectsAnEnabledSwitchWithoutItsAudio() {
         val picture = localImage()
         val music = localAudio("intro.mp3")
@@ -909,7 +947,8 @@ fun backgroundMusicIsChosenPerMemberAndDeletedForEveryone() {
         File(dir, "info.json").writeText(
             """
             {"kind":"video","name":"$id.mp4","durationMs":$durationMs,
-             "width":1920,"height":1080,"hasAudio":$hasAudio,"createdAt":1}
+             "width":${PolicyMediaProfile.imageWidth},"height":${PolicyMediaProfile.imageHeight},
+             "hasAudio":$hasAudio,"createdAt":1}
             """.trimIndent(),
         )
         return id
@@ -924,7 +963,8 @@ fun backgroundMusicIsChosenPerMemberAndDeletedForEveryone() {
         File(dir, "info.json").writeText(
             """
             {"kind":"image","name":"$id.jpg","durationMs":0,
-             "width":1920,"height":1080,"hasAudio":false,"createdAt":1}
+             "width":${PolicyMediaProfile.imageWidth},"height":${PolicyMediaProfile.imageHeight},
+             "hasAudio":false,"createdAt":1}
             """.trimIndent(),
         )
         return id
@@ -939,8 +979,26 @@ fun backgroundMusicIsChosenPerMemberAndDeletedForEveryone() {
         File(dir, "info.json").writeText(
             """
             {"id":"$id","kind":"image","name":"Cloud picture","nameEn":"Cloud picture",
-             "roles":["lock"],"width":1920,"height":1080,"bytes":${bytes.size},
+             "roles":["lock"],"width":${PolicyMediaProfile.imageWidth},
+             "height":${PolicyMediaProfile.imageHeight},"bytes":${bytes.size},
              "sha256":"${"b".repeat(64)}","downloadedAt":1}
+            """.trimIndent(),
+        )
+        return id
+    }
+
+    /** A complete downloaded official film; the manifest still lists it as lock-only. */
+    private fun officialVideo(id: String, durationMs: Long): String {
+        val dir = File(File(context.filesDir, "policy-videos/official"), id.removePrefix("official:"))
+        check(dir.mkdirs())
+        val bytes = byteArrayOf(0, 0, 0, 1)
+        File(dir, "video.mp4").writeBytes(bytes)
+        File(dir, "info.json").writeText(
+            """
+            {"id":"$id","kind":"video","name":"Cloud film","nameEn":"Cloud film",
+             "roles":["lock"],"durationMs":$durationMs,"width":${PolicyMediaProfile.imageWidth},
+             "height":${PolicyMediaProfile.imageHeight},"fps":30,"bytes":${bytes.size},
+             "sha256":"${"c".repeat(64)}","hasAudio":false,"downloadedAt":1}
             """.trimIndent(),
         )
         return id

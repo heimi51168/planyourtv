@@ -79,17 +79,36 @@ enum class PowerSaveSupport(val id: String) {
  *
  * [packages] are the packages whose hidden/disabled state removes the vendor's super-power-save
  * entry. [verifiedOn] is a human-readable list of the device/ROM combinations that were measured;
- * it must be non-empty for [PowerSaveSupport.VERIFIED]. [reason] explains a candidate or
- * unsupported profile to the user without exposing package names, and [manualSteps] is the
- * fallback path that needs no ADB.
+ * it must be non-empty for [PowerSaveSupport.VERIFIED]. [models] pins a verified profile to the
+ * exact `Build.MODEL` values that were measured, so another model of the same brand stays
+ * read-only. [reason] explains a candidate or unsupported profile to the user without exposing
+ * package names, and [manualSteps] is the fallback path that needs no ADB.
  */
 data class VendorPowerSave(
     val support: PowerSaveSupport,
     val packages: List<String>,
     val verifiedOn: List<String>,
+    val models: List<String>,
     val reason: String?,
     val manualSteps: List<String>,
-)
+) {
+    /**
+     * The support level that applies to [model]. A verified profile is only verified on the
+     * measured models; every other model of the same vendor falls back to the read-only
+     * candidate behaviour instead of acting on an unmeasured package list.
+     */
+    fun effectiveSupport(model: String?): PowerSaveSupport {
+        if (support != PowerSaveSupport.VERIFIED) return support
+        val normalized = model?.trim().orEmpty()
+        return if (normalized.isNotEmpty() &&
+            models.any { it.equals(normalized, ignoreCase = true) }
+        ) {
+            PowerSaveSupport.VERIFIED
+        } else {
+            PowerSaveSupport.CANDIDATE
+        }
+    }
+}
 
 /**
  * Everything the app knows about one vendor. Adding a brand normally means adding an entry to

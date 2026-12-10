@@ -110,6 +110,12 @@ object PolicyRuntime {
     /** Packages that stay blocked in APPS mode even if the grant includes them (AI assistants). */
     private var accessBlocklist: Set<String> = emptySet()
     /**
+     * Product-level, always-on package blocklist (voice assistants). It is deliberately separate
+     * from [accessBlocklist]: the cloud grant is replaced on every config poll and [readSession]
+     * clears the cloud blocklist, while this policy must survive until the next app start.
+     */
+    private var productBlocklist: Set<String> = emptySet()
+    /**
      * Child study mode entered from the lock screen. It is not a session and never charges the
      * grant: while set, only the cloud study list stays launchable. Memory only, like PAUSED.
      */
@@ -201,6 +207,7 @@ object PolicyRuntime {
             readSession()
             readDeviceNo()
             readRemotePolicy()
+            readCloudIdentity()
             storageLoaded = true
         }
         // A cloud install keeps the legacy first-run default so the binding screen can finish.
@@ -443,11 +450,16 @@ object PolicyRuntime {
             accessPolicy.enabled
 
     /** Desktop presentation filter; non-ACTIVE/PAUSED keeps the full list. */
-    fun allowsPackage(packageName: String): Boolean = when {
-        isStudyMode() ->
-            packageName in studyPackages() && packageName !in accessBlocklist
-        !isAppScopeActive() -> true
-        else -> accessPolicy.isAllowed(packageName) && packageName !in accessBlocklist
+    fun allowsPackage(packageName: String): Boolean {
+        // A product blocklist is a device-level restriction, not a session scope: keep it even
+        // on the lock desktop, during study mode, and when no grant is active.
+        if (packageName in productBlocklist) return false
+        return when {
+            isStudyMode() ->
+                packageName in studyPackages() && packageName !in accessBlocklist
+            !isAppScopeActive() -> true
+            else -> accessPolicy.isAllowed(packageName) && packageName !in accessBlocklist
+        }
     }
 
     /** True when the current grant means "all apps" rather than a specific list. */
@@ -477,18 +489,27 @@ object PolicyRuntime {
     }
 
     fun shouldBlock(context: Context, packageName: String): Boolean {
+        if (packageName == context.packageName) return false
+        if (packageName in productBlocklist) return true
         if (isStudyMode()) {
-            return packageName != context.packageName &&
-                (packageName in accessBlocklist || packageName !in studyPackages())
+            return packageName in accessBlocklist || packageName !in studyPackages()
         }
         return isAppScopeActive() &&
-            packageName != context.packageName &&
             (packageName in accessBlocklist || !accessPolicy.isAllowed(packageName))
     }
 
     fun setAccessBlocklist(packages: Set<String>) {
         accessBlocklist = packages
         publish()
+    }
+
+    /**
+     * Installs the always-on product blocklist. Called once at app startup by the voice-assistant
+     * policy loader; it does not write any session or grant state.
+     */
+    fun setProductBlocklist(packages: Set<String>) {
+        productBlocklist = packages
+        if (started) publish()
     }
 
     /** True while HomeGuard should keep dragging foreground apps back to Aerial. */
@@ -651,6 +672,9 @@ object PolicyRuntime {
         bound = true
         cloudNeedsGrant = true
         bindingDeferred = false
+        // A newly confirmed binding must not show the previous family's cached member while the
+        // first snapshot is in flight. The next config poll repopulates the cache.
+        clearCloudIdentity()
         // A bound cloud TV is guarded until a grant starts; do not leave it on an unlocked Home.
         guardState = GuardStatus.ENFORCING
         TvStore.putBoolean(PolicyKeys.BOUND, true)
@@ -684,11 +708,12 @@ object PolicyRuntime {
         notifyPolicyChanged()
     }
 
-    /** A new owner must never inherit the previous binding's rule mirror. */
+    /** A new owner must never inherit the previous binding's rule mirror or cloud identity. */
     private fun clearRemotePolicyMirror() {
         remotePolicySnapshot = null
         _remotePolicy.value = null
         RemotePolicyStore.clear()
+        clearCloudIdentity()
         TvStore.remove(PolicyKeys.CLOUD_PIN_VERSION)
         TvStore.sync()
     }
@@ -945,6 +970,16 @@ object PolicyRuntime {
         cloudActiveMemberName = snapshot.activeMemberName
         cloudActiveMemberIcon = snapshot.activeMemberIcon
         cloudMembers = nextMembers
+        // The local cache only serves the remote identity; it is written from the successful
+        // snapshot itself so an offline restart shows the same cloud member, never FamilyHub.
+        CloudIdentityStore.save(
+            CloudIdentitySnapshot(
+                activeMemberId = snapshot.activeMemberId,
+                activeMemberName = snapshot.activeMemberName,
+                activeMemberIcon = snapshot.activeMemberIcon,
+                members = nextMembers,
+            ),
+        )
         Log.i(
             TAG,
             "cloud members: active=${snapshot.activeMemberId} roster=${nextMembers.size}",
@@ -1621,6 +1656,28 @@ object PolicyRuntime {
         if (!TvStore.isReady) return
         remotePolicySnapshot = RemotePolicyStore.load()
         _remotePolicy.value = remotePolicySnapshot
+    }
+
+    /**
+     * Restores the last cloud identity before the first config poll. This is the remote
+     * source's cache: an offline start on a bound TV must keep showing the cloud member, and a
+     * missing/corrupt cache must leave the identity empty rather than borrowing a local child.
+     */
+    private fun readCloudIdentity() {
+        val cached = CloudIdentityStore.load() ?: return
+        cloudActiveMemberId = cached.activeMemberId
+        cloudActiveMemberName = cached.activeMemberName
+        cloudActiveMemberIcon = cached.activeMemberIcon
+        cloudMembers = cached.members
+    }
+
+    /** Clears both the in-memory and persisted cloud identity; local FamilyHub keys are untouched. */
+    private fun clearCloudIdentity() {
+        cloudActiveMemberId = null
+        cloudActiveMemberName = ""
+        cloudActiveMemberIcon = ""
+        cloudMembers = emptyList()
+        CloudIdentityStore.clear()
     }
 
     private fun setPin(pin: String) {

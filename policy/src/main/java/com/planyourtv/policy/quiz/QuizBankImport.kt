@@ -40,6 +40,43 @@ object QuizBankImport {
         "explanation",
         "difficulty",
     )
+
+    /**
+     * Read-aloud and dictation rows carry a spec instead of options/answer.
+     * The field sets stay separate so a choice field on a non-choice item is
+     * rejected instead of silently ignored.
+     */
+    private val READ_ALOUD_FIELDS = setOf(
+        "prompt",
+        "type",
+        "readAloud",
+        "explanation",
+        "difficulty",
+    )
+    private val DICTATION_FIELDS = setOf(
+        "prompt",
+        "type",
+        "dictation",
+        "explanation",
+        "difficulty",
+    )
+    private val READ_ALOUD_SPEC_FIELDS = setOf("phonetic", "meaning", "maxRecordSec")
+    private val DICTATION_SPEC_FIELDS = setOf("phonetic", "meaning")
+
+    /** The English speech engine cannot evaluate CJK text. */
+    private val CJK_CHARS = Regex("[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]")
+
+    /**
+     * Recording window and question limit by width, matching the AI generator
+     * (easy word / medium phrase / hard sentence). An explicit maxRecordSec
+     * gets a fixed 7-second question margin instead of the default window.
+     */
+    private val READ_ALOUD_TIMING = mapOf(
+        "easy" to (8 to 15),
+        "medium" to (12 to 19),
+        "hard" to (20 to 30),
+    )
+    private const val RECORD_SECONDS_SLACK = 7
     private val QUESTION_NUMBER = Regex("^\\s*(?:(\\d+)[.、．)）]|【(\\d+)】)\\s*(.*)$")
     private val OPTION_LINE = Regex("^\\s*([A-Fa-f])[.、．:：)）]\\s*(.*)$")
     private val ANSWER_LINE = Regex("^\\s*(?:参考答案|正确答案|答案)\\s*[:：]\\s*(.*)$")
@@ -68,35 +105,271 @@ object QuizBankImport {
                 errors += QuizImportError(index, "item", "TYPE")
                 continue
             }
-            val unknownFields = item.keys().asSequence().filterNot { it in ANSWER_FIELDS }
-            unknownFields.forEach { errors += QuizImportError(index, it, "UNKNOWN_FIELD") }
+            val rawType = if (item.has("type") && !item.isNull("type")) item.opt("type") else null
+            val declared: QuizAnswerKind?
+            if (rawType == null) {
+                declared = null
+            } else if (rawType !is String) {
+                errors += QuizImportError(index, "type", "TYPE")
+                continue
+            } else {
+                declared = QuizAnswerKind.fromWire(rawType)
+                if (declared == null) {
+                    errors += QuizImportError(index, "type", "ANSWER_FORMAT")
+                    continue
+                }
+            }
+            val allowedFields = when (declared) {
+                QuizAnswerKind.READ_ALOUD -> READ_ALOUD_FIELDS
+                QuizAnswerKind.DICTATION -> DICTATION_FIELDS
+                else -> ANSWER_FIELDS
+            }
+            item.keys().asSequence().filterNot { it in allowedFields }
+                .forEach { errors += QuizImportError(index, it, "UNKNOWN_FIELD") }
 
-            val prompt = readPrompt(item, index, errors) ?: continue
-            val options = readOptions(item, index, errors) ?: continue
-            val answer = readAnswer(item, options, index, errors) ?: continue
-            val explanation = readExplanation(item, index, errors) ?: continue
-            val difficulty = readDifficulty(item, index, fallback, errors) ?: continue
-
-            parsed += QuizItem(
-                questionId = newQuestionId(),
-                prompt = prompt,
-                options = options,
-                answerIndex = answer.indices.first(),
-                explanation = explanation,
-                difficulty = difficulty,
-                points = 1,
-                timeLimitSec = 60,
-                recommendedTimeSec = 60,
-                answerIndices = if (answer.kind == QuizAnswerKind.MULTIPLE) {
-                    answer.indices
-                } else {
-                    emptyList()
-                },
-                answerKind = answer.kind,
-            )
+            val parsedItem = when (declared) {
+                QuizAnswerKind.READ_ALOUD -> parseReadAloudItem(item, index, fallback, errors)
+                QuizAnswerKind.DICTATION -> parseDictationItem(item, index, fallback, errors)
+                else -> parseChoiceItem(item, index, fallback, errors)
+            } ?: continue
+            parsed += parsedItem
         }
         if (errors.isNotEmpty()) return QuizImportResult.Failure(errors.take(MAX_ERRORS))
         return QuizImportResult.Success(parsed)
+    }
+
+    /** The pre-read-aloud JSON shape: options plus one answer key. */
+    private fun parseChoiceItem(
+        item: JSONObject,
+        index: Int,
+        fallbackDifficulty: String,
+        errors: MutableList<QuizImportError>,
+    ): QuizItem? {
+        val prompt = readPrompt(item, index, errors) ?: return null
+        val options = readOptions(item, index, errors) ?: return null
+        val answer = readAnswer(item, options, index, errors) ?: return null
+        val explanation = readExplanation(item, index, errors) ?: return null
+        val difficulty = readDifficulty(item, index, fallbackDifficulty, errors) ?: return null
+        return QuizItem(
+            questionId = newQuestionId(),
+            prompt = prompt,
+            options = options,
+            answerIndex = answer.indices.first(),
+            explanation = explanation,
+            difficulty = difficulty,
+            points = 1,
+            timeLimitSec = 60,
+            recommendedTimeSec = 60,
+            answerIndices = if (answer.kind == QuizAnswerKind.MULTIPLE) {
+                answer.indices
+            } else {
+                emptyList()
+            },
+            answerKind = answer.kind,
+        )
+    }
+
+    /**
+     * `type: "read_aloud"`: the prompt is the English text to read; options
+     * and an answer key do not exist. The pass line stays the spec default —
+     * a read-aloud level source stamps its own at draw time.
+     */
+    private fun parseReadAloudItem(
+        item: JSONObject,
+        index: Int,
+        fallbackDifficulty: String,
+        errors: MutableList<QuizImportError>,
+    ): QuizItem? {
+        val prompt = readPrompt(item, index, errors) ?: return null
+        if (CJK_CHARS.containsMatchIn(prompt)) {
+            errors += QuizImportError(index, "prompt", "LANGUAGE")
+            return null
+        }
+        val spec = readSpecObject(
+            item,
+            "readAloud",
+            index,
+            READ_ALOUD_SPEC_FIELDS,
+            errors,
+        ) ?: return null
+        val phonetic = readSpecText(
+            spec,
+            "phonetic",
+            "readAloud",
+            index,
+            QUIZ_MAX_PHONETIC_CHARS,
+            errors,
+        ) ?: return null
+        if (phonetic.isBlank()) {
+            errors += QuizImportError(index, "readAloud.phonetic", "REQUIRED")
+            return null
+        }
+        val meaning = readSpecText(
+            spec,
+            "meaning",
+            "readAloud",
+            index,
+            QUIZ_MAX_MEANING_CHARS,
+            errors,
+        ) ?: return null
+        if (meaning.isBlank()) {
+            errors += QuizImportError(index, "readAloud.meaning", "REQUIRED")
+            return null
+        }
+        val difficulty = readDifficulty(item, index, fallbackDifficulty, errors) ?: return null
+        val (defaultRecordSec, defaultTimeLimit) = READ_ALOUD_TIMING.getValue(difficulty)
+        val maxRecordSec = if (!spec.has("maxRecordSec") || spec.isNull("maxRecordSec")) {
+            defaultRecordSec
+        } else {
+            val number = numberValue(spec.opt("maxRecordSec"))
+            if (number == null ||
+                number !in QUIZ_MIN_READ_ALOUD_RECORD_SEC..QUIZ_MAX_READ_ALOUD_RECORD_SEC
+            ) {
+                errors += QuizImportError(index, "readAloud.maxRecordSec", "OUT_OF_RANGE")
+                return null
+            }
+            number
+        }
+        val timeLimitSec = if (maxRecordSec == defaultRecordSec) {
+            defaultTimeLimit
+        } else {
+            maxRecordSec + RECORD_SECONDS_SLACK
+        }
+        val explanation = readExplanation(item, index, errors) ?: return null
+        return QuizItem(
+            questionId = newQuestionId(),
+            prompt = prompt,
+            options = emptyList(),
+            answerIndex = -1,
+            explanation = explanation.ifBlank { meaning },
+            difficulty = difficulty,
+            points = 1,
+            timeLimitSec = timeLimitSec,
+            recommendedTimeSec = timeLimitSec,
+            answerKind = QuizAnswerKind.READ_ALOUD,
+            presentation = QuizPresentation.READ_ALOUD,
+            readAloud = QuizReadAloudSpec(
+                language = "en",
+                phonetic = phonetic,
+                meaning = meaning,
+                passScore = QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE,
+                maxRecordSec = maxRecordSec,
+            ),
+        )
+    }
+
+    /**
+     * `type: "dictation"`: the prompt is the spelling answer itself, so it
+     * must pass the same A–Z slot rules the answer page enforces. The spec
+     * only carries the visible hints.
+     */
+    private fun parseDictationItem(
+        item: JSONObject,
+        index: Int,
+        fallbackDifficulty: String,
+        errors: MutableList<QuizImportError>,
+    ): QuizItem? {
+        val prompt = readPrompt(item, index, errors) ?: return null
+        val spec = readSpecObject(
+            item,
+            "dictation",
+            index,
+            DICTATION_SPEC_FIELDS,
+            errors,
+        ) ?: return null
+        val phonetic = readSpecText(
+            spec,
+            "phonetic",
+            "dictation",
+            index,
+            QUIZ_MAX_PHONETIC_CHARS,
+            errors,
+        ) ?: return null
+        if (phonetic.isBlank()) {
+            errors += QuizImportError(index, "dictation.phonetic", "REQUIRED")
+            return null
+        }
+        val meaning = readSpecText(
+            spec,
+            "meaning",
+            "dictation",
+            index,
+            QUIZ_MAX_MEANING_CHARS,
+            errors,
+        ) ?: return null
+        if (meaning.isBlank()) {
+            errors += QuizImportError(index, "dictation.meaning", "REQUIRED")
+            return null
+        }
+        if (!QuizDictationText.isValidPrompt(prompt)) {
+            errors += QuizImportError(index, "prompt", "SPELLING")
+            return null
+        }
+        val difficulty = readDifficulty(item, index, fallbackDifficulty, errors) ?: return null
+        val explanation = readExplanation(item, index, errors) ?: return null
+        val timeSec = QuizDictationTiming.forDifficulty(difficulty)
+        return QuizItem(
+            questionId = newQuestionId(),
+            prompt = prompt,
+            options = emptyList(),
+            answerIndex = -1,
+            explanation = explanation.ifBlank { meaning },
+            difficulty = difficulty,
+            points = 1,
+            timeLimitSec = timeSec,
+            recommendedTimeSec = timeSec,
+            answerKind = QuizAnswerKind.DICTATION,
+            presentation = QuizPresentation.DICTATION,
+            dictation = QuizDictationSpec(
+                language = "en",
+                phonetic = phonetic,
+                meaning = meaning,
+            ),
+        )
+    }
+
+    private fun readSpecObject(
+        item: JSONObject,
+        field: String,
+        index: Int,
+        allowed: Set<String>,
+        errors: MutableList<QuizImportError>,
+    ): JSONObject? {
+        val value = if (item.has(field) && !item.isNull(field)) item.opt(field) else null
+        if (value == null) {
+            errors += QuizImportError(index, field, "REQUIRED")
+            return null
+        }
+        if (value !is JSONObject) {
+            errors += QuizImportError(index, field, "TYPE")
+            return null
+        }
+        value.keys().asSequence().filterNot { it in allowed }
+            .forEach { errors += QuizImportError(index, "$field.$it", "UNKNOWN_FIELD") }
+        return value
+    }
+
+    /** Absent or null is a valid empty hint; a wrong type / length aborts. */
+    private fun readSpecText(
+        spec: JSONObject,
+        field: String,
+        prefix: String,
+        index: Int,
+        maxChars: Int,
+        errors: MutableList<QuizImportError>,
+    ): String? {
+        if (!spec.has(field) || spec.isNull(field)) return ""
+        val value = spec.opt(field)
+        if (value !is String) {
+            errors += QuizImportError(index, "$prefix.$field", "TYPE")
+            return null
+        }
+        val text = value.trim()
+        if (text.length > maxChars) {
+            errors += QuizImportError(index, "$prefix.$field", "TOO_LONG")
+            return null
+        }
+        return text
     }
 
     /** Numbered text format: `1. prompt`, `A. option`, `答案：B`, `解析：...`. */

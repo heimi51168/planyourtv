@@ -19,9 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.policy.LockButton
 import app.orchard.tv.ui.theme.Glyph
@@ -40,11 +43,33 @@ fun GuardStatusPrompt(onOpenStatus: () -> Unit, onDismiss: () -> Unit) {
         withFrameNanos { }
         runCatching { openFocus.requestFocus() }
     }
+    // PHONE-SEAM: the same card-and-pill rule as ExitTimerDialog. The two answers share
+    // one width on every window, so the first-install guard notice matches the other TV
+    // dialogs instead of pairing a 150dp chip with a 250dp bar.
+    val phone = ProductTraits.isPhone
+    val (windowWidth, _) = phoneWindowSize()
+    val cardWidth = if (phone) {
+        minOf(PhoneLayout.dialogMaxWidth, windowWidth - PhoneLayout.overlayMargin * 2)
+    } else {
+        null
+    }
+    val actionWidth = if (cardWidth != null) ((cardWidth - 60.dp) - 12.dp) / 2 else 0.dp
+    val actionFont = when {
+        actionWidth >= 200.dp -> 17.sp
+        actionWidth >= 110.dp -> 16.sp
+        else -> 15.sp
+    }
     Dialog(onDismissRequest = onDismiss) {
         Box {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
+                    .then(
+                        if (cardWidth != null) {
+                            Modifier.width(cardWidth)
+                        } else {
+                            Modifier.widthIn(max = 560.dp)
+                        },
+                    )
                     .liquidGlass(24.dp)
                     .padding(horizontal = 30.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -69,17 +94,33 @@ fun GuardStatusPrompt(onOpenStatus: () -> Unit, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // PHONE-SEAM: both answers share one width; TV uses the same 200dp
+                    // bar as the other dialogs' actions.
                     LockButton(
                         label = stringResource(R.string.cc_status_prompt_later),
                         onClick = onDismiss,
-                        width = 150.dp,
+                        width = if (phone) actionWidth else 200.dp,
+                        height = 48.dp,
+                        labelStyle = if (phone) {
+                            Type.Headline.copy(fontSize = actionFont)
+                        } else {
+                            Type.Headline
+                        },
+                        compactPill = false,
                     )
                     LockButton(
                         label = stringResource(R.string.cc_status_prompt_open),
                         onClick = onOpenStatus,
-                        width = 250.dp,
+                        width = if (phone) actionWidth else 200.dp,
                         focusRequester = openFocus,
                         primary = true,
+                        height = 48.dp,
+                        labelStyle = if (phone) {
+                            Type.Headline.copy(fontSize = actionFont)
+                        } else {
+                            Type.Headline
+                        },
+                        compactPill = false,
                     )
                 }
                 Spacer(Modifier.height(4.dp))

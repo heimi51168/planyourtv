@@ -3,6 +3,7 @@ package app.orchard.tv.quiz
 import android.os.SystemClock
 import android.util.Log
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.quiz.QUIZ_DOC_MAX_QUESTION_COUNT
 import com.planyourtv.policy.quiz.QUIZ_MAX_EXPLANATION_CHARS
@@ -38,7 +39,6 @@ object QbClient {
     private const val TAG = "QbClient"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val TIMEOUT_MS = 10_000
-    private const val QB_PORT = 8091
     private const val QB_PATH_PREFIX = "/qb"
     private const val TOKEN_MARGIN_MS = 120_000L
 
@@ -140,6 +140,7 @@ object QbClient {
                 memberId = memberId,
                 name = name,
                 selected = raw.optBoolean("selected", false),
+                grade = optionalInt(raw, "grade"),
             )
         }
         if (learners.map { it.learnerId }.toSet().size != learners.size) {
@@ -174,9 +175,20 @@ object QbClient {
     /** QB 的已启用关卡（QCD 关卡部分）。字段缺失/形态不对一律拒绝，不静默补默认值。 */
     fun deviceLevels(learnerId: Long): CloudLevelsBundle {
         if (learnerId <= 0L) throw QbContractException("QB learner id is invalid")
+        // Capability negotiation (2026-12-06): a phone shell can score read-aloud,
+        // so it declares READ_ALOUD and receives read-aloud levels. The TV shell
+        // cannot record, but it can play a prompt and type the spelling, so it
+        // declares DICTATION. Both shells can answer choice questions.
+        val path = if (ProductTraits.isPhone) {
+            "/api/v1/quiz/learners/$learnerId/levels" +
+                "?supportedQuestionTypes=SINGLE,MULTIPLE,READ_ALOUD,DICTATION"
+        } else {
+            "/api/v1/quiz/learners/$learnerId/levels" +
+                "?supportedQuestionTypes=SINGLE,MULTIPLE,DICTATION"
+        }
         val json = authorized(
             "GET",
-            "/api/v1/quiz/learners/$learnerId/levels",
+            path,
             null,
             TIMEOUT_MS,
         )
@@ -217,6 +229,14 @@ object QbClient {
         }
         val checkin = result.optJSONObject("checkin")
             ?: throw QbContractException("QB levels response missing checkin")
+        // 0 is a valid count (nothing filtered). A present-but-malformed value is a contract
+        // error, not a silent "unknown": only an absent field means an older QB service.
+        val excludedLevelCount = when {
+            !result.has("excludedLevelCount") || result.isNull("excludedLevelCount") -> null
+            result.optInt("excludedLevelCount", -1) < 0 ->
+                throw QbContractException("QB excluded level count is invalid")
+            else -> result.optInt("excludedLevelCount", -1)
+        }
         return CloudLevelsBundle(
             learnerId = responseLearnerId,
             memberId = memberId,
@@ -224,6 +244,8 @@ object QbClient {
             checkin = checkin,
             revision = revision,
             levelsSource = levelsSource,
+            learnerGrade = optionalInt(learner, "grade"),
+            excludedLevelCount = excludedLevelCount,
         )
     }
 
@@ -491,7 +513,7 @@ object QbClient {
             val host = uri.host ?: throw IOException("TV_API_BASE has no host")
             val scheme = uri.scheme ?: throw IOException("TV_API_BASE has no scheme")
             return if (uri.port > 0) {
-                "$scheme://$host:$QB_PORT"
+                "$scheme://$host:${BuildConfig.TV_QB_PORT}"
             } else {
                 "$scheme://$host$QB_PATH_PREFIX"
             }
@@ -520,41 +542,99 @@ object QbClient {
             val httpCode = connection.responseCode
             val stream = if (httpCode in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = if (text.isBlank()) {
-                JSONObject()
-            } else {
-                try {
-                    JSONObject(text)
-                } catch (_: JSONException) {
-                    JSONObject()
-                }
-            }
-            if (httpCode !in 200..299) {
-                val apiCode = json.optInt("code", httpCode)
-                val message = json.optString("message", "").trim().take(160)
-                throw QbException(
-                    httpCode,
-                    apiCode,
-                    if (message.isEmpty()) "HTTP $httpCode" else "HTTP $httpCode: $message",
-                    businessMessage = message.ifEmpty { null },
-                )
-            }
-            if (json.length() == 0) {
-                throw IOException("invalid QB response (HTTP $httpCode)")
-            }
-            val code = json.optInt("code", 200)
-            if (code != 200) {
-                val message = json.optString("message", "").trim().take(160)
-                throw QbException(
-                    httpCode,
-                    code,
-                    if (message.isEmpty()) "API $code" else "API $code: $message",
-                    businessMessage = message.ifEmpty { null },
-                )
-            }
-            return json
+            return parseResponseText(httpCode, text)
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * Multipart upload for the read-aloud score endpoint. Response handling is
+     * identical to [requestRaw] so the business rejection / contract rules do
+     * not fork between JSON and audio calls.
+     */
+    internal fun requestMultipart(
+        url: String,
+        token: String,
+        fields: Map<String, String>,
+        audio: ByteArray?,
+        audioFileName: String,
+        readTimeoutMs: Int,
+    ): JSONObject {
+        val boundary = "----UxbQb" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = readTimeoutMs
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            doOutput = true
+        }
+        try {
+            connection.outputStream.buffered().use { out ->
+                fun writeText(value: String) = out.write(value.toByteArray(Charsets.UTF_8))
+                fields.forEach { (name, value) ->
+                    writeText("--$boundary\r\n")
+                    writeText("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
+                    writeText(value)
+                    writeText("\r\n")
+                }
+                if (audio != null) {
+                    writeText("--$boundary\r\n")
+                    writeText(
+                        "Content-Disposition: form-data; name=\"audio\"; " +
+                            "filename=\"$audioFileName\"\r\n",
+                    )
+                    writeText("Content-Type: audio/wav\r\n\r\n")
+                    out.write(audio)
+                    writeText("\r\n")
+                }
+                writeText("--$boundary--\r\n")
+            }
+            val httpCode = connection.responseCode
+            val stream = if (httpCode in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            return parseResponseText(httpCode, text)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** 统一的响应判定：HTTP 错误 / 业务 code / 契约空体。 */
+    private fun parseResponseText(httpCode: Int, text: String): JSONObject {
+        val json = if (text.isBlank()) {
+            JSONObject()
+        } else {
+            try {
+                JSONObject(text)
+            } catch (_: JSONException) {
+                JSONObject()
+            }
+        }
+        if (httpCode !in 200..299) {
+            val apiCode = json.optInt("code", httpCode)
+            val message = json.optString("message", "").trim().take(160)
+            throw QbException(
+                httpCode,
+                apiCode,
+                if (message.isEmpty()) "HTTP $httpCode" else "HTTP $httpCode: $message",
+                businessMessage = message.ifEmpty { null },
+            )
+        }
+        if (json.length() == 0) {
+            throw IOException("invalid QB response (HTTP $httpCode)")
+        }
+        val code = json.optInt("code", 200)
+        if (code != 200) {
+            val message = json.optString("message", "").trim().take(160)
+            throw QbException(
+                httpCode,
+                code,
+                if (message.isEmpty()) "API $code" else "API $code: $message",
+                businessMessage = message.ifEmpty { null },
+            )
+        }
+        return json
     }
 }

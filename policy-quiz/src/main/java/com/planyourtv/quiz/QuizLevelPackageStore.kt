@@ -76,10 +76,13 @@ object QuizLevelPackageStore {
     private fun migrate(document: QuizConfigDocument, nowMs: Long): LoadResult {
         val courseLevels = document.localLevels()
             ?: return LoadResult.Unreadable(listOf("legacyLevels:CORRUPT"))
-        val packages = migrate(
-            courseLevels = courseLevels,
-            customLevels = QuizCollectionStore.customLevels(),
-            wrongLevel = QuizWrongReviewLevelStore.level(),
+        val packages = QuizDefaultLevels.appendTo(
+            document,
+            migrate(
+                courseLevels = courseLevels,
+                customLevels = QuizCollectionStore.customLevels(),
+                wrongLevel = QuizWrongReviewLevelStore.level(),
+            ),
         )
         val saved = QuizConfigDocumentStore.updateLevelPackages(packages, nowMs)
         return when (saved) {

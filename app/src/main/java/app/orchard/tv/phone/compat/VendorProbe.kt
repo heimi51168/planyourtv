@@ -7,11 +7,16 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 
-/** Build facts that pick a profile. Read from the device, never inferred from a model name. */
+/**
+ * Build facts that pick a profile. Read from the device, never inferred from a model name:
+ * profile selection uses manufacturer/brand only, while [model] pins an already-verified
+ * power-save profile to the exact models that were measured.
+ */
 data class VendorDevice(
     val manufacturer: String?,
     val brand: String?,
     val display: String?,
+    val model: String? = null,
 ) {
     val version: VendorVersion get() = VendorVersion.parse(display)
 
@@ -20,6 +25,7 @@ data class VendorDevice(
             manufacturer = Build.MANUFACTURER,
             brand = Build.BRAND,
             display = Build.DISPLAY,
+            model = Build.MODEL,
         )
     }
 }

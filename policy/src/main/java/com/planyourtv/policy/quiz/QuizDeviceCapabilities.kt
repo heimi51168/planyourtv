@@ -31,9 +31,6 @@ object QuizDeviceCapabilities {
         ) {
             issues.issue("rules.feedback.autoNext", "UNSUPPORTED_AUTO_NEXT")
         }
-        if (QuizCapability.PINYIN in document.requirements.required) {
-            issues.issue("requirements.required", "UNSUPPORTED_PINYIN")
-        }
         if (cloudRound && document.rules.questionCount > CLOUD_MAX_QUESTIONS) {
             issues.issue(
                 "rules.questionCount",

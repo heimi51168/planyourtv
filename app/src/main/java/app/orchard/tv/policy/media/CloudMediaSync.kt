@@ -343,7 +343,7 @@ object CloudMediaSync {
                 "playlistSet" to payload.opt("wallpaperPlaylistSet"),
                 "playlist" to (payload.optJSONArray("wallpaperPlaylist")?.length() ?: -1),
                 "custom" to (payload.optJSONObject("customWallpaper")
-                    ?.optJSONArray("landscapeItems")?.length() ?: -1),
+                    ?.optJSONArray("${PolicyMediaProfile.direction}Items")?.length() ?: -1),
                 "sound" to payload.opt("wallpaperSound"),
                 "bgm" to payload.optString("wallpaperBackgroundMusic", "-"),
             )

@@ -160,22 +160,6 @@ data class HostedFruitOutcome(
     val message: String?,
 )
 
-/** What the TV shows after a device-initiated direct unlock. */
-data class HostedDirectOutcome(
-    val minutes: Int,
-    val message: String?,
-    val usageRecordId: Long,
-)
-
-/** Server result after the TV finished a study round and the reward was booked. */
-data class HostedStudyRewardOutcome(
-    val earnedSeconds: Int,
-    val earnedMinutes: Int,
-    val alreadyGranted: Boolean,
-    val usageRecordId: Long,
-    val message: String?,
-)
-
 /**
  * One membership term the family can buy from the TV (2026-11-27).
  *
@@ -711,6 +695,14 @@ object PolicyCloud : PolicySyncHost {
         supportsWallpaperMediaCenter: Boolean? = null,
         /** V57: this build verifies switch passwords and honors the remote exemption window. */
         supportsSwitchProtection: Boolean? = null,
+        /** 2026-12-05: phone shell consumes the portrait media profile (9:16 catalogue). */
+        supportsPortraitWallpaper: Boolean? = null,
+        /**
+         * 2026-12-11: "Status check" snapshot (GuardHealth items) piggybacked on the existing
+         * five-minute heartbeat. Null on old builds / when the read failed; the backend keeps
+         * the last snapshot and marks it stale instead of inventing values.
+         */
+        statusCheck: JSONObject? = null,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val body = JSONObject()
@@ -754,6 +746,12 @@ object PolicyCloud : PolicySyncHost {
             }
             if (supportsSwitchProtection != null) {
                 body.put("supportsSwitchProtection", supportsSwitchProtection)
+            }
+            if (supportsPortraitWallpaper != null) {
+                body.put("supportsPortraitWallpaper", supportsPortraitWallpaper)
+            }
+            if (statusCheck != null) {
+                body.put("statusCheck", statusCheck)
             }
             request("POST", "/devices/report/policy-mode", authToken(), body)
             Unit
@@ -1016,83 +1014,6 @@ object PolicyCloud : PolicySyncHost {
                 ?: throw IOException("fruit unlock returned no result")
             HostedFruitOutcome(
                 minutes = result.optInt("minutes", result.optInt("grantedMinutes", 0)),
-                message = result.optString("message", "").trim().ifEmpty { null },
-            )
-        }
-    }
-
-    /**
-     * TV-initiated direct use (2026-11-28): the backend validates the member's direct-start
-     * switch, daily count, watch duration, quota/window/rest and writes the `free_unlock`
-     * record, then dispatches `start_session` while this call waits for the TV ACK.
-     */
-    suspend fun executeFreeUnlock(
-        deviceNo: String,
-        learnerId: Long,
-    ): Result<HostedDirectOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (deviceNo.isBlank()) throw IOException("deviceNo is empty")
-            if (learnerId <= 0L) throw IOException("learnerId is empty")
-            val body = JSONObject().put("learnerId", learnerId)
-            val result = request(
-                "POST",
-                "/devices/$deviceNo/free-unlock",
-                authToken(),
-                body,
-                readTimeoutMs = SETTLE_TIMEOUT_MS,
-            ).optJSONObject("result")
-                ?: throw IOException("free unlock returned no result")
-            HostedDirectOutcome(
-                minutes = result.optInt("grantedMinutes", result.optInt("minutes", 0)),
-                message = result.optString("message", "").trim().ifEmpty { null },
-                usageRecordId = result.optLong("usageRecordId", 0L),
-            )
-        }
-    }
-
-    /**
-     * TV study completion (2026-11-28). The TV ran the study timer locally and reports the
-     * stable round id plus studied seconds; the backend validates the current study config,
-     * writes `study_reward`, consumes the daily count and dispatches the granted session.
-     */
-    suspend fun settleStudyReward(
-        deviceNo: String,
-        learnerId: Long,
-        sessionId: String,
-        studiedSeconds: Int,
-        studyPackage: String,
-    ): Result<HostedStudyRewardOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (deviceNo.isBlank()) throw IOException("deviceNo is empty")
-            if (learnerId <= 0L) throw IOException("learnerId is empty")
-            if (sessionId.isBlank()) throw IOException("sessionId is empty")
-            if (studiedSeconds <= 0) throw IOException("studiedSeconds is invalid")
-            if (studyPackage.isBlank()) throw IOException("studyPackage is empty")
-            val body = JSONObject()
-                .put("sessionId", sessionId)
-                .put("learnerId", learnerId)
-                .put("studiedSeconds", studiedSeconds)
-                .put("studyPackage", studyPackage)
-            val result = request(
-                "POST",
-                "/devices/$deviceNo/study-reward",
-                authToken(),
-                body,
-                readTimeoutMs = SETTLE_TIMEOUT_MS,
-                // Same OWASP CRS 943120 reason as quiz settlement: a JSON `sessionId`
-                // without Referer is rejected by the preview WAF.
-                referer = apiBase,
-            ).optJSONObject("result")
-                ?: throw IOException("study reward returned no result")
-            val earnedSeconds = result.optInt(
-                "earnedSeconds",
-                result.optInt("durationSeconds", result.optInt("earnedMinutes", 0) * 60),
-            )
-            HostedStudyRewardOutcome(
-                earnedSeconds = earnedSeconds,
-                earnedMinutes = result.optInt("earnedMinutes", earnedSeconds / 60),
-                alreadyGranted = result.optBoolean("alreadyGranted", false),
-                usageRecordId = result.optLong("usageRecordId", 0L),
                 message = result.optString("message", "").trim().ifEmpty { null },
             )
         }
@@ -1827,6 +1748,11 @@ object PolicyCloud : PolicySyncHost {
             PolicyFlowTrace.event("link.bound", "device" to deviceNo)
         }
         PolicyModeCoordinator.confirmCloudBinding()
+        // PHONE-SEAM: after a phone is bound, fetch the Youxiaobei Orchard APK for the parent to
+        // install. TV builds must never download a second app (AGENTS.md), so this is phone-only.
+        if (ProductTraits.isPhone) {
+            appContext?.let { app.orchard.tv.policy.phone.PhoneGardenApk.onBound(it) }
+        }
         withContext(NonCancellable) {
             // A new binding is a new family: drop any previous family's CLOUD quiz source
             // before the backend resets its row.

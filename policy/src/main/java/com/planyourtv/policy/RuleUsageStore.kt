@@ -18,6 +18,8 @@ object RuleUsageCodec {
         .put("templateVersion", event.templateVersion)
         .put("accessMode", event.accessMode.name)
         .put("appScopeHash", event.appScopeHash)
+        .put("route", event.route?.name ?: JSONObject.NULL)
+        .put("memberId", event.memberId)
         .put("seq", event.seq)
 
     fun fromJson(json: JSONObject): RuleUsageEvent? = runCatching {
@@ -36,6 +38,8 @@ object RuleUsageCodec {
                 ?.let { RuleUsageAccessMode.valueOf(it) }
                 ?: RuleUsageAccessMode.ALL_VALID_APP,
             appScopeHash = json.optString("appScopeHash", ""),
+            route = json.stringOrNull("route")?.let { UnlockRoute.valueOf(it) },
+            memberId = json.optLong("memberId", 0L),
             seq = json.optLong("seq", 0L),
         )
     }.getOrNull()

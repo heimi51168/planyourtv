@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.guard.HomeGuardService
 import app.orchard.tv.system.CoocaaHome
@@ -462,13 +463,22 @@ object AppCatalog {
     }
 
     /**
+     * PHONE-SEAM: the app's own icon, which is the phone home's tile for every app ([fromApp]
+     * draws Aerial's tile instead, and on a phone that reads as a frame around the icon).
+     */
+    private fun original(pm: PackageManager, info: ActivityInfo): TileArt =
+        TileArtFactory.fromOriginalIcon(densest(pm, info, info.iconResource) ?: info.loadIcon(pm))
+
+    /**
      * The tile [entry] would get from its own art, without a picture from the phone or the icon
      * library: for the phone page to show beside the library's. Off the main thread.
      */
     fun ownArt(context: Context, entry: AppEntry): TileArt? = runCatching {
+        val pm = context.packageManager
+        // PHONE-SEAM: on the phone an app's own art is its icon, as its tile shows.
+        if (ProductTraits.isPhone) return@runCatching original(pm, pm.getActivityInfo(entry.component, 0))
         // A firmware app's own tile is Aerial's, as Home draws it without a library picture.
         drawnByAerial[entry.packageName]?.let { return@runCatching TileArtFactory.forSystem(it) }
-        val pm = context.packageManager
         val info = pm.getActivityInfo(entry.component, 0)
         fromApp(pm, info, banner(pm, info, entry.leanback), TileRecipes.of(entry.packageName, pm))
     }.getOrNull()
@@ -483,7 +493,9 @@ object AppCatalog {
         val stamp = runCatching { pm.getPackageInfo(pkg, 0).lastUpdateTime }.getOrDefault(0L) + CustomIcons.stamp(pkg) +
             IconLibrary.stamp(pkg) + if (stockHome) 1 else 0
         val system = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-        val ownTile = if (stockHome) SystemTile.Home else if (system) SYSTEM_TILES[pkg] ?: byCategory[pkg]?.takeIf { TileRecipes.of(pkg, pm)?.keepsOwnArt != true } else null
+        // PHONE-SEAM: the phone home draws every app's own icon, so no tile is Aerial's own there.
+        val ownTile = if (ProductTraits.isPhone) null
+        else if (stockHome) SystemTile.Home else if (system) SYSTEM_TILES[pkg] ?: byCategory[pkg]?.takeIf { TileRecipes.of(pkg, pm)?.keepsOwnArt != true } else null
         if (ownTile != null) drawnByAerial[pkg] = ownTile else drawnByAerial.remove(pkg)
         val inMemory = synchronized(cache) { cache[pkg] }?.takeIf { it.stamp == stamp && it.width == TileArtFactory.W }
         if (inMemory == null && later) {
@@ -505,12 +517,21 @@ object AppCatalog {
             val banner = banner(pm, info, leanback)
             // A launcher declared only as a Home has an icon for phones at best (TCL's cyberui: the
             // default robot), so it is drawn as Aerial's own.
-            val own = if (stockHome) SystemTile.Home
+            // PHONE-SEAM: no app's art is Aerial's own on the phone; every tile is the app's icon.
+            val own = if (ProductTraits.isPhone) null
+            else if (stockHome) SystemTile.Home
                 else if (system) SYSTEM_TILES[pkg] ?: byCategory[pkg]?.takeIf { banner == null && TileRecipes.of(pkg, pm)?.keepsOwnArt != true } else null
             val custom = CustomIcons.load(pkg)
             // Aerial's own tiles for the firmware's apps keep their look; any other app's
             // ready-made picture comes before what Aerial would draw from its banner or icon.
-            val library = if (custom == null && (own == null || IconLibrary.pick(pkg) == IconLibrary.Pick.Library)) IconLibrary.load(pkg) else null
+            // PHONE-SEAM: every app's own art is its icon there, so only a library picture
+            // picked for the app replaces it; the TV also takes the library's default.
+            val library = when {
+                custom != null -> null
+                ProductTraits.isPhone && IconLibrary.pick(pkg) != IconLibrary.Pick.Library -> null
+                !ProductTraits.isPhone && own != null && IconLibrary.pick(pkg) != IconLibrary.Pick.Library -> null
+                else -> IconLibrary.load(pkg)
+            }
             val recipe = TileRecipes.of(pkg, pm)
             // A tile that cannot be drawn used to drop the app from Home altogether, without a word
             // in the log (com.fongmi.androidtv on TCL MT5879, issue #415). Its icon then, or
@@ -519,6 +540,8 @@ object AppCatalog {
                 when {
                     custom != null -> TileArtFactory.fromBanner(android.graphics.drawable.BitmapDrawable(android.content.res.Resources.getSystem(), custom))
                     library != null -> TileArtFactory.fromBanner(android.graphics.drawable.BitmapDrawable(android.content.res.Resources.getSystem(), library))
+                    // PHONE-SEAM: the phone home shows each app's own icon, not Aerial's tile.
+                    ProductTraits.isPhone -> original(pm, info)
                     own != null -> TileArtFactory.forSystem(own)
                     else -> fromApp(pm, info, banner, recipe)
                 }

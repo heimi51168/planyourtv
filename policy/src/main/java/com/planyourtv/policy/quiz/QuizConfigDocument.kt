@@ -68,6 +68,8 @@ enum class QuizQuestionType {
     SINGLE,
     MULTIPLE,
     FILL,
+    READ_ALOUD,
+    DICTATION,
 }
 
 enum class QuizQuestionSource {

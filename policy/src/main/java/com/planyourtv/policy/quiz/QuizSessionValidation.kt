@@ -153,56 +153,202 @@ object QuizSessionValidation {
             val prefix = "items[$i]"
             if (!questionId.matches(item.questionId)) errors += "$prefix.questionId: invalid"
             if (!ids.add(item.questionId)) errors += "$prefix.questionId: duplicate"
-            if (item.prompt.isBlank() || item.prompt.length > QUIZ_MAX_PROMPT_CHARS) {
+            val readAloud = item.answerKind == QuizAnswerKind.READ_ALOUD
+            val dictation = item.answerKind == QuizAnswerKind.DICTATION
+            // Remote dictation deliberately ships an empty prompt until the
+            // server reveals the spelling; its own branch checks both states.
+            if (!dictation && (item.prompt.isBlank() ||
+                    item.prompt.length > QUIZ_MAX_PROMPT_CHARS)
+            ) {
                 errors += "$prefix.prompt: invalid"
             }
-            if (item.options.size !in QUIZ_MIN_OPTIONS..QUIZ_MAX_OPTIONS) {
-                errors += "$prefix.options: count out of range"
+            if (item.presentation == QuizPresentation.READ_ALOUD && !readAloud) {
+                errors += "$prefix.presentation: read-aloud requires read_aloud answer kind"
             }
-            if (item.options.any { it.isBlank() || it.length > QUIZ_MAX_OPTION_CHARS }) {
-                errors += "$prefix.options: invalid text"
+            if (item.presentation == QuizPresentation.DICTATION && !dictation) {
+                errors += "$prefix.presentation: dictation requires dictation answer kind"
             }
-            if (item.options.map { it.trim().lowercase() }.toSet().size != item.options.size) {
-                errors += "$prefix.options: duplicate"
-            }
-            // Unified QB run items carry no answer until the server judges the
-            // submission; there is nothing to range-check before then.
-            if (item.answerKnown) {
-                if (item.answerIndex !in item.options.indices) {
-                    errors += "$prefix.answerIndex: out of range"
+            if (readAloud) {
+                if (item.presentation != QuizPresentation.READ_ALOUD) {
+                    errors += "$prefix.presentation: read-aloud required"
                 }
-                when (item.answerKind) {
-                    QuizAnswerKind.SINGLE -> {
-                        if (item.answerIndices.isNotEmpty()) {
-                            errors += "$prefix.answerIndices: not allowed for single"
+                val spec = item.readAloud
+                if (spec == null) {
+                    errors += "$prefix.readAloud: required"
+                } else {
+                    if (spec.language != "en") {
+                        errors += "$prefix.readAloud.language: unsupported"
+                    }
+                    if (spec.passScore !in
+                        QUIZ_MIN_READ_ALOUD_PASS_SCORE..QUIZ_MAX_READ_ALOUD_PASS_SCORE
+                    ) {
+                        errors += "$prefix.readAloud.passScore: out of range"
+                    }
+                    if (spec.maxRecordSec !in
+                        QUIZ_MIN_READ_ALOUD_RECORD_SEC..QUIZ_MAX_READ_ALOUD_RECORD_SEC
+                    ) {
+                        errors += "$prefix.readAloud.maxRecordSec: out of range"
+                    }
+                    if (item.timeLimitSec < spec.maxRecordSec + 2) {
+                        errors += "$prefix.timeLimitSec: too short for recording"
+                    }
+                    if (item.recommendedTimeSec < spec.maxRecordSec + 2) {
+                        errors += "$prefix.recommendedTimeSec: too short for recording"
+                    }
+                    spec.wordPhonetics.forEachIndexed { index, value ->
+                        if (value.isBlank() || value.length > QUIZ_MAX_PHONETIC_CHARS) {
+                            errors += "$prefix.readAloud.wordPhonetics[$index]: invalid"
                         }
                     }
-                    QuizAnswerKind.MULTIPLE -> {
-                        // QB-judged answers may mark every option correct; the
-                        // local bank keeps the stricter "leave a distractor".
-                        val maxCorrect = if (item.serverJudged) {
-                            item.options.size
-                        } else {
-                            item.options.lastIndex
+                    if (item.answerKnown && spec.wordPhonetics.isNotEmpty() &&
+                        spec.wordPhonetics.size !=
+                        QuizDictationText.letterWordCount(item.prompt)
+                    ) {
+                        errors += "$prefix.readAloud.wordPhonetics: word count mismatch"
+                    }
+                }
+                if (item.options.isNotEmpty()) {
+                    errors += "$prefix.options: read-aloud must be empty"
+                }
+                if (item.answerIndex != -1) {
+                    errors += "$prefix.answerIndex: not allowed for read-aloud"
+                }
+                if (item.answerIndices.isNotEmpty()) {
+                    errors += "$prefix.answerIndices: not allowed for read-aloud"
+                }
+                if (!item.answerKnown) errors += "$prefix.answerKnown: required for read-aloud"
+                if (item.serverJudged) errors += "$prefix.serverJudged: not allowed for read-aloud"
+                if (item.hasListen || item.listenText.isNotEmpty()) {
+                    errors += "$prefix.listen: not allowed for read-aloud"
+                }
+                if (item.difficulty !in difficulties) {
+                    errors += "$prefix.difficulty: read-aloud requires a known difficulty"
+                }
+                if (item.optionOrder.isNotEmpty()) {
+                    errors += "$prefix.optionOrder: not allowed for read-aloud"
+                }
+            } else if (dictation) {
+                if (item.presentation != QuizPresentation.DICTATION) {
+                    errors += "$prefix.presentation: dictation required"
+                }
+                if (item.readAloud != null) {
+                    errors += "$prefix.readAloud: not allowed for dictation"
+                }
+                val spec = item.dictation
+                if (spec == null) {
+                    errors += "$prefix.dictation: required"
+                } else {
+                    if (spec.language != "en") {
+                        errors += "$prefix.dictation.language: unsupported"
+                    }
+                    if (spec.phonetic.length > QUIZ_MAX_PHONETIC_CHARS) {
+                        errors += "$prefix.dictation.phonetic: too long"
+                    }
+                    if (spec.meaning.isBlank() ||
+                        spec.meaning.length > QUIZ_MAX_MEANING_CHARS
+                    ) {
+                        errors += "$prefix.dictation.meaning: invalid"
+                    }
+                    spec.wordPhonetics.forEachIndexed { index, value ->
+                        if (value.isBlank() || value.length > QUIZ_MAX_PHONETIC_CHARS) {
+                            errors += "$prefix.dictation.wordPhonetics[$index]: invalid"
                         }
-                        if (!item.serverJudged && item.options.size < 3) {
-                            errors += "$prefix.options: multiple-choice requires at least 3"
+                    }
+                    if (item.answerKnown && spec.wordPhonetics.isNotEmpty() &&
+                        spec.wordPhonetics.size !=
+                        QuizDictationText.letterWordCount(item.prompt)
+                    ) {
+                        errors += "$prefix.dictation.wordPhonetics: word count mismatch"
+                    }
+                }
+                if (item.answerKnown) {
+                    if (!QuizDictationText.isValidPrompt(item.prompt)) {
+                        errors += "$prefix.prompt: invalid dictation spelling"
+                    }
+                } else {
+                    if (item.prompt.isNotEmpty()) {
+                        errors += "$prefix.prompt: must be empty before the server reveals it"
+                    }
+                    if (!item.serverJudged) {
+                        errors += "$prefix.serverJudged: required for a withheld dictation answer"
+                    }
+                }
+                if (item.options.isNotEmpty()) {
+                    errors += "$prefix.options: dictation must be empty"
+                }
+                if (item.answerIndex != -1) {
+                    errors += "$prefix.answerIndex: not allowed for dictation"
+                }
+                if (item.answerIndices.isNotEmpty()) {
+                    errors += "$prefix.answerIndices: not allowed for dictation"
+                }
+                if (item.hasListen || item.listenText.isNotEmpty()) {
+                    errors += "$prefix.listen: not allowed for dictation"
+                }
+                if (item.difficulty !in difficulties) {
+                    errors += "$prefix.difficulty: dictation requires a known difficulty"
+                }
+                if (item.optionOrder.isNotEmpty()) {
+                    errors += "$prefix.optionOrder: not allowed for dictation"
+                }
+            } else {
+                if (item.readAloud != null) {
+                    errors += "$prefix.readAloud: only allowed for read-aloud"
+                }
+                if (item.dictation != null) {
+                    errors += "$prefix.dictation: only allowed for dictation"
+                }
+                if (item.options.size !in QUIZ_MIN_OPTIONS..QUIZ_MAX_OPTIONS) {
+                    errors += "$prefix.options: count out of range"
+                }
+                if (item.options.any { it.isBlank() || it.length > QUIZ_MAX_OPTION_CHARS }) {
+                    errors += "$prefix.options: invalid text"
+                }
+                if (item.options.map { it.trim().lowercase() }.toSet().size != item.options.size) {
+                    errors += "$prefix.options: duplicate"
+                }
+                // Unified QB run items carry no answer until the server judges
+                // the submission; there is nothing to range-check before then.
+                if (item.answerKnown) {
+                    if (item.answerIndex !in item.options.indices) {
+                        errors += "$prefix.answerIndex: out of range"
+                    }
+                    when (item.answerKind) {
+                        QuizAnswerKind.SINGLE -> {
+                            if (item.answerIndices.isNotEmpty()) {
+                                errors += "$prefix.answerIndices: not allowed for single"
+                            }
                         }
-                        if (item.answerIndices.size !in 2..maxCorrect) {
-                            errors += "$prefix.answerIndices: count out of range"
+                        QuizAnswerKind.MULTIPLE -> {
+                            // QB-judged answers may mark every option correct; the
+                            // local bank keeps the stricter "leave a distractor".
+                            val maxCorrect = if (item.serverJudged) {
+                                item.options.size
+                            } else {
+                                item.options.lastIndex
+                            }
+                            if (!item.serverJudged && item.options.size < 3) {
+                                errors += "$prefix.options: multiple-choice requires at least 3"
+                            }
+                            if (item.answerIndices.size !in 2..maxCorrect) {
+                                errors += "$prefix.answerIndices: count out of range"
+                            }
+                            if (item.answerIndices != item.answerIndices.distinct().sorted()) {
+                                errors += "$prefix.answerIndices: not sorted and unique"
+                            }
+                            if (item.answerIndices.any { it !in item.options.indices }) {
+                                errors += "$prefix.answerIndices: out of range"
+                            }
+                            if (!item.serverJudged && item.answerIndices.size == item.options.size) {
+                                errors += "$prefix.answerIndices: must leave a distractor"
+                            }
+                            if (item.answerIndices.firstOrNull() != item.answerIndex) {
+                                errors += "$prefix.answerIndex: mismatch"
+                            }
                         }
-                        if (item.answerIndices != item.answerIndices.distinct().sorted()) {
-                            errors += "$prefix.answerIndices: not sorted and unique"
-                        }
-                        if (item.answerIndices.any { it !in item.options.indices }) {
-                            errors += "$prefix.answerIndices: out of range"
-                        }
-                        if (!item.serverJudged && item.answerIndices.size == item.options.size) {
-                            errors += "$prefix.answerIndices: must leave a distractor"
-                        }
-                        if (item.answerIndices.firstOrNull() != item.answerIndex) {
-                            errors += "$prefix.answerIndex: mismatch"
-                        }
+                        QuizAnswerKind.READ_ALOUD -> Unit
+                        // Handled by the outer dictation branch above.
+                        QuizAnswerKind.DICTATION -> Unit
                     }
                 }
             }
@@ -294,34 +440,90 @@ object QuizSessionValidation {
                     val item = session.items.firstOrNull { it.questionId == sub.questionId }
                     if (item == null) {
                         errors += "run.submissions[$i].questionId: unknown"
-                    } else if (sub.selectedIndex != null && sub.selectedIndex !in item.options.indices) {
-                        errors += "run.submissions[$i].selectedIndex: out of range"
-                    } else {
-                        when (item.answerKind) {
-                            QuizAnswerKind.SINGLE -> {
-                                if (sub.selectedIndices.isNotEmpty()) {
-                                    errors += "run.submissions[$i].selectedIndices: not allowed for single"
-                                }
+                    } else if (item.isReadAloud) {
+                        if (sub.selectedIndex != null) {
+                            errors += "run.submissions[$i].selectedIndex: not allowed for read-aloud"
+                        }
+                        if (sub.selectedIndices.isNotEmpty()) {
+                            errors += "run.submissions[$i].selectedIndices: not allowed for read-aloud"
+                        }
+                        val spec = item.readAloud
+                        if (spec == null) {
+                            errors += "run.submissions[$i].readAloud: missing spec"
+                        } else if (sub.timedOut) {
+                            if (sub.score != null) {
+                                errors += "run.submissions[$i].score: timeout must be null"
                             }
-                            QuizAnswerKind.MULTIPLE -> {
-                                if (sub.timedOut) {
-                                    if (sub.selectedIndex != null || sub.selectedIndices.isNotEmpty()) {
-                                        errors += "run.submissions[$i].selectedIndices: timeout must be empty"
-                                    }
-                                } else {
-                                    if (sub.selectedIndices.isEmpty()) {
-                                        errors += "run.submissions[$i].selectedIndices: required"
-                                    }
-                                    if (sub.selectedIndices.any { it !in item.options.indices }) {
-                                        errors += "run.submissions[$i].selectedIndices: out of range"
-                                    }
-                                    if (sub.selectedIndices != sub.selectedIndices.distinct().sorted()) {
-                                        errors += "run.submissions[$i].selectedIndices: not sorted and unique"
-                                    }
-                                    if (sub.selectedIndex != sub.selectedIndices.firstOrNull()) {
-                                        errors += "run.submissions[$i].selectedIndex: mismatch"
+                            if (sub.correct) {
+                                errors += "run.submissions[$i].correct: timeout must be wrong"
+                            }
+                        } else {
+                            val score = sub.score
+                            if (score == null || score !in 0..100) {
+                                errors += "run.submissions[$i].score: required 0..100"
+                            } else if (sub.correct != (score >= spec.passScore)) {
+                                errors += "run.submissions[$i].correct: inconsistent with score"
+                            }
+                        }
+                    } else if (item.isDictation) {
+                        if (sub.selectedIndex != null) {
+                            errors += "run.submissions[$i].selectedIndex: not allowed for dictation"
+                        }
+                        if (sub.selectedIndices.isNotEmpty()) {
+                            errors += "run.submissions[$i].selectedIndices: not allowed for dictation"
+                        }
+                        if (sub.score != null) {
+                            errors += "run.submissions[$i].score: not allowed for dictation"
+                        }
+                        val answer = sub.textAnswer
+                        if (answer == null || !QuizDictationText.isValidInput(answer)) {
+                            errors += "run.submissions[$i].textAnswer: required lowercase letters"
+                        } else if (sub.timedOut) {
+                            if (sub.correct) {
+                                errors += "run.submissions[$i].correct: timeout must be wrong"
+                            }
+                        } else if (sub.correct != QuizDictationText.isMatch(item.prompt, answer)) {
+                            errors += "run.submissions[$i].correct: inconsistent with textAnswer"
+                        }
+                    } else {
+                        if (sub.score != null) {
+                            errors += "run.submissions[$i].score: only allowed for read-aloud"
+                        }
+                        if (sub.textAnswer != null) {
+                            errors += "run.submissions[$i].textAnswer: only allowed for dictation"
+                        }
+                        if (sub.selectedIndex != null && sub.selectedIndex !in item.options.indices) {
+                            errors += "run.submissions[$i].selectedIndex: out of range"
+                        } else {
+                            when (item.answerKind) {
+                                QuizAnswerKind.SINGLE -> {
+                                    if (sub.selectedIndices.isNotEmpty()) {
+                                        errors += "run.submissions[$i].selectedIndices: not allowed for single"
                                     }
                                 }
+                                QuizAnswerKind.MULTIPLE -> {
+                                    if (sub.timedOut) {
+                                        if (sub.selectedIndex != null || sub.selectedIndices.isNotEmpty()) {
+                                            errors += "run.submissions[$i].selectedIndices: timeout must be empty"
+                                        }
+                                    } else {
+                                        if (sub.selectedIndices.isEmpty()) {
+                                            errors += "run.submissions[$i].selectedIndices: required"
+                                        }
+                                        if (sub.selectedIndices.any { it !in item.options.indices }) {
+                                            errors += "run.submissions[$i].selectedIndices: out of range"
+                                        }
+                                        if (sub.selectedIndices != sub.selectedIndices.distinct().sorted()) {
+                                            errors += "run.submissions[$i].selectedIndices: not sorted and unique"
+                                        }
+                                        if (sub.selectedIndex != sub.selectedIndices.firstOrNull()) {
+                                            errors += "run.submissions[$i].selectedIndex: mismatch"
+                                        }
+                                    }
+                                }
+                                QuizAnswerKind.READ_ALOUD -> Unit
+                                // Handled by the outer dictation branch above.
+                                QuizAnswerKind.DICTATION -> Unit
                             }
                         }
                     }

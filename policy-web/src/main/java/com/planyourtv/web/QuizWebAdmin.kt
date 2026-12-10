@@ -1,6 +1,7 @@
 package com.planyourtv.web
 
 import android.content.Context
+import android.util.Log
 import com.planyourtv.runtime.FamilyHub
 import com.planyourtv.runtime.LocalPolicyRuntime
 import com.planyourtv.runtime.ManualSessionLimits
@@ -26,6 +27,7 @@ import com.planyourtv.policy.quiz.QuizConfigDocument
 import com.planyourtv.policy.quiz.QuizConfigDocumentCodec
 import com.planyourtv.policy.quiz.QuizCurriculum
 import com.planyourtv.policy.quiz.QuizDecodeResult
+import com.planyourtv.policy.quiz.QuizDifficultySeconds
 import com.planyourtv.policy.quiz.QuizDocDecodeResult
 import com.planyourtv.policy.quiz.QuizDocIssue
 import com.planyourtv.policy.quiz.QuizEngineConfig
@@ -35,10 +37,12 @@ import com.planyourtv.policy.quiz.QuizItem
 import com.planyourtv.policy.quiz.QuizLevelPackage
 import com.planyourtv.policy.quiz.QuizPackageSource
 import com.planyourtv.policy.quiz.QuizPresetBank
+import com.planyourtv.policy.quiz.QuizRewardProfile
 import com.planyourtv.policy.quiz.QuizSession
 import com.planyourtv.policy.quiz.QuizSessionCodec
 import com.planyourtv.policy.quiz.QuizSessionStatus
 import com.planyourtv.policy.quiz.QuizSessionValidation
+import com.planyourtv.policy.quiz.QuizTypeFilter
 import com.planyourtv.policy.quiz.QuizUnitCatalog
 import com.planyourtv.policy.quiz.SourceIssue
 import com.planyourtv.quiz.*
@@ -60,6 +64,31 @@ object QuizWebAdmin {
     private const val LEVEL_MODEL = 2
     private const val MAX_LEVEL_COUNT_SCOPES = 64
 
+    /**
+     * The newer page sends exact difficulty seconds next to the legacy minute
+     * fields. A page from an older build omits them and keeps the minute
+     * conversion, so an upgrade never invalidates a stored config.
+     */
+    private val SCORING_SECONDS_KEYS = listOf(
+        "easyRewardSeconds",
+        "mediumRewardSeconds",
+        "hardRewardSeconds",
+        "easyPenaltySeconds",
+        "mediumPenaltySeconds",
+        "hardPenaltySeconds",
+    )
+
+    /** QCD difficulty-second ceiling; the page clamps to the same range. */
+    private const val SCORING_SECONDS_MAX = 1800
+
+    private const val TAG = "QuizReadAloudWeb"
+    private const val READ_ALOUD_KEY_PATH = "/api/quiz/admin/read-aloud/key"
+    private const val READ_ALOUD_KEY_TEST_PATH = "$READ_ALOUD_KEY_PATH/test"
+    private const val READ_ALOUD_SAMPLE_ASSET = "web/read_aloud_sample.wav"
+    /** The bundled sample says this one word; the scorer needs its reference text. */
+    private const val READ_ALOUD_SAMPLE_TEXT = "apple"
+    private const val MAX_READ_ALOUD_KEY_FIELD = 4096
+
     /** V41 bank subpages. `wrong` is a state view, not a content source. */
     private val BANK_SCOPES = setOf("builtin", "ai", "manual", "wrong")
 
@@ -67,7 +96,6 @@ object QuizWebAdmin {
     private val CAPABILITY_ISSUE_CODES = setOf(
         "UNSUPPORTED_FILL",
         "UNSUPPORTED_AUTO_NEXT",
-        "UNSUPPORTED_PINYIN",
         "QUESTION_COUNT_EXCEEDS_CAPABILITY",
         "TIME_LIMIT_OVER_MAX",
         "LEVEL_LIMIT_20",
@@ -173,6 +201,11 @@ object QuizWebAdmin {
                 session.method == Method.POST && path == "/api/quiz/admin/consent" -> setConsent(session)
                 session.method == Method.POST && path == "/api/quiz/admin/provider" -> saveProvider(session)
                 session.method == Method.POST && path == "/api/quiz/admin/provider/test" -> testProvider(session)
+                session.method == Method.GET && path == READ_ALOUD_KEY_PATH -> readReadAloudKey(session)
+                session.method == Method.POST && path == READ_ALOUD_KEY_PATH -> saveReadAloudKey(session)
+                session.method == Method.DELETE && path == READ_ALOUD_KEY_PATH -> clearReadAloudKey(session)
+                session.method == Method.POST && path == READ_ALOUD_KEY_TEST_PATH ->
+                    testReadAloudKey(context, session)
                 session.method == Method.GET && path == "/api/quiz/admin/speech" -> readSpeech(session)
                 session.method == Method.POST && path == "/api/quiz/admin/speech" -> saveSpeech(session)
                 session.method == Method.POST && path == "/api/quiz/admin/speech/preview" ->
@@ -449,6 +482,9 @@ object QuizWebAdmin {
         var documentUnreadable = state.documentUnreadable
         var documentState = if (documentUnreadable) "UNREADABLE" else "OK"
         var challengeConfig = state.defaultChallengeConfig
+        // Exact seconds behind the legacy projection; null keeps the page on
+        // the minute fields alone.
+        var challengeSeconds = state.defaultRewardProfile
         var packages = state.levelPackages
         var levelPackagesUnreadable = state.levelPackagesUnreadable
         if (editingUserId != null && !context.editingIsActive) {
@@ -456,7 +492,13 @@ object QuizWebAdmin {
                 is QuizDocLoadResult.Ok -> {
                     documentUnreadable = false
                     documentState = "OK"
-                    challengeConfig = loaded.document.toLegacyConfig() ?: QuizConfig()
+                    val projection = loaded.document.toLegacyConfig()
+                    challengeConfig = projection ?: QuizConfig()
+                    challengeSeconds = if (projection != null) {
+                        loaded.document.reward.profiles.default
+                    } else {
+                        null
+                    }
                     when (val extension = QuizLevelPackageStore.read(loaded.document)) {
                         is QuizLevelPackageStore.Extension.Present ->
                             packages = extension.packages
@@ -473,6 +515,7 @@ object QuizWebAdmin {
                     documentUnreadable = !absent
                     documentState = if (absent) "ABSENT" else "UNREADABLE"
                     challengeConfig = QuizConfig()
+                    challengeSeconds = null
                     packages = emptyList()
                     levelPackagesUnreadable = false
                 }
@@ -503,7 +546,38 @@ object QuizWebAdmin {
         body.put("cloudJuniorReady", QuizCurriculum.CLOUD_JUNIOR_READY)
         body.put("consentAccepted", QuizSessionStore.consentAccepted())
         body.put("providerConfigured", QuizSessionStore.providerConfigured())
-        body.put("challengeConfig", QuizSessionCodec.encodeConfig(challengeConfig))
+        // Read-aloud is a phone-only presentation: the TV answers by remote and
+        // has no microphone, so its page hides the type and the save endpoint
+        // rejects it. The key is managed from the authenticated parent center
+        // (the same admin token as the rest of the quiz), reachable over LAN.
+        val deviceKind = WebHostHolder.require().deviceKind()
+        val readAloudSupported = deviceKind == "phone"
+        body.put("deviceKind", deviceKind)
+        body.put("readAloudSupported", readAloudSupported)
+        body.put(
+            "readAloudConfigured",
+            readAloudSupported && ReadAloudScoringStore.configured(),
+        )
+        body.put(
+            "readAloudConsentAccepted",
+            readAloudSupported && ReadAloudScoringStore.consentAccepted(),
+        )
+        body.put("readAloudKeyEditable", readAloudSupported)
+        // Dictation runs on every shell: it needs no microphone and no scoring
+        // key, and the TV drives the same on-screen QWERTY with the remote.
+        // "Configured" only mirrors the capability, because nothing is stored.
+        body.put("dictationSupported", true)
+        body.put("dictationConfigured", true)
+        // Exact seconds ride next to the legacy minute fields; an older page
+        // ignores the extra keys, a new one prefers them.
+        val challengeConfigJson = QuizSessionCodec.encodeConfig(challengeConfig)
+        // Always spell out the choice for the settings page: the session codec
+        // omits false to keep historical content hashes stable, but the page
+        // must be able to show an explicit "off" instead of assuming the
+        // pre-pinyin default.
+        challengeConfigJson.put("showPinyin", challengeConfig.showPinyin)
+        putScoringSeconds(challengeConfigJson, challengeSeconds)
+        body.put("challengeConfig", challengeConfigJson)
         // Read-only single-session cap for the extra-practice summary. It lives
         // in the V44 local rules; the quiz page never stores a second copy.
         body.put(
@@ -643,7 +717,9 @@ object QuizWebAdmin {
                 JSONObject()
                     .put("total", typeCounts.total)
                     .put("single", typeCounts.single)
-                    .put("multiple", typeCounts.multiple),
+                    .put("multiple", typeCounts.multiple)
+                    .put("readAloud", typeCounts.readAloud)
+                    .put("dictation", typeCounts.dictation),
             )
         }
         return json(
@@ -1846,6 +1922,85 @@ object QuizWebAdmin {
             .put("cache", legacyCacheJson(counts))
     }
 
+    /**
+     * Only a phone can present and score a read-aloud item. A TV profile that
+     * already contains one (a cached page or a hand-crafted request) must be
+     * rejected instead of saved into a level the child can never finish.
+     */
+    internal fun readAloudSaveBlocked(
+        packages: List<QuizLevelPackage>?,
+        deviceKind: String,
+    ): Boolean =
+        packages != null && deviceKind != "phone" && packages.any { it.hasReadAloudSources() }
+
+    /**
+     * A TV has no microphone, so read-aloud items generated on it could never
+     * be answered. The page already hides the type; this is the hard gate.
+     */
+    internal fun readAloudGenerationBlocked(
+        questionType: String,
+        deviceKind: String,
+    ): Boolean =
+        questionType == QuizGeneration.QUESTION_TYPE_READ_ALOUD && deviceKind != "phone"
+
+    internal sealed interface ScoringSecondsParse {
+        /** A cached page: no seconds fields, keep the minute conversion. */
+        data object Absent : ScoringSecondsParse
+        object Invalid : ScoringSecondsParse
+        data class Present(val seconds: QuizLegacyConfigAdapter.ScoringSecondsOverride) :
+            ScoringSecondsParse
+    }
+
+    /**
+     * Absent seconds mean an older page and keep the minute fields authoritative.
+     * A partial or out-of-range set is rejected instead of silently mixing
+     * units, so a malformed request can never round a parent's setting.
+     */
+    internal fun parseScoringSeconds(root: JSONObject): ScoringSecondsParse {
+        val present = SCORING_SECONDS_KEYS.count { root.has(it) && !root.isNull(it) }
+        if (present == 0) return ScoringSecondsParse.Absent
+        if (present != SCORING_SECONDS_KEYS.size) return ScoringSecondsParse.Invalid
+        val values = IntArray(SCORING_SECONDS_KEYS.size)
+        SCORING_SECONDS_KEYS.forEachIndexed { index, key ->
+            val raw = root.opt(key)
+            if (raw !is Number) return ScoringSecondsParse.Invalid
+            val number = raw.toDouble()
+            if (number != Math.floor(number) || number < 0 || number > SCORING_SECONDS_MAX) {
+                return ScoringSecondsParse.Invalid
+            }
+            values[index] = number.toInt()
+        }
+        return ScoringSecondsParse.Present(
+            QuizLegacyConfigAdapter.ScoringSecondsOverride(
+                correct = QuizDifficultySeconds(
+                    easy = values[0],
+                    medium = values[1],
+                    hard = values[2],
+                ),
+                penalty = QuizDifficultySeconds(
+                    easy = values[3],
+                    medium = values[4],
+                    hard = values[5],
+                ),
+            ),
+        )
+    }
+
+    /**
+     * Echoes the exact seconds so the page can render a sub-minute reward that
+     * the legacy minute projection truncates. Omitted when no profile exists.
+     */
+    internal fun putScoringSeconds(target: JSONObject, profile: QuizRewardProfile?) {
+        if (profile == null) return
+        target
+            .put("easyRewardSeconds", profile.correctSeconds.easy)
+            .put("mediumRewardSeconds", profile.correctSeconds.medium)
+            .put("hardRewardSeconds", profile.correctSeconds.hard)
+            .put("easyPenaltySeconds", profile.penaltySeconds.easy)
+            .put("mediumPenaltySeconds", profile.penaltySeconds.medium)
+            .put("hardPenaltySeconds", profile.penaltySeconds.hard)
+    }
+
     private fun saveChallengeConfig(session: IHTTPSession): Response {
         adminError(session)?.let { return it }
         // Challenge rules are editable even on a bound TV: they are uploaded by
@@ -1857,6 +2012,12 @@ object QuizWebAdmin {
             ?: return error(Response.Status.BAD_REQUEST, "INVALID_CONFIG")
         val config = QuizSessionCodec.decodeConfig(configObject)
             ?: return error(Response.Status.BAD_REQUEST, "INVALID_CONFIG")
+        // Difficulty seconds are optional on the wire: absent means a cached
+        // page and the minute fields stay authoritative.
+        val scoringSeconds = parseScoringSeconds(configObject)
+        if (scoringSeconds is ScoringSecondsParse.Invalid) {
+            return error(Response.Status.BAD_REQUEST, "INVALID_CONFIG")
+        }
         // Field ranges are enforced by decodeConfig. Cross-field combinations
         // (cap below one reward, threshold above cap) are intentional parent
         // choices and only produce soft warnings on the web page.
@@ -1891,6 +2052,12 @@ object QuizWebAdmin {
             }
         ) {
             return error(Response.Status.CONFLICT, "CLOUD_JUNIOR_UNSUPPORTED")
+        }
+        val deviceKind = WebHostHolder.require().deviceKind()
+        if (readAloudSaveBlocked(packages, deviceKind)) {
+            // A cached page (or a hand-crafted request) must not turn a TV
+            // profile into one it can never answer.
+            return error(Response.Status.CONFLICT, "UNSUPPORTED_READ_ALOUD")
         }
         // Phase 1 adapter: the old form edits the selected member's QCD in
         // place. The active child's document is only touched when that member
@@ -1948,6 +2115,10 @@ object QuizWebAdmin {
             } else {
                 null
             },
+            // Same tri-state: an old cached page posts no key and must not
+            // clear the parent's pinyin choice.
+            showPinyin = if (configObject.has("showPinyin")) config.showPinyin else null,
+            scoringSeconds = (scoringSeconds as? ScoringSecondsParse.Present)?.seconds,
         )
         val next = if (packages != null) {
             QuizLevelPackageStore.withPackages(updated, packages)
@@ -2006,6 +2177,12 @@ object QuizWebAdmin {
             editingUserId,
             context.activeUserId,
         )
+        // Echo exact seconds so the page shows a sub-minute reward the minute
+        // projection truncates.
+        val configJson = QuizSessionCodec.encodeConfig(effectiveConfig)
+        // Echo the explicit choice; the page flips the switch from this value.
+        configJson.put("showPinyin", effectiveConfig.showPinyin)
+        putScoringSeconds(configJson, saved.reward.profiles.default)
         return json(
             Response.Status.OK,
             JSONObject()
@@ -2013,7 +2190,7 @@ object QuizWebAdmin {
                 .put("subjectUserId", editingUserId ?: JSONObject.NULL)
                 .put("activeUserId", context.activeUserId ?: JSONObject.NULL)
                 .put("editingIsActive", context.editingIsActive)
-                .put("config", QuizSessionCodec.encodeConfig(effectiveConfig))
+                .put("config", configJson)
                 .put("levelModel", LEVEL_MODEL)
                 .put(
                     "levelPackages",
@@ -2402,6 +2579,205 @@ object QuizWebAdmin {
         )
     }
 
+    /**
+     * The Tencent scoring key is device-owner material. It is edited from the
+     * parent center behind the quiz admin token, so the route keeps the same
+     * admin check as the rest of the quiz; TV shells refuse outright because
+     * they never run read-aloud.
+     */
+    private fun readAloudKeyError(session: IHTTPSession): Response? {
+        adminError(session)?.let { return it }
+        if (WebHostHolder.require().deviceKind() != "phone") {
+            return error(Response.Status.CONFLICT, "READ_ALOUD_UNSUPPORTED_DEVICE")
+        }
+        return null
+    }
+
+    private fun readReadAloudKey(session: IHTTPSession): Response {
+        readAloudKeyError(session)?.let { return it }
+        return json(Response.Status.OK, readAloudKeyJson())
+    }
+
+    internal sealed interface ReadAloudKeyResolution {
+        /** Every field is filled, either by this request or by the saved key. */
+        data class Resolved(val credentials: ReadAloudScoringStore.Credentials) :
+            ReadAloudKeyResolution
+
+        /** Nothing typed and nothing stored; the parent still needs a key. */
+        object NotConfigured : ReadAloudKeyResolution
+
+        /** Partially typed and the missing fields have no saved value. */
+        object Required : ReadAloudKeyResolution
+
+        /** A field exceeds the storage limit. */
+        object Invalid : ReadAloudKeyResolution
+    }
+
+    /**
+     * Merges the key fields typed on the settings page with the saved key: a
+     * blank field keeps the stored value, exactly like save. All fields blank
+     * resolves to the saved key itself. The test button uses this so a key can
+     * be checked before it is stored; save and test share one rule set.
+     */
+    internal fun resolveReadAloudKey(
+        appId: String,
+        secretId: String,
+        secretKey: String,
+        saved: ReadAloudScoringStore.Credentials?,
+    ): ReadAloudKeyResolution {
+        val app = appId.trim().ifEmpty { saved?.appId.orEmpty() }
+        val id = secretId.trim().ifEmpty { saved?.secretId.orEmpty() }
+        val key = secretKey.trim().ifEmpty { saved?.secretKey.orEmpty() }
+        if (app.isEmpty() && id.isEmpty() && key.isEmpty()) {
+            return ReadAloudKeyResolution.NotConfigured
+        }
+        if (app.isEmpty() || id.isEmpty() || key.isEmpty()) {
+            return ReadAloudKeyResolution.Required
+        }
+        if (app.length > MAX_READ_ALOUD_KEY_FIELD ||
+            id.length > MAX_READ_ALOUD_KEY_FIELD ||
+            key.length > MAX_READ_ALOUD_KEY_FIELD
+        ) {
+            return ReadAloudKeyResolution.Invalid
+        }
+        return ReadAloudKeyResolution.Resolved(
+            ReadAloudScoringStore.Credentials(appId = app, secretId = id, secretKey = key),
+        )
+    }
+
+    /**
+     * Saves the parent's own Tencent Cloud key. A blank field keeps the stored
+     * value, so a key rotation does not require re-typing the AppId and the
+     * page never needs the SecretKey back. Consent is written in the same call
+     * only when the body carries it; omitting the field leaves it untouched.
+     */
+    private fun saveReadAloudKey(session: IHTTPSession): Response {
+        readAloudKeyError(session)?.let { return it }
+        if (!QuizCrypto.isEncrypted) {
+            return error(Response.Status.CONFLICT, "READ_ALOUD_ENCRYPTION_UNAVAILABLE")
+        }
+        val body = jsonBody(session) ?: return error(Response.Status.BAD_REQUEST, "INVALID_JSON")
+        val credentials = when (
+            val resolved = resolveReadAloudKey(
+                appId = body.optString("appId", ""),
+                secretId = body.optString("secretId", ""),
+                secretKey = body.optString("secretKey", ""),
+                saved = ReadAloudScoringStore.credentials(),
+            )
+        ) {
+            is ReadAloudKeyResolution.Resolved -> resolved.credentials
+            ReadAloudKeyResolution.Required, ReadAloudKeyResolution.NotConfigured ->
+                return error(Response.Status.BAD_REQUEST, "READ_ALOUD_KEY_REQUIRED")
+            ReadAloudKeyResolution.Invalid ->
+                return error(Response.Status.BAD_REQUEST, "READ_ALOUD_KEY_INVALID")
+        }
+        if (!ReadAloudScoringStore.saveCredentials(credentials)) {
+            return error(Response.Status.INTERNAL_ERROR, "STORAGE_ERROR")
+        }
+        if (body.has("consent")) {
+            val accepted = body.optBoolean("consent", false)
+            val saved = if (accepted) {
+                ReadAloudScoringStore.recordConsent(System.currentTimeMillis())
+            } else {
+                ReadAloudScoringStore.revokeConsent()
+            }
+            if (!saved) return error(Response.Status.INTERNAL_ERROR, "STORAGE_ERROR")
+        }
+        return json(Response.Status.OK, readAloudKeyJson())
+    }
+
+    private fun clearReadAloudKey(session: IHTTPSession): Response {
+        readAloudKeyError(session)?.let { return it }
+        if (!ReadAloudScoringStore.clear()) {
+            return error(Response.Status.INTERNAL_ERROR, "STORAGE_ERROR")
+        }
+        return json(Response.Status.OK, readAloudKeyJson())
+    }
+
+    /**
+     * Runs the key typed in the form, or the saved key when the fields are
+     * blank. The sample is the only audio this endpoint sends and nothing is
+     * persisted, so a parent can check a key before saving it. A failure keeps
+     * the form values and only reports the classified reason so the page can
+     * give human wording.
+     */
+    private fun testReadAloudKey(context: Context, session: IHTTPSession): Response {
+        readAloudKeyError(session)?.let { return it }
+        val body = jsonBody(session)
+        val credentials = when (
+            val resolved = resolveReadAloudKey(
+                appId = body?.optString("appId", "").orEmpty(),
+                secretId = body?.optString("secretId", "").orEmpty(),
+                secretKey = body?.optString("secretKey", "").orEmpty(),
+                saved = ReadAloudScoringStore.credentials(),
+            )
+        ) {
+            is ReadAloudKeyResolution.Resolved -> resolved.credentials
+            ReadAloudKeyResolution.NotConfigured ->
+                return error(Response.Status.CONFLICT, "READ_ALOUD_NOT_CONFIGURED")
+            ReadAloudKeyResolution.Required ->
+                return error(Response.Status.BAD_REQUEST, "READ_ALOUD_KEY_REQUIRED")
+            ReadAloudKeyResolution.Invalid ->
+                return error(Response.Status.BAD_REQUEST, "READ_ALOUD_KEY_INVALID")
+        }
+        val host = WebHostHolder.require()
+        if (!host.readAloudScorerAvailable()) {
+            return error(Response.Status.CONFLICT, "READ_ALOUD_SCORER_UNAVAILABLE")
+        }
+        val sample = try {
+            context.assets.open(READ_ALOUD_SAMPLE_ASSET).use { it.readBytes() }
+        } catch (error: Exception) {
+            Log.e(TAG, "bundled read-aloud sample is unreadable", error)
+            return error(Response.Status.INTERNAL_ERROR, "READ_ALOUD_SAMPLE_MISSING")
+        }
+        val result = try {
+            host.scoreReadAloudSample(
+                ReadAloudScoreRequest(
+                    wav = sample,
+                    refText = READ_ALOUD_SAMPLE_TEXT,
+                    maxRecordSec = 30,
+                    requestId = "page-test-" + UUID.randomUUID(),
+                ),
+                credentials,
+            )
+        } catch (error: Exception) {
+            Log.e(TAG, "read-aloud test scoring crashed", error)
+            return error(Response.Status.INTERNAL_ERROR, "READ_ALOUD_TEST_FAILED")
+        }
+        return when (result) {
+            is ReadAloudScoreResult.Scored -> json(
+                Response.Status.OK,
+                JSONObject()
+                    .put("ok", true)
+                    .put("scored", true)
+                    .put("score", result.score),
+            )
+            is ReadAloudScoreResult.Failed -> json(
+                Response.Status.CONFLICT,
+                JSONObject()
+                    .put("ok", false)
+                    .put("error", "READ_ALOUD_TEST_FAILED")
+                    .put("reason", result.kind.name)
+                    .put("retryable", result.retryable),
+            )
+        }
+    }
+
+    private fun readAloudKeyJson(): JSONObject {
+        val meta = ReadAloudScoringStore.meta()
+        return JSONObject()
+            .put("ok", true)
+            .put("supported", true)
+            .put("encryptionAvailable", QuizCrypto.isEncrypted)
+            .put("stored", meta != null)
+            .put("configured", ReadAloudScoringStore.configured())
+            .put("appId", meta?.appId.orEmpty())
+            .put("secretIdMasked", meta?.secretIdMasked.orEmpty())
+            .put("consentAccepted", ReadAloudScoringStore.consentAccepted())
+            .put("consentVersion", meta?.consentVersion ?: 0)
+            .put("consentAt", meta?.consentAt ?: 0L)
+    }
+
     private fun readGenerationPrefs(session: IHTTPSession): Response {
         adminError(session)?.let { return it }
         val context = subjectContext(session) ?: return invalidSubject()
@@ -2459,6 +2835,10 @@ object QuizWebAdmin {
         }
         if (isCloudJuniorBlocked(request.gradeNo)) {
             return generationFailure("CLOUD_JUNIOR_UNSUPPORTED")
+        }
+        val deviceKind = WebHostHolder.require().deviceKind()
+        if (readAloudGenerationBlocked(request.questionType, deviceKind)) {
+            return error(Response.Status.CONFLICT, "UNSUPPORTED_READ_ALOUD")
         }
         return when (
             val started = QuizGeneration.start(
@@ -2744,7 +3124,29 @@ object QuizWebAdmin {
                         .put("scopeType", question.scopeType)
                         .put("scopeUnitNo", question.scopeUnitNo ?: JSONObject.NULL)
                         .put("points", question.points)
-                        .put("timeLimitSec", question.timeLimitSec),
+                        .put("timeLimitSec", question.timeLimitSec)
+                        .apply {
+                            question.readAloud?.let { spec ->
+                                put(
+                                    "readAloud",
+                                    JSONObject()
+                                        .put("language", spec.language)
+                                        .put("phonetic", spec.phonetic)
+                                        .put("meaning", spec.meaning)
+                                        .put("passScore", spec.passScore)
+                                        .put("maxRecordSec", spec.maxRecordSec),
+                                )
+                            }
+                            question.dictation?.let { spec ->
+                                put(
+                                    "dictation",
+                                    JSONObject()
+                                        .put("language", spec.language)
+                                        .put("phonetic", spec.phonetic)
+                                        .put("meaning", spec.meaning),
+                                )
+                            }
+                        },
                 )
             }
         }
@@ -2992,13 +3394,18 @@ object QuizWebAdmin {
                     .put("scope", source.scope.encode())
                     .put("answerKind", source.answerKind.wire)
                     .put("origin", source.origin.wire)
+                    .put("readAloudCategory", source.readAloudCategory.wire)
+                    .put("readAloudPassScore", source.readAloudPassScore)
+                    .put("dictationCategory", source.dictationCategory.wire)
                     .put("available", available)
                     .put(
                         "typeCounts",
                         JSONObject()
                             .put("total", typeCounts.total)
                             .put("single", typeCounts.single)
-                            .put("multiple", typeCounts.multiple),
+                            .put("multiple", typeCounts.multiple)
+                            .put("readAloud", typeCounts.readAloud)
+                            .put("dictation", typeCounts.dictation),
                     )
             }
             is QuizPackageSource.Collection -> JSONObject()
@@ -3101,10 +3508,15 @@ object QuizWebAdmin {
     ): List<QuizLevelPackage> =
         when (val extension = QuizLevelPackageStore.read(document)) {
             is QuizLevelPackageStore.Extension.Present -> extension.packages
-            QuizLevelPackageStore.Extension.Absent -> QuizLevelPackageStore.migrate(
-                courseLevels = document.localLevels().orEmpty(),
-                customLevels = QuizCollectionStore.customLevels(subjectUserId),
-                wrongLevel = wrongLevelFor(subjectUserId),
+            // The starter levels are shown for a new profile before the TV
+            // persists the migration; see QuizDefaultLevels.
+            QuizLevelPackageStore.Extension.Absent -> QuizDefaultLevels.appendTo(
+                document,
+                QuizLevelPackageStore.migrate(
+                    courseLevels = document.localLevels().orEmpty(),
+                    customLevels = QuizCollectionStore.customLevels(subjectUserId),
+                    wrongLevel = wrongLevelFor(subjectUserId),
+                ),
             )
             is QuizLevelPackageStore.Extension.Broken -> emptyList()
         }
@@ -3243,6 +3655,22 @@ object QuizWebAdmin {
         val token = adminToken(session)
         if (!QuizAccess.adminValid(token)) return error(Response.Status.FORBIDDEN, "ADMIN_EXPIRED")
         return null
+    }
+
+    /**
+     * True only for an address that positively identifies the device itself.
+     * NanoHTTPD omits the address on some transports, and an unknown caller
+     * must not inherit the device owner's privileges, so null fails closed.
+     */
+    internal fun isLoopbackRemoteAddress(remote: String?): Boolean {
+        val host = remote?.trim()
+            ?.removePrefix("[")
+            ?.removeSuffix("]")
+            ?.substringBefore('%')
+            ?: return false
+        if (host.isEmpty()) return false
+        return host == "::1" || host == "0:0:0:0:0:0:0:1" || host == "localhost" ||
+            host == "127.0.0.1" || host.startsWith("127.") || host.startsWith("::ffff:127.")
     }
 
     private fun sameOrigin(session: IHTTPSession): Boolean {

@@ -32,8 +32,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 /**
@@ -158,6 +160,276 @@ object QuizSpeechPlayer {
             return
         }
         startLocal(context.applicationContext, settings, text, partName = "answer")
+    }
+
+    /**
+     * Plays the English teacher reading of a read-aloud question after a wrong
+     * score. It always uses the fixed English Bing voice, never the Chinese
+     * voice chosen for question narration, and it reports a failure so the
+     * feedback page can offer a retry instead of staying silent.
+     */
+    fun speakReadAloudCorrection(
+        context: Context,
+        text: String,
+        onFailure: () -> Unit,
+    ) {
+        speakEnglishClip(context, text, partName = "ra-en") { onFailure() }
+    }
+
+    /**
+     * Plays the word a dictation question asks the child to spell. The prompt is
+     * never shown on the page, so this clip is the whole question: a failure is
+     * reported with its cause and the page offers a retry. It always uses the
+     * fixed English voice and never falls back to the Chinese narration voice or
+     * a synthetic substitute.
+     *
+     * Automatic playback obeys the same remembered switch as the choice page
+     * (2026-12-10 user rule): once the child stops reading, later questions stay
+     * silent until the corner control is tapped again ([manual]).
+     */
+    fun speakDictationPrompt(
+        context: Context,
+        text: String,
+        manual: Boolean = false,
+        onFailure: (Throwable?) -> Unit,
+    ) {
+        if (!englishPromptAllowed(manual, cloud = false)) {
+            stop()
+            return
+        }
+        speakEnglishClip(context, text, partName = "dict-en", onFailure = onFailure)
+    }
+
+    /**
+     * Plays a cloud dictation prompt. The spelling never reaches the TV before
+     * the answer, so the clip must come from the QB run (`part=stem`), never
+     * from local text. A failure is reported to the page so it can offer a
+     * retry instead of silently presenting an unanswerable question. Automatic
+     * playback obeys the shared remembered switch ([manual] bypasses it).
+     */
+    fun speakDictationPromptCloud(
+        context: Context,
+        item: QuizItem,
+        manual: Boolean = false,
+        onFailure: (Throwable?) -> Unit,
+    ) {
+        if (!englishPromptAllowed(manual, cloud = true)) {
+            stop()
+            return
+        }
+        speakCloudStemPrompt(context, item, onFailure)
+    }
+
+    /**
+     * Plays the prompt of a read-aloud question so the child can follow along
+     * before recording. It uses the same fixed English voice as the dictation
+     * prompt and reports a failure so the page can offer a retry instead of
+     * staying silent. Automatic playback obeys the shared remembered switch.
+     */
+    fun speakReadAloudPrompt(
+        context: Context,
+        text: String,
+        manual: Boolean = false,
+        onFailure: (Throwable?) -> Unit,
+    ) {
+        if (!englishPromptAllowed(manual, cloud = false)) {
+            stop()
+            return
+        }
+        speakEnglishClip(context, text, partName = "ra-prompt", onFailure = onFailure)
+    }
+
+    /**
+     * Plays a cloud read-aloud prompt. The sentence to read comes from the QB
+     * run (`part=stem`) like the dictation spelling; the phone never
+     * synthesizes QB text locally and never falls back to another source. A
+     * failure is reported to the page so it can offer a retry. Automatic
+     * playback obeys the shared remembered switch ([manual] bypasses it).
+     */
+    fun speakReadAloudPromptCloud(
+        context: Context,
+        item: QuizItem,
+        manual: Boolean = false,
+        onFailure: (Throwable?) -> Unit,
+    ) {
+        if (!englishPromptAllowed(manual, cloud = true)) {
+            stop()
+            return
+        }
+        speakCloudStemPrompt(context, item, onFailure)
+    }
+
+    /**
+     * The shared auto-read gate for the English prompt clips. It mirrors the
+     * choice page exactly: automatic playback follows the remembered last
+     * stop/read tap and the per-part choices, while a tap on the corner control
+     * ([manual] = true) always replays the current page.
+     */
+    private fun englishPromptAllowed(manual: Boolean, cloud: Boolean): Boolean {
+        val settings = QuizSessionStore.loadSpeechSettings()
+        return if (cloud) {
+            if (manual) settings.cloudManualActive else settings.cloudActive
+        } else {
+            if (manual) settings.manualActive else settings.active
+        }
+    }
+
+    /**
+     * Narrates the clean 发音小技巧 block of a unified QB read-aloud item.
+     * The text is generated by the QB server from the item's own IPA
+     * (`part=readAloudTips`); the phone never uploads arbitrary text and never
+     * falls back to Bing in remote mode.
+     */
+    fun speakReadAloudTipsCloud(
+        context: Context,
+        item: QuizItem,
+        onFailure: (Throwable?) -> Unit = {},
+    ) {
+        if (Looper.myLooper() != main.looper) {
+            main.post { speakReadAloudTipsCloud(context, item, onFailure) }
+            return
+        }
+        val runSession = cloudRunSession()
+        val orderNo = CloudRunClient.orderNoOf(item.questionId)
+        if (runSession == null || orderNo == null) {
+            Log.w(TAG, "cloud read-aloud tips without a run session")
+            onFailure(null)
+            return
+        }
+        val part = QuizTtsCache.Part("readAloudTips", item.questionId)
+        startCloud(
+            context = context.applicationContext,
+            parts = listOf(part),
+            fetch = { requested ->
+                CloudRunClient.ttsClip(runSession, orderNo, requested.name, requested.letters)
+            },
+            onFailure = onFailure,
+        )
+    }
+
+    /** Local-mode narration of the same clean tips; Bing is allowed here only. */
+    fun speakReadAloudTips(
+        context: Context,
+        text: String,
+        onFailure: (Throwable?) -> Unit = {},
+    ) {
+        if (Looper.myLooper() != main.looper) {
+            main.post { speakReadAloudTips(context, text, onFailure) }
+            return
+        }
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            onFailure(null)
+            return
+        }
+        startLocal(
+            context.applicationContext,
+            QuizSessionStore.loadSpeechSettings(),
+            clean,
+            partName = "ra-tips",
+        )
+    }
+
+    /**
+     * Shared cloud prompt path: the run's own teacher clip for question
+     * `part=stem`, cached in [QuizTtsCache]. A cloud item with no matching run
+     * session stays silent and reports the failure rather than substituting
+     * local synthesis for QB content.
+     */
+    private fun speakCloudStemPrompt(
+        context: Context,
+        item: QuizItem,
+        onFailure: (Throwable?) -> Unit,
+    ) {
+        if (Looper.myLooper() != main.looper) {
+            main.post { speakCloudStemPrompt(context, item, onFailure) }
+            return
+        }
+        val runSession = cloudRunSession()
+        val orderNo = CloudRunClient.orderNoOf(item.questionId)
+        if (runSession == null || orderNo == null) {
+            Log.w(TAG, "cloud stem prompt without a run session")
+            onFailure(null)
+            return
+        }
+        val part = QuizTtsCache.Part("stem", item.questionId)
+        startCloud(
+            context = context.applicationContext,
+            parts = listOf(part),
+            fetch = { requested ->
+                CloudRunClient.ttsClip(runSession, orderNo, requested.name, requested.letters)
+            },
+            onFailure = onFailure,
+        )
+    }
+
+    /**
+     * Shared English-clip path: cache the teacher reading in [QuizTtsCache],
+     * then play it. [partName] keeps read-aloud corrections and dictation
+     * prompts in separate cache entries even when their texts collide.
+     */
+    private fun speakEnglishClip(
+        context: Context,
+        text: String,
+        partName: String,
+        onFailure: (Throwable?) -> Unit,
+    ) {
+        if (Looper.myLooper() != main.looper) {
+            main.post { speakEnglishClip(context, text, partName, onFailure) }
+            return
+        }
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            onFailure(null)
+            return
+        }
+        stopAudio()
+        val request = generation.incrementAndGet()
+        _speaking.value = true
+        appContext = context
+        QuizTtsCache.install(context)
+        val voice = QuizSpeechVoices.EN_ALL.first()
+        val part = QuizTtsCache.Part(
+            name = partName,
+            cacheText = clean,
+            namespace = BingTtsClient.namespace(voice.id),
+        )
+        val protectedKeys = setOf(QuizTtsCache.keyFor(part))
+        scope.launch {
+            var failed = false
+            var cause: Throwable? = null
+            try {
+                if (!waitForCue(request)) return@launch
+                val file = withContext(Dispatchers.IO) {
+                    QuizTtsCache.ensureLocal(part, protectedKeys) {
+                        BingTtsClient.synthesize(clean, voice.id)
+                    }
+                }
+                if (request != generation.get()) return@launch
+                if (file == null) {
+                    failed = true
+                    return@launch
+                }
+                if (!waitForCue(request)) return@launch
+                val hasFocus = requestFocus(context)
+                try {
+                    playMp3(file, request)
+                } finally {
+                    if (hasFocus && request == generation.get()) abandonFocus(context)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // The text, cache key and voice are not secrets, but keep the
+                // log to the failure code so nothing about the clip leaks.
+                Log.e(TAG, "english clip failed: ${error.message}")
+                failed = true
+                cause = error
+            } finally {
+                endSpeaking(request)
+                if (failed && request == generation.get()) onFailure(cause)
+            }
+        }
     }
 
     /**
@@ -332,15 +604,20 @@ object QuizSpeechPlayer {
             stop()
             return
         }
-        startCloud(context, parts) { part ->
-            CloudRunClient.ttsClip(session, orderNo, part.name)
-        }
+        startCloud(
+            context = context,
+            parts = parts,
+            fetch = { part ->
+                CloudRunClient.ttsClip(session, orderNo, part.name, part.letters)
+            },
+        )
     }
 
     private fun startCloud(
         context: Context,
         parts: List<QuizTtsCache.Part>,
         fetch: (QuizTtsCache.Part) -> QbClient.CloudTtsClip,
+        onFailure: ((Throwable?) -> Unit)? = null,
     ) {
         stopAudio()
         val request = generation.incrementAndGet()
@@ -348,6 +625,7 @@ object QuizSpeechPlayer {
         appContext = context
         QuizTtsCache.install(context)
         val protectedKeys = parts.map { QuizTtsCache.keyFor(it) }.toSet()
+        val failure = AtomicReference<Throwable?>(null)
         val job = scope.launch {
             val channel = Channel<File>(capacity = 1)
             val producer = launch(Dispatchers.IO) {
@@ -358,13 +636,17 @@ object QuizSpeechPlayer {
                             fetch(part).url
                         }
                         if (request != generation.get()) break
-                        if (file == null) break
+                        if (file == null) {
+                            failure.compareAndSet(null, IOException("tts clip unavailable"))
+                            break
+                        }
                         channel.send(file)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "tts fetch failed: ${e.javaClass.simpleName}")
+                    failure.compareAndSet(null, e)
                 } finally {
                     channel.close()
                 }
@@ -383,11 +665,18 @@ object QuizSpeechPlayer {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "tts playback failed: ${e.javaClass.simpleName}")
+                failure.compareAndSet(null, e)
             } finally {
                 producer.cancel()
                 channel.cancel()
                 if (hasFocus && request == generation.get()) abandonFocus(context)
                 endSpeaking(request)
+                // Completing playback is not a failure: only report a real
+                // error, otherwise the page flips to its failed state after
+                // every successful clip.
+                if (request == generation.get()) {
+                    failure.get()?.let { onFailure?.invoke(it) }
+                }
             }
         }
         cloudJob = job

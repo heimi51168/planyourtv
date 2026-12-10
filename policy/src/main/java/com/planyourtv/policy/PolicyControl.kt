@@ -98,7 +98,6 @@ enum class ForceLockRejectReason {
     NOT_LOCAL,
     /** LOCAL is active, but the child guard is not in a lockable phase. */
     NOT_CHILD_MODE,
-    PARENT_OVERRIDE,
     SETUP_REQUIRED,
     PIN_NOT_SET,
     INVALID_DURATION,

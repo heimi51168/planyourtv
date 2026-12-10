@@ -136,6 +136,96 @@ class QuizLegacyConfigAdapterTest {
     }
 
     @Test
+    fun showPinyinIsTriStateAndMarksTheChoiceAsConfigured() {
+        // Saving before the switch existed (or from a member it does not apply
+        // to) leaves the QCD value and the local marker untouched.
+        val untouched = QuizLegacyConfigAdapter.apply(
+            current = currentDocument(),
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+        )
+        assertTrue(!untouched.rules.showPinyin)
+        assertTrue(!untouched.extensions.getJSONObject("local").has("pinyinConfigured"))
+
+        val disabled = QuizLegacyConfigAdapter.apply(
+            current = untouched,
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+            showPinyin = false,
+        )
+        assertTrue(!disabled.rules.showPinyin)
+        assertTrue(disabled.extensions.getJSONObject("local").getBoolean("pinyinConfigured"))
+
+        val enabled = QuizLegacyConfigAdapter.apply(
+            current = disabled,
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+            showPinyin = true,
+        )
+        assertTrue(enabled.rules.showPinyin)
+        assertTrue(enabled.extensions.getJSONObject("local").getBoolean("pinyinConfigured"))
+    }
+
+    @Test
+    fun exactSecondsOverrideKeepsSubMinuteRewards() {
+        val current = currentDocument()
+        val weekend = requireNotNull(current.reward.profiles.weekend)
+
+        val saved = QuizLegacyConfigAdapter.apply(
+            current = current,
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+            scoringSeconds = QuizLegacyConfigAdapter.ScoringSecondsOverride(
+                correct = QuizDifficultySeconds(easy = 90, medium = 150, hard = 240),
+                penalty = QuizDifficultySeconds(easy = 5, medium = 15, hard = 25),
+            ),
+        )
+
+        // Sub-minute seconds reach the QCD verbatim; the legacy minutes are not
+        // re-read once the page sent the exact values.
+        assertEquals(90, saved.reward.profiles.default?.correctSeconds?.easy)
+        assertEquals(150, saved.reward.profiles.default?.correctSeconds?.medium)
+        assertEquals(240, saved.reward.profiles.default?.correctSeconds?.hard)
+        assertEquals(5, saved.reward.profiles.default?.penaltySeconds?.easy)
+        assertEquals(15, saved.reward.profiles.default?.penaltySeconds?.medium)
+        assertEquals(25, saved.reward.profiles.default?.penaltySeconds?.hard)
+        // Cap and unlock threshold stay on the legacy minute fields.
+        assertEquals(1800, saved.reward.profiles.default?.maxEarnedSeconds)
+        assertEquals(600, saved.reward.profiles.default?.minUnlockSeconds)
+        // Everything the form cannot express is still preserved.
+        assertEquals(current.reward.profiles.weekday, saved.reward.profiles.weekday)
+        assertEquals(weekend, saved.reward.profiles.weekend)
+        assertEquals(1, saved.extensions.getJSONObject("cloud").getInt("keep"))
+    }
+
+    @Test
+    fun cachedPageWithoutSecondsStillUsesMinutes() {
+        // A page cached before the unit switch sends only the minute fields;
+        // that save keeps the minute conversion instead of inventing seconds.
+        val saved = QuizLegacyConfigAdapter.apply(
+            current = currentDocument(),
+            config = legacyConfig().copy(easyRewardMinutes = 1, mediumRewardMinutes = 2),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+            scoringSeconds = null,
+        )
+
+        assertEquals(60, saved.reward.profiles.default?.correctSeconds?.easy)
+        assertEquals(120, saved.reward.profiles.default?.correctSeconds?.medium)
+        assertEquals(300, saved.reward.profiles.default?.correctSeconds?.hard)
+        assertEquals(60, saved.reward.profiles.default?.penaltySeconds?.medium)
+    }
+
+    @Test
     fun levelsAreRebuiltOnlyWhenTheFormSendsThem() {
         val kept = QuizLegacyConfigAdapter.apply(
             current = currentDocument(),

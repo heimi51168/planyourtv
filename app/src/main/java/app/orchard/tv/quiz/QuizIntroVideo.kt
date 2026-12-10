@@ -31,12 +31,12 @@ data class QuizIntroVideoEntry(
  *
  * This deliberately does not reuse [app.orchard.tv.wallpaper.ScreensaverVideos]: those films
  * are allowed to be 2 GB and are tied to the screensaver's own list. Here a video must be an
- * MP4/MOV at any aspect ratio that this TV can decode without transcoding, with no duration
+ * MP4/MOV at any aspect ratio that this device can decode without transcoding, with no duration
  * cap for the wallpaper role and 15 seconds when it is used as a quiz intro; a picture is
- * normalised to one
- * 1920x1080 JPEG. Both live in a separate directory. Uploads are validated before they
- * are published, then moved into a complete directory so a failed upload can never become the
- * active wallpaper.
+ * normalised to one JPEG at the [app.orchard.tv.policy.media.PolicyMediaProfile] frame
+ * (1920x1080 on TV, 1080x1920 on phone). Both live in a separate directory. Uploads are
+ * validated before they are published, then moved into a complete directory so a failed
+ * upload can never become the active wallpaper.
  *
  * V30 removed the two films that used to ship in the APK. The object remains the local-media
  * store behind [app.orchard.tv.policy.media.PolicyVideoLibrary]; official cloud media lives
@@ -343,12 +343,11 @@ object QuizIntroVideo {
         }
         if (!idPattern.matches(target)) return false
         val entry = all(context).firstOrNull { it.id == target } ?: return false
-        // Pictures have no playback semantics and must never reach the quiz intro. The legacy
-        // entry point has no server-side capability check of its own, so repeat the quiz caps.
+        // Pictures have no playback semantics and must never reach this legacy video slot;
+        // the media page handles pictures through the same library. There is no length or
+        // byte cap any more: the quiz intro accepts the same films as the wallpaper.
         if (entry.kind != PolicyMediaKind.VIDEO) return false
         if (!entry.file.isFile || entry.file.length() <= 0L) return false
-        if (entry.durationMs !in 1..PolicyVideoValidation.MAX_QUIZ_DURATION_MS) return false
-        if (entry.sizeBytes > PolicyVideoValidation.MAX_QUIZ_FILE_BYTES) return false
         prefs(context).edit().putString(KEY_ACTIVE, target).apply()
         return true
     }
@@ -421,10 +420,7 @@ object QuizIntroVideo {
         if (!idPattern.matches(stored)) return ""
         val entry = all(context).firstOrNull { it.id == stored } ?: return ""
         return stored.takeIf {
-            entry.kind == PolicyMediaKind.VIDEO &&
-                entry.file.length() > 0L &&
-                entry.durationMs in 1..PolicyVideoValidation.MAX_QUIZ_DURATION_MS &&
-                entry.sizeBytes <= PolicyVideoValidation.MAX_QUIZ_FILE_BYTES
+            entry.kind == PolicyMediaKind.VIDEO && entry.file.length() > 0L
         }.orEmpty()
     }
 

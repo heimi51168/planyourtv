@@ -372,6 +372,8 @@ object QuizConfigDocumentSync {
             levelStatus = JSONObject(bundle.levelStatus.toString()),
             rulesHttpEtag = rulesHttpEtag,
             rulesPart = JSONObject(rulesJson.toString()),
+            learnerGrade = bundle.learnerGrade,
+            excludedLevelCount = bundle.excludedLevelCount,
         )
 
         // The active document may still belong to the previous garden member. Its cached
@@ -580,7 +582,7 @@ object QuizConfigDocumentSync {
                 } else {
                     "本轮题数超过电视端上限，请家长降低每轮题数后重试，或升级电视端"
                 }
-            "TIME_LIMIT_OVER_MAX", "LEVEL_LIMIT_20", "UNSUPPORTED_FILL", "UNSUPPORTED_PINYIN" ->
+            "TIME_LIMIT_OVER_MAX", "LEVEL_LIMIT_20", "UNSUPPORTED_FILL" ->
                 "电视端不支持这份答题配置（${issue.field}），请家长在 App 中调整或升级电视端"
             else -> "电视端不支持这份答题配置，请家长在 App 中调整或升级电视端"
         }

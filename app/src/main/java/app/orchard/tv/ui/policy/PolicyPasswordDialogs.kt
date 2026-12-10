@@ -13,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -197,6 +198,9 @@ private fun PolicyDialogRoot(
         // have its registration removed by the one that left.
         onDispose { keyRouter.detach(registration) }
     }
+    // Touch shells (phone / tablet) never route keys through the parent center's catcher, so
+    // the prompt itself owns BACK; the TV keeps its router path and is handled above.
+    BackHandler(enabled = dismissible()) { onDismiss() }
     // PHONE-SEAM: every prompt was sized for a 960dp canvas — some fixed at 400dp, others up to
     // 900dp. A phone takes the window width inside the sheet margin, keeps its stable PIN height
     // even when scrolled, and scrolls its body because the longest prompt is taller than a
@@ -1124,11 +1128,12 @@ internal fun PolicyCloudConsentDialog(
     keyRouter: PolicyDialogKeyRouter,
     onAccept: () -> Unit,
     onDismiss: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     // PHONE-SEAM: the phone parent center is a light touch page, so it renders the same notice
     // with the same strings/actions in its own light style. TV keeps this glass dialog exactly.
     if (ProductTraits.isPhone) {
-        PhoneCloudConsentDialog(onAccept = onAccept, onDismiss = onDismiss)
+        PhoneCloudConsentDialog(onAccept = onAccept, onDismiss = onDismiss, onBack = onBack)
         return
     }
     // 0 = checkbox, 1 = legal link, 2 = stay local, 3 = continue

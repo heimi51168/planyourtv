@@ -17,7 +17,6 @@ import com.planyourtv.policy.quiz.QuizSessionStatus
 import com.planyourtv.policy.quiz.QuizSubmission
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -138,14 +137,16 @@ class QuizLocalScoringIntegrationTest {
     }
 
     @Test
-    fun legacyCloudRoundStillDefersToTheServer() {
-        // Cloud v5 rounds carry no frozen profile and keep siding with the server.
+    fun legacyCloudRoundUsesTheSameMinuteEngineAsLocalV5() {
+        // A pre-pack cloud record carries no frozen profile; it settles by the
+        // same v5 minute engine as any local record — the backend is no longer
+        // asked to judge the payout.
         val cloud = localSession(
             originSchemaVersion = 5,
             profile = null,
             source = QbClient.CLOUD_SESSION_SOURCE,
         )
-        assertNull(QuizSettlement.earnedSeconds(cloud))
+        assertEquals(180, QuizSettlement.earnedSeconds(cloud))
     }
 
     @Test

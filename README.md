@@ -27,7 +27,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 > 常见搜索：Android TV 儿童模式、小米电视儿童锁、TCL 电视时间管理、电视屏幕时间、儿童电视桌面、答题解锁电视、Aerial 儿童桌面。
 
-> **当前社区源码版本：`2.22.003`（versionCode 174003），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布。
+> **当前社区源码版本：`2.22.005`（versionCode 174005），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
 
 ## 项目速览
 
@@ -37,7 +37,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 | 类型 | Android TV 桌面 / 儿童时间管理 / 家长控制 |
 | 平台 | Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root |
 | 包名 | `com.planyourtv.tv` |
-| 当前版本 | `2.22.003` / 174003 |
+| 当前版本 | `2.22.005` / 174005 |
 | 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.22（MIT） |
 | 许可证 | MIT |
 | 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机/平板版（同版本）](https://planyourtv.me/download/planyourtv-phone.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
@@ -78,7 +78,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 - 学习模式**不计时、不扣额度、不需要 PIN**，适合写作业、上网课。
 - 退出学习模式回到锁屏，不会自动开始新的计时。
 - 待机或关机后学习模式自动退出，下次开机仍按正常规则执行。
-- **儿童桌面和家长桌面分开**：儿童模式新增桌面式锁屏和大时钟、状态胶囊、今日规则信息带与底部学习 Dock；家长选择的儿童壁纸只在儿童会话的锁屏和 Home 生效，家长模式、学习模式、临时解锁和关闭儿童模式后继续使用原来的 Aerial 壁纸。本地上传的壁纸视频不限制时长、数量和总大小（单文件 128 MB，并保留剩余空间），可以一次选择多个；儿童模式壁纸可以播放声音，默认开启，只有视频包含可解码音轨时生效，家长模式保持静音。
+- **儿童桌面和家长桌面分开**：儿童模式新增桌面式锁屏和大时钟、状态胶囊、今日规则信息带与底部学习 Dock；儿童模式壁纸、闯关片头、壁纸声音和背景音乐改由电视儿童桌面右上角【个性化】面板扫码，用手机网页按孩子本地配置，官方素材按需下载，本地上传只保存在设备上；家长模式、学习模式、临时解锁和关闭儿童模式后继续使用原来的 Aerial 壁纸。本地上传的壁纸视频不限制时长、数量和总大小（单文件 128 MB，并保留剩余空间），可以一次选择多个；儿童模式壁纸可以播放声音，默认开启，只有视频包含可解码音轨时生效，家长模式保持静音。
 
 ### 4. 弹窗答题，答对赚时间
 
@@ -86,7 +86,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 - 锁屏上弹出答题闯关；开始前可以选择答题范围，确认面板会写明年级、学科、学期、教材、范围和「单选/多选」。
 - 每轮 **5–50 道题（5 道一档，默认 5 道）**，每题默认 **60 秒**；家长可以设计最多 **20 个答题关卡**，孩子在电视上滚动选择。新电视预置两个关卡：第一关是「四年级 · 全科 · 上册 · 期中必考」，第二关是聚焦数学的默认范围。
-- **单选 / 多选混合**：关卡可以混合单选题和多选题；多选题至少 3 个选项、至少 2 个正确答案和 1 个错误选项，答题页会标出题型，勾选后确认提交。
+- **单选 / 多选 / 英语朗读 / 英语听写**：关卡可以混合单选题、多选题、英语朗读和英语听写；多选题至少 3 个选项、至少 2 个正确答案和 1 个错误选项，答题页会标出题型。英语朗读在设备上按住录音并按发音评分，答对直接进入下一题，反馈页提供发音小技巧和跟读练习；英语听写提供逐词音标提示、自由移动光标和电视专用键盘（方向键导航，接入键盘时 ESC 等同遥控返回）。朗读和听写都支持任意英语范围，并可与其它题型混在同一关。
 - **错题复习关卡**：家长可以在手机页添加一个自动收录本机所有错题的关卡；答对后该题从错题本移除，题量不足一轮时电视不会开始，避免把复习变成更轻松的一轮。
 - **难度计分**：简单 / 中等 / 困难分别设置答对奖励和答错扣分，结算按净得分计算；可以设置最低解锁分钟和单轮奖励上限。
 - 每题作答后立即显示对错和解析；全部题目答完后统一结算，奖励时长直接进入下一次观看。
@@ -96,7 +96,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 ### 5. 本地题库 + AI 出题 + 错题管理
 
-- **内置约 10,939 道题**：5,500 道单选 + 5,439 道多选，覆盖 1–9 年级上册期中必考，包括语文、数学、英语、科学，以及初中道德与法治、历史、地理、生物、物理、化学；小学数学另带西南大学版预设题，开箱即用。
+- **内置约 1.08 万道单选 / 多选 + 1,376 道英语朗读 / 听写**：单选题和多选题覆盖 1–9 年级上册期中必考，包括语文、数学、英语、科学，以及初中道德与法治、历史、地理、生物、物理、化学；小学 0–2 年级可开答题注音；小学数学另带西南大学版预设题；英语朗读题带逐词音标并同时派生英语听写题，开箱即用。
 - **手动导入题库**：家长在手机设置页上传 `.json` / `.txt` 文件或直接粘贴题目，可选择已有标签或新建标签，预览重复题目和剩余容量后导入；支持单选题和多选题，多选答案可以写成 `answer: "A、C"` 或 `answerIndices: [0,2]`。题目和标签只保存在电视上，导入的标签可以直接作为自定义关卡。
 - **按范围出题**：可按 1–9 年级、学期、学科、教材版本、真实单元 / 期中 / 期末 / 复习范围筛选，避免题目超纲；教材目录来自国家中小学智慧教育平台（302 本教材、2205 个节点、1970 个单元）。
 - **AI 批量出题（可选）**：家长在手机设置页配置自己的 OpenAI 兼容模型服务（默认 DeepSeek 接口，Key 需家长自行到 DeepSeek 开放平台创建），AI 按真实单元标题和课时范围生成 20 / 30 / 50 道题，支持单选和多选，完成后**自动加入电视本地题库**。
@@ -108,10 +108,10 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 - **六位家长 PIN**：首次开启会生成一次性恢复码，请拍照保存；忘记 PIN 可用恢复码重置。默认 PIN 会显示风险提示，请先修改。
 - **临时解锁**：家长可以短时间接管电视，家长使用时间不计入孩子的额度。
-- **家长中心统一到手机**：时间与应用、答题关卡、题库、壁纸与片头、自动升级等在手机网页配置；电视家长中心只保留儿童模式开关、状态和扫码入口。手机「控制」页还可以临时退出儿童模式、回到儿童模式、结束计时或开始一次单次计时，电视会重新校验状态并要求家长密码或二次确认。
+- **家长中心统一到手机**：时间与应用、答题关卡、题库、自动升级等在手机网页配置；儿童模式壁纸、闯关片头、壁纸声音和背景音乐改由电视儿童桌面【个性化】面板扫码配置，不再经过家长中心。电视家长中心只保留儿童模式开关、状态和扫码入口。手机「控制」页还可以临时退出儿童模式、回到儿童模式、结束计时或开始一次单次计时，电视会重新校验状态并要求家长密码或二次确认。
 - **自动更新（可选）**：支持静默安装的电视可在手机页开启自动更新；新版本会在后台下载，并在其他 App 停留一段时间后安装，设置和题库保留。其他电视仍可在控制中心手动下载安装。
 - **手机局域网设置页**：电视运行时，同一 Wi-Fi 下的手机可以打开设置页，管理规则、题库、错题、壁纸、App 布局和电视控制操作；不需要账号，也不经过公网。
-- **手机/平板版（同版本）**：Android 5.0+ 手机和平板可以安装完整的 PlanYourTV 桌面，复用电视版的桌面、家长中心、答题和守护逻辑，触摸优先、默认竖屏并跟随旋转，支持 iPad 风格图标、拖动和文件夹；独立包名 `com.planyourtv.phone`、独立签名，与电视版同版本发布。它不是手机家长端，也不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-phone.apk)。
+- **手机/平板版（同版本）**：Android 5.0+ 手机和平板可以安装完整的 PlanYourTV 桌面，复用电视版的桌面、家长中心、答题和守护逻辑，触摸优先、默认竖屏并跟随旋转，支持 iPad 风格图标、拖动和文件夹；独立包名 `com.planyourtv.phone`、独立签名，与电视版同版本发布。本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证，并在手机、平板的桌面、答题、弹窗和果实兑换上按屏幕尺寸做了细致适配。它不是手机家长端，也不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-phone.apk)。
 - **手机家长端（可选）**：Android 7.0+ 手机可以安装独立的家长端壳，扫码打开电视的家长中心并记住地址；可以保存多台电视、切换、命名和删除，DHCP 换址后会更新原条目，并可通过发布说明检查、校验和安装家长端自己的更新。扫码改用 CameraX 取景和原生解码，支持连续对焦、点击对焦、变焦和手电筒，斜角、弱光或距离较远时更容易识别。它不是电视 APK，不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-parent.apk)。
 - **Aerial 桌面体验**：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源和按键声音都保留；支持 `standard`、`guard` 和 `phone` 三种构建。控制中心的「信号源设置」可以选择要显示的信号源、是否随 HDMI-CEC 设备开机自动切换，以及开机时进入哪个信号源。
 - **Home Guard**：在固件强行把 Home 键交给自带桌面的电视上，通过无障碍服务守住 PlanYourTV 的入口。
@@ -246,7 +246,7 @@ PlanYourTV 是基于 [Aerial](https://github.com/pengchujin/aerial-tv)（MIT）�
 
 **AI 出题必须联网吗？**
 
-核心本地功能离线可用；AI 出题、语音读题、天气、在线壁纸和更新需要联网。AI 出题要由家长配置自己的 OpenAI 兼容模型服务（默认 DeepSeek，Key 需家长自行到 [DeepSeek 开放平台](https://platform.deepseek.com)创建）。语音读题默认使用 Bing，可在家长中心关闭。内置约 10,939 道题和手动题库离线可用。
+核心本地功能离线可用；AI 出题、语音读题、天气、在线壁纸和更新需要联网。AI 出题要由家长配置自己的 OpenAI 兼容模型服务（默认 DeepSeek，Key 需家长自行到 [DeepSeek 开放平台](https://platform.deepseek.com)创建）。语音读题默认使用 Bing，可在家长中心关闭。内置约 1.08 万道单选 / 多选和 1,376 道英语朗读 / 听写题，手动题库离线可用。
 
 **支持哪些电视？**
 
@@ -282,22 +282,22 @@ PlanYourTV 与 Apple、小米、TCL、索尼或 Aerial 项目没有隶属、背�
 
 **PlanYourTV is an open-source, desktop-level parental-control launcher for Android TV.** It replaces the TV home screen and enforces screen-time rules at the launcher level: scheduled windows, daily and per-session limits, rest breaks, an app allowlist, a study mode, and a quiz challenge that lets kids earn extra viewing time.
 
-Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current community source: **`2.22.003`** / 174003. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app.
+Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current community source: **`2.22.005`** / 174005. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app and was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices.
 
 ### Highlights
 
 - **Rules that run themselves** — weekday/weekend windows, daily quota, per-session cap, rest breaks, automatic lock screen and countdown.
 - **App-level scope** — only the entertainment apps selected by the parent are allowed during a timed session; learning apps are never timed and are available through Study mode on the lock screen.
 - **Study mode** — shows only the configured learning apps; no timer, no quota, no PIN.
-- **Quiz unlock** — the child picks an answer scope, then answers 5–50 questions (5-question steps, default 5; 60 seconds each). Levels can mix single-choice and multiple-choice questions; multiples need at least three options, two correct answers and one wrong option, and the child confirms the selected set. Easy / medium / hard questions carry separate rewards and deductions; a settable minimum net score gates the unlock and a per-round cap limits the payout. Parents can design up to 20 named levels, and every answer gets feedback and an explanation. A fresh TV starts with two levels: an all-subject grade-4 first-semester midterm level first, then the focused maths level. An optional wrong-review level draws from every local wrong answer; a correct answer clears that mistake, and the level cannot start unless enough mistakes remain for a full round.
+- **Quiz unlock** — the child picks an answer scope, then answers 5–50 questions (5-question steps, default 5; 60 seconds each). Levels can mix single-choice, multiple-choice, English read-aloud and English dictation questions; multiples need at least three options, two correct answers and one wrong option, and the child confirms the selected set. Read-aloud records on the device and scores pronunciation, with pronunciation tips and follow-along practice; dictation shows per-word phonetics and provides a dedicated TV keyboard with arrow-key navigation (ESC on a connected keyboard acts as remote back). Easy / medium / hard questions carry separate rewards and deductions; a settable minimum net score gates the unlock and a per-round cap limits the payout. Parents can design up to 20 named levels, and every answer gets feedback and an explanation. A fresh TV starts with two levels: an all-subject grade-4 first-semester midterm level first, then the focused maths level. An optional wrong-review level draws from every local wrong answer; a correct answer clears that mistake, and the level cannot start unless enough mistakes remain for a full round.
 - **Extra practice** — when a round ends below the unlock threshold, the child can keep practising for more time; a parent can disable extra practice, and the round stops at its configured limit.
 - **Quiz voice reading (default on, can be disabled)** — local quizzes read the prompt and options with Bing's free speech by default; a wrong or timed-out answer also reads the correct answer and explanation. The spoken language follows the question and each part can be enabled separately. A parent can turn it off in Parent Center or use DeepSeek instead (with the parent's own key and quota).
-- **Local question bank, manual import + AI generation (optional)** — about 10,939 built-in questions (5,500 single-choice and 5,439 multiple-choice) cover first-semester midterms for grades 1–9 across Chinese, math, English, science and junior-high subjects, including a separate SWU (XINANDA) primary-math set. A parent can also import a `.json` / `.txt` file or paste single- or multiple-choice questions on the phone page, choose or create a tag, and preview duplicates and free space; multiple answers can use `answer: "A、C"` or `answerIndices: [0,2]`, and imported tags can become custom levels. AI generation targets real textbook units (302 books, 2205 nodes, 1970 units) and supports 20 / 30 / 50-question batches through the parent's own OpenAI-compatible provider (DeepSeek by default; the parent creates the key); the API key stays on the TV.
+- **Local question bank, manual import + AI generation (optional)** — about 10,800 built-in single/multiple-choice questions plus 1,376 English read-aloud/dictation items cover first-semester midterms for grades 1–9 across Chinese, math, English, science and junior-high subjects, including a separate SWU (XINANDA) primary-math set; grades 0–2 can enable phonetic annotations. A parent can also import a `.json` / `.txt` file or paste single- or multiple-choice questions on the phone page, choose or create a tag, and preview duplicates and free space; multiple answers can use `answer: "A、C"` or `answerIndices: [0,2]`, and imported tags can become custom levels. AI generation targets real textbook units (302 books, 2205 nodes, 1970 units) and supports 20 / 30 / 50-question batches through the parent's own OpenAI-compatible provider (DeepSeek by default; the parent creates the key); the API key stays on the TV.
 - **Question bank and wrong-answer management** — filters, deduplication, capacity management, wrong-answer review and selective clearing.
 - **Parent controls** — six-digit PIN, one-time recovery code, temporary parent override, and a LAN phone page for the whole setup: time and apps, quiz levels and question bank, media and wallpapers, auto-update, and a Control page that can leave child mode, return to it, lock the TV full-screen for 5–120 minutes or release that lock, end a running timer or start one manual session. The TV revalidates every control action and asks for the parent password or a confirmation where it would on the TV. Switching between automatic and manual modes requires an explicit confirmation that explains how the timing rules change.
-- **Phone/tablet build** — a full PlanYourTV desktop for Android 5.0+ phones and tablets, reusing the TV desktop, Parent Center, quiz and guard logic. It is touch-first, runs in portrait and follows rotation, uses an iPad-style grid with finger drag and folders, and ships as `com.planyourtv.phone` under its own signing key in the same version as the TV app. It is not the parent app and must not be installed on a TV: <https://planyourtv.me/download/planyourtv-phone.apk>.
+- **Phone/tablet build** — a full PlanYourTV desktop for Android 5.0+ phones and tablets, reusing the TV desktop, Parent Center, quiz and guard logic. It is touch-first, runs in portrait and follows rotation, uses an iPad-style grid with finger drag and folders, and ships as `com.planyourtv.phone` under its own signing key in the same version as the TV app. This release was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices, with desktop, quiz, dialog and fruit-exchange layouts tuned per screen size. It is not the parent app and must not be installed on a TV: <https://planyourtv.me/download/planyourtv-phone.apk>.
 - **Optional phone shell** — a separate Android 7.0+ app that scans the TV's Parent Center QR code and opens the same page in a browser shell. It can remember multiple TVs, switch, rename and delete them, updates an existing entry after a DHCP address change, and can check for, verify and install its own updates. The scanner uses a CameraX preview with continuous focus, tap-to-focus, zoom and a torch. It is not a TV APK; download it at <https://planyourtv.me/download/planyourtv-parent.apk> and install it on the phone.
-- **Kids mode desktop** — a large clock, mode and date, today's availability and rules, the Home status pill and a bottom study/quiz/Parent Center dock on the lock screen, with the selected video wallpaper. Local wallpaper videos have no duration or count limit (128 MB per file and a free-space reserve), can be uploaded several at a time from the system photo picker, and can play sound in kids mode (on by default, only with a decodable audio track; parent mode stays muted). Child mode and parent mode keep separate wallpapers: parent Home, Study mode, temporary unlock and child mode off keep the owner's Aerial wallpaper.
+- **Kids mode desktop** — a large clock, mode and date, today's availability and rules, the Home status pill and a bottom study/quiz/Parent Center dock on the lock screen, with the selected video wallpaper. Kids wallpaper rotation, quiz intro, wallpaper sound and background music are configured from the 【个性化】 panel on the kids desktop: it shows a QR code, the phone opens a local Web page, every child configures their own media, official media downloads on demand from `media.planyourtv.me`, and user uploads stay on the device. Local wallpaper videos have no duration or count limit (128 MB per file and a free-space reserve), can be uploaded several at a time from the system photo picker, and can play sound in kids mode (on by default, only with a decodable audio track; parent mode stays muted). Child mode and parent mode keep separate wallpapers: parent Home, Study mode, temporary unlock and child mode off keep the owner's Aerial wallpaper.
 - **Updates and inputs** — optional background auto update on TVs that allow silent installs, keeping settings and question bank, plus configurable input visibility, HDMI-CEC switching and boot input in Control Center.
 - **Aerial desktop experience** — app grid, folders, wallpapers, screensaver, control center, HDMI sources, Home Guard, `standard`/`guard`/`phone` flavors and five UI languages.
 - **Local-first privacy** — no account, no advertising SDK, no analytics SDK; network requests are limited to update, weather, wallpaper and quiz voice reading (Bing by default).

@@ -195,8 +195,8 @@ internal object BingTtsClient {
     }
 
     internal fun buildSsml(text: String, voice: QuizSpeechVoices.Voice): String =
-        "<speak version='1.0' xml:lang='zh-Hans'>" +
-            "<voice xml:lang='zh-Hans' xml:gender='${voice.gender}' " +
+        "<speak version='1.0' xml:lang='${voice.locale}'>" +
+            "<voice xml:lang='${voice.locale}' xml:gender='${voice.gender}' " +
             "name='${voice.id}'>" +
             "<prosody rate='-10%'>${escapeSsml(text)}</prosody>" +
             "</voice></speak>"

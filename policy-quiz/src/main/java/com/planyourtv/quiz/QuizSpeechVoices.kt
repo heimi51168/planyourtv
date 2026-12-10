@@ -5,11 +5,18 @@ package com.planyourtv.quiz
  *
  * The ids are the public Bing translator voice names; the shared settings and every shell's
  * TTS client resolve through this one list so a saved voice always maps back to the same id.
+ * [ALL] is the parent-selectable Chinese set and stays unchanged; [EN_ALL] is the fixed
+ * English set used only for read-aloud correction, never offered in the Chinese picker.
  */
 object QuizSpeechVoices {
     const val DEFAULT = "zh-CN-XiaoxiaoNeural"
 
-    data class Voice(val id: String, val gender: String)
+    data class Voice(
+        val id: String,
+        val gender: String,
+        /** SSML language of this voice; a Chinese voice must not read English text. */
+        val locale: String = "zh-CN",
+    )
 
     val ALL: List<Voice> = listOf(
         Voice("zh-CN-XiaoxiaoNeural", "Female"),
@@ -18,9 +25,15 @@ object QuizSpeechVoices {
         Voice("zh-CN-YunxiaNeural", "Male"),
     )
 
+    /** English correction voices; the first one is the read-aloud teacher voice. */
+    val EN_ALL: List<Voice> = listOf(
+        Voice("en-US-JennyNeural", "Female", "en-US"),
+        Voice("en-US-GuyNeural", "Male", "en-US"),
+    )
+
     fun voice(id: String?): Voice? {
         val normalized = id?.trim().orEmpty()
-        return ALL.firstOrNull { it.id.equals(normalized, ignoreCase = true) }
+        return (ALL + EN_ALL).firstOrNull { it.id.equals(normalized, ignoreCase = true) }
     }
 
     /** The stored voice id, or the default when the saved value is unknown. */

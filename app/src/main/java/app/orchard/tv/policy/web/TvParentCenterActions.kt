@@ -182,6 +182,8 @@ object TvParentCenterActions {
                 ParentCenterActions.error("MEDIA_ROLE_INVALID")
             PolicyVideoLibrary.EditResult.DeleteFailed ->
                 ParentCenterActions.error("MEDIA_DOWNLOAD_FAILED")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("MEDIA_SUBJECT_UNAVAILABLE")
         }
     }
 
@@ -221,6 +223,8 @@ object TvParentCenterActions {
             PolicyVideoLibrary.EditResult.NotReady ->
                 ParentCenterActions.error("MEDIA_NOT_READY")
             PolicyVideoLibrary.EditResult.Busy -> ParentCenterActions.error("MEDIA_BUSY")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("MEDIA_SUBJECT_UNAVAILABLE")
         }
     }
 
@@ -269,6 +273,8 @@ object TvParentCenterActions {
             PolicyVideoLibrary.EditResult.NotReady ->
                 ParentCenterActions.error("MEDIA_NOT_READY")
             PolicyVideoLibrary.EditResult.Busy -> ParentCenterActions.error("MEDIA_BUSY")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("MEDIA_SUBJECT_UNAVAILABLE")
         }
     }
 
@@ -301,6 +307,8 @@ object TvParentCenterActions {
             PolicyVideoLibrary.EditResult.PlaylistTooLong,
             PolicyVideoLibrary.EditResult.PlaylistInvalid ->
                 ParentCenterActions.error("MEDIA_ROLE_INVALID")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("MEDIA_SUBJECT_UNAVAILABLE")
         }
     }
 
@@ -322,6 +330,8 @@ object TvParentCenterActions {
             PolicyVideoLibrary.EditResult.PlaylistTooLong,
             PolicyVideoLibrary.EditResult.PlaylistInvalid ->
                 ParentCenterActions.error("MEDIA_NOT_FOUND")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("MEDIA_SUBJECT_UNAVAILABLE")
         }
     }
 
@@ -392,6 +402,8 @@ object TvParentCenterActions {
             PolicyVideoLibrary.EditResult.PlaylistTooLong,
             PolicyVideoLibrary.EditResult.PlaylistInvalid ->
                 ParentCenterActions.error("AUDIO_NOT_FOUND")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("AUDIO_SUBJECT_UNAVAILABLE")
         }
     }
 
@@ -413,6 +425,8 @@ object TvParentCenterActions {
             PolicyVideoLibrary.EditResult.PlaylistTooLong,
             PolicyVideoLibrary.EditResult.PlaylistInvalid ->
                 ParentCenterActions.error("AUDIO_NOT_FOUND")
+            PolicyVideoLibrary.EditResult.SubjectUnavailable ->
+                ParentCenterActions.error("AUDIO_SUBJECT_UNAVAILABLE")
         }
     }
 

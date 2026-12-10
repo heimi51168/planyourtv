@@ -94,6 +94,196 @@ class QuizGenerationRequestTest {
         )
     }
 
+    @Test fun readAloudGenerationRequiresEnglishAndADifficulty() {
+        fun build(): JSONObject = JSONObject()
+            .put("questionType", "read_aloud")
+            .put("subjectId", "english")
+            .put("gradeNo", 4)
+            .put("semester", 2)
+            .put("textbook", "pep")
+            .put("scopeType", "review")
+            .put("difficulty", "easy")
+        val parsed = QuizGeneration.parseRequest(build())
+        assertTrue(parsed is QuizGeneration.ParseResult.Ok)
+        val request = (parsed as QuizGeneration.ParseResult.Ok).request
+        assertEquals(QuizGeneration.QUESTION_TYPE_READ_ALOUD, request.questionType)
+        val scope = request.scope()!!
+        assertEquals("ENGLISH", scope.subject)
+        assertEquals("PEP", scope.textbook)
+        assertEquals("REVIEW", scope.scopeType)
+        assertEquals("EASY", scope.difficulty)
+        assertNull(scope.unitNo)
+        // A per-lesson read-aloud batch is valid too: the level can draw the
+        // unit-scoped rows independently of the dictation flow.
+        val unit = QuizGeneration.parseRequest(
+            build().put("scopeType", "unit").put("unitNo", 1),
+        )
+        assertTrue(unit is QuizGeneration.ParseResult.Ok)
+        assertEquals(
+            "UNIT",
+            (unit as QuizGeneration.ParseResult.Ok).request.scope()!!.scopeType,
+        )
+        // Any English textbook the curriculum supports is allowed.
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("textbook", "yilin")) is
+                QuizGeneration.ParseResult.Ok,
+        )
+        // The difficulty is the word/phrase/sentence instruction, so it is
+        // mandatory; the subject and textbook must still be supported.
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("difficulty", "")) is
+                QuizGeneration.ParseResult.Invalid,
+        )
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("subjectId", "math")) is
+                QuizGeneration.ParseResult.Invalid,
+        )
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("textbook", "renjiao")) is
+                QuizGeneration.ParseResult.Invalid,
+        )
+    }
+
+    @Test fun rememberedReadAloudPrefsStayGated() {
+        val prefs = JSONObject()
+            .put("grade", "4b")
+            .put("subject", "english")
+            .put("textbook", "pep")
+            .put("scope", "review")
+            .put("unit", 0)
+            .put("targetCount", 20)
+            .put("options", 4)
+            .put("difficulty", "medium")
+            .put("customTopic", "")
+            .put("autoAdd", true)
+            .put("presetVersion", 3)
+            .put("questionType", "read_aloud")
+        val saved = QuizGeneration.parsePreferences(prefs)
+        assertNotNull(saved)
+        assertEquals(QuizGeneration.QUESTION_TYPE_READ_ALOUD, saved!!.optString("questionType"))
+        assertEquals(
+            QuizGeneration.QUESTION_TYPE_READ_ALOUD,
+            QuizGeneration.parsePreferences(
+                JSONObject(prefs.toString()).put("difficulty", "hard"),
+            )!!.optString("questionType"),
+        )
+        // A unit-scoped English preference is valid, including a non-PEP
+        // textbook; one outside English or without an explicit difficulty is
+        // dropped instead of half-loaded.
+        val unitPrefs = QuizGeneration.parsePreferences(
+            JSONObject(prefs.toString())
+                .put("textbook", "yilin")
+                .put("scope", "unit")
+                .put("unit", 1),
+        )
+        assertNotNull(unitPrefs)
+        assertEquals("yilin", unitPrefs!!.optString("textbook"))
+        assertEquals("unit", unitPrefs.optString("scope"))
+        assertNull(QuizGeneration.parsePreferences(JSONObject(prefs.toString()).put("difficulty", "")))
+        assertNull(
+            QuizGeneration.parsePreferences(
+                JSONObject(prefs.toString())
+                    .put("subject", "math")
+                    .put("textbook", "renjiao")
+                    .put("scope", "unit")
+                    .put("unit", 3),
+            ),
+        )
+    }
+
+    @Test fun dictationGenerationRequiresEnglishAndADifficulty() {
+        fun build(): JSONObject = JSONObject()
+            .put("questionType", "dictation")
+            .put("subjectId", "english")
+            .put("gradeNo", 4)
+            .put("semester", 2)
+            .put("textbook", "pep")
+            .put("scopeType", "review")
+            .put("difficulty", "medium")
+        val parsed = QuizGeneration.parseRequest(build())
+        assertTrue(parsed is QuizGeneration.ParseResult.Ok)
+        val request = (parsed as QuizGeneration.ParseResult.Ok).request
+        assertEquals(QuizGeneration.QUESTION_TYPE_DICTATION, request.questionType)
+        val scope = request.scope()!!
+        assertEquals("ENGLISH", scope.subject)
+        assertEquals("PEP", scope.textbook)
+        assertEquals("REVIEW", scope.scopeType)
+        assertEquals("MEDIUM", scope.difficulty)
+        assertNull(scope.unitNo)
+        // A per-lesson dictation batch is valid too: the level can draw the
+        // unit-scoped rows.
+        val unit = QuizGeneration.parseRequest(
+            build().put("scopeType", "unit").put("unitNo", 1),
+        )
+        assertTrue(unit is QuizGeneration.ParseResult.Ok)
+        assertEquals(
+            "UNIT",
+            (unit as QuizGeneration.ParseResult.Ok).request.scope()!!.scopeType,
+        )
+        // Any English textbook the curriculum supports is allowed.
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("textbook", "yilin")) is
+                QuizGeneration.ParseResult.Ok,
+        )
+        // Dictation still needs English and the explicit word/phrase/sentence
+        // width instruction.
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("difficulty", "")) is
+                QuizGeneration.ParseResult.Invalid,
+        )
+        assertTrue(
+            QuizGeneration.parseRequest(build().put("subjectId", "math")) is
+                QuizGeneration.ParseResult.Invalid,
+        )
+    }
+
+    @Test fun rememberedDictationPrefsStayGated() {
+        val prefs = JSONObject()
+            .put("grade", "4b")
+            .put("subject", "english")
+            .put("textbook", "pep")
+            .put("scope", "review")
+            .put("unit", 0)
+            .put("targetCount", 20)
+            .put("options", 4)
+            .put("difficulty", "easy")
+            .put("customTopic", "")
+            .put("autoAdd", true)
+            .put("presetVersion", 3)
+            .put("questionType", "dictation")
+        val saved = QuizGeneration.parsePreferences(prefs)
+        assertNotNull(saved)
+        assertEquals(QuizGeneration.QUESTION_TYPE_DICTATION, saved!!.optString("questionType"))
+        // A stale dictation preference outside English or without an explicit
+        // difficulty is dropped instead of half-loaded.
+        assertNull(
+            QuizGeneration.parsePreferences(
+                JSONObject(prefs.toString()).put("difficulty", ""),
+            ),
+        )
+        assertNull(
+            QuizGeneration.parsePreferences(
+                JSONObject(prefs.toString())
+                    .put("subject", "math")
+                    .put("textbook", "renjiao")
+                    .put("scope", "unit")
+                    .put("unit", 3),
+            ),
+        )
+        // An English unit preference survives a reload; dictation no longer
+        // has to stay in the whole-book review pool.
+        val unitSaved = QuizGeneration.parsePreferences(
+            JSONObject(prefs.toString())
+                .put("scope", "unit")
+                .put("unit", 3),
+        )
+        assertNotNull(unitSaved)
+        assertEquals(
+            QuizGeneration.QUESTION_TYPE_DICTATION,
+            unitSaved!!.optString("questionType"),
+        )
+    }
+
     @Test fun legacySingleBatchCountStillWorks() {
         val parsed = QuizGeneration.parseRequest(JSONObject().put("count", 10))
         assertTrue(parsed is QuizGeneration.ParseResult.Ok)

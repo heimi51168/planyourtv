@@ -38,6 +38,22 @@ val tvApiBase = (project.findProperty("tvApiBase") as String?)
     ?.takeIf { it.isNotBlank() }
     ?: ""
 
+// The question-bank port. The shipped deployment serves QB on 8091 next to the API host; a
+// development stack that maps QB to another local port overrides it with -PtvQbPort. Only
+// the port is build-time state; the host always comes from TV_API_BASE so an APK cannot
+// point its QB traffic at a different environment than its guardian API.
+val tvQbPort = (project.findProperty("tvQbPort") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?.let { raw ->
+        val port = raw.toIntOrNull()
+        require(port != null && port in 1..65535) {
+            "tvQbPort must be a TCP port (got '$raw')"
+        }
+        port
+    }
+    ?: 8091
+
 // The private release channels pass -PtvOfficialBuild=true. The community build leaves it
 // false, so the official product name never has to be hard-coded in shared source.
 val tvOfficialBuild = (project.findProperty("tvOfficialBuild") as String?)
@@ -70,6 +86,38 @@ if (tvMediaCatalogUrl.isNotBlank()) {
             !tvMediaCatalogUrl.any { it.isWhitespace() },
         "tvMediaCatalogUrl must be an HTTPS URL without whitespace",
     )
+}
+
+// The portrait catalogue for the phone flavor. It is deliberately a separate field: a phone
+// profile must never reuse TV_MEDIA_CATALOG_URL, and overriding that name in the flavor would
+// lose to the buildType field anyway. tools/build_local_network.sh always passes it for a
+// phone build. Empty is allowed only for the debug/snapshot builds (the parent center then
+// offers local uploads only); a phone release without it fails the task graph below instead
+// of silently running without a catalogue.
+val tvMediaCatalogPortraitUrl = (project.findProperty("tvMediaCatalogPortraitUrl") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: ""
+
+if (tvMediaCatalogPortraitUrl.isNotBlank()) {
+    requireMqtt(
+        tvMediaCatalogPortraitUrl.startsWith("https://") &&
+            !tvMediaCatalogPortraitUrl.any { it.isWhitespace() },
+        "tvMediaCatalogPortraitUrl must be an HTTPS URL without whitespace",
+    )
+}
+
+gradle.taskGraph.whenReady {
+    val buildsPhoneRelease = allTasks.any { task ->
+        task.name == "assemblePhoneRelease" || task.name == "bundlePhoneRelease"
+    }
+    if (buildsPhoneRelease) {
+        requireMqtt(
+            tvMediaCatalogPortraitUrl.startsWith("https://"),
+            "phone release requires -PtvMediaCatalogPortraitUrl=https://... " +
+                "(the portrait catalogue; there is no landscape fallback)",
+        )
+    }
 }
 
 // The official background-music catalogue. It is separate from the film catalogue because a
@@ -168,7 +216,7 @@ android {
         // Raise productRevision for each product release; never reuse or decrease it.
         val aerialVersionName = "2.22"
         val aerialVersionCode = 174
-        val productRevision = 3
+        val productRevision = 5
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"
@@ -181,7 +229,15 @@ android {
         // Off by default so a shipped build stays quiet.
         buildConfigField("boolean", "DEBUG_LOGS", tvDebugLogs.toString())
         buildConfigField("String", "TV_API_BASE", "\"$tvApiBase\"")
+        buildConfigField("int", "TV_QB_PORT", tvQbPort.toString())
         buildConfigField("String", "TV_MEDIA_CATALOG_URL", buildConfigString(tvMediaCatalogUrl))
+        // Phone flavor only; the TV build never reads it (see PolicyMediaProfile). Kept in
+        // defaultConfig because flavor/buildType fields of the same name would shadow it.
+        buildConfigField(
+            "String",
+            "TV_MEDIA_CATALOG_PORTRAIT_URL",
+            buildConfigString(tvMediaCatalogPortraitUrl),
+        )
         buildConfigField("String", "TV_AUDIO_CATALOG_URL", buildConfigString(tvAudioCatalogUrl))
         // The community build has no backend baked in: keep the cloud/remote UI hidden and do
         // not install the HTTP/MQTT adapters. An official build opts in with -PtvApiBase.
@@ -221,6 +277,12 @@ android {
             dimension = "home"
             applicationId = "com.planyourtv.phone"
             buildConfigField("boolean", "PHONE_SHELL", "true")
+            // QsTileGuard must read Settings.Secure.sysui_qs_tiles to remove only the vendor
+            // super-power-save tile while preserving every other tile. Android 14 annotates that
+            // key @Readable(maxTargetSdk = 33) and SettingsProvider rejects callers targeting
+            // 34+ (system / platform-signed / test-only apps are the only exemptions). Keep the
+            // phone identity at 33 so the read stays available; the TV flavors never read it.
+            targetSdk = 33
         }
     }
 

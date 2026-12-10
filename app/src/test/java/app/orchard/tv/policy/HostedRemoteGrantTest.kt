@@ -475,4 +475,38 @@ class HostedRemoteGrantTest {
         assertNull(LocalPolicyRuntime.currentPlan)
         assertEquals(SessionState.IDLE, state().sessionState)
     }
+
+    /**
+     * 设备自己发起的果实兑换（autoStart）：本地在途 expectation 已证明这条回执就是
+     * 设备刚发起的请求，命令里的 expectedEpoch 可能因 APP 重装/重启后的策略快照回载
+     * 而滞后，不能否决本地兑换。
+     */
+    @Test
+    fun tvInitiatedFruitAutoStartIgnoresAStaleCommandEpoch() {
+        val started = LocalPolicyRuntime.startRemoteManualSession(
+            durationSeconds = 60L,
+            expectedEpoch = epoch - 1,
+            allowedPackages = null,
+            recordId = 0,
+            autoStart = true,
+        )
+        assertEquals(SessionStartResult.Started, started)
+        assertEquals(SessionState.ACTIVE, state().sessionState)
+        assertEquals(60L, LocalPolicyRuntime.currentPlan?.budgetSeconds)
+    }
+
+    /** 真正的远程指令（非设备自己发起）仍严格校验 epoch。 */
+    @Test
+    fun remoteCommandWithAStaleEpochIsStillRejected() {
+        assertEquals(
+            SessionStartResult.Rejected(RejectReason.STALE_EPOCH),
+            LocalPolicyRuntime.startRemoteManualSession(
+                durationSeconds = 60L,
+                expectedEpoch = epoch - 1,
+                allowedPackages = null,
+                recordId = 0,
+            ),
+        )
+        assertEquals(SessionState.IDLE, state().sessionState)
+    }
 }

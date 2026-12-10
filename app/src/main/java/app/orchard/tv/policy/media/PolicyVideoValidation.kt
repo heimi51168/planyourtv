@@ -17,14 +17,15 @@ import kotlin.math.roundToInt
  * The decode contract for policy videos.
  *
  * Official cloud media deliberately stays H.264 + AAC-LC (or no audio track),
- * 16:9, at most 1080p30 and 15 seconds: that is the format every Android 5.0
- * TV in the compatibility floor can play. Local uploads follow Aerial's owner
- * video acceptance (MP4/MOV, any codec and any aspect ratio) but are checked
- * against this TV's decoders, because the policy library plays them in the
- * same process. A local upload is accepted only when a regular decoder exists
- * for its actual codec, size and frame rate; the TV never transcodes. HEVC
- * without a decoder is rejected with `INTRO_VIDEO_HEVC`, other codecs with
- * `INTRO_VIDEO_UNSUPPORTED_CODEC`.
+ * at the [PolicyMediaProfile] frame ratio (16:9 on TV, 9:16 on phone), at most
+ * the profile size at 30 fps and 15 seconds: that is the format every Android
+ * 5.0 TV in the compatibility floor can play. Local uploads follow Aerial's
+ * owner video acceptance (MP4/MOV, any codec and any aspect ratio) but are
+ * checked against this device's decoders, because the policy library plays
+ * them in the same process. A local upload is accepted only when a regular
+ * decoder exists for its actual codec, size and frame rate; the device never
+ * transcodes. HEVC without a decoder is rejected with `INTRO_VIDEO_HEVC`,
+ * other codecs with `INTRO_VIDEO_UNSUPPORTED_CODEC`.
  *
  * Rejection codes stay in the `INTRO_VIDEO_*` namespace because the old
  * parent page already maps them. Callers that need a library-level error wrap
@@ -40,7 +41,11 @@ object PolicyVideoValidation {
     const val MAX_QUIZ_DURATION_MS = 15_000L
     const val MAX_DURATION_MS = MAX_QUIZ_DURATION_MS
 
-    /** A quiz intro is short; a local wallpaper may run as long as it fits in its byte cap. */
+    /**
+     * Legacy cloud media plan limits and cached-page values. The local media library no longer
+     * caps a quiz intro (2026-12-10: it accepts the same material as the wallpaper); only the
+     * hosted/cloud plan builder and pages cached before the media-center page still read these.
+     */
     const val MAX_QUIZ_FILE_BYTES = 16L * 1024 * 1024
     const val MAX_WALLPAPER_FILE_BYTES = 128L * 1024 * 1024
 
@@ -49,16 +54,18 @@ object PolicyVideoValidation {
 
     const val MAX_OFFICIAL_FILE_BYTES = 20L * 1024 * 1024
     const val MAX_OFFICIAL_DURATION_MS = 15_000L
-    const val MAX_WIDTH = 1920
-    const val MAX_HEIGHT = 1080
+    val MAX_WIDTH: Int = PolicyMediaProfile.maxVideoWidth
+    val MAX_HEIGHT: Int = PolicyMediaProfile.maxVideoHeight
     const val MAX_FPS = 30
-    const val POSTER_WIDTH = 960
-    const val POSTER_HEIGHT = 540
+    val POSTER_WIDTH: Int = PolicyMediaProfile.posterWidth
+    val POSTER_HEIGHT: Int = PolicyMediaProfile.posterHeight
     const val POSTER_AT_MS = 2_000L
     const val MAX_POSTER_BYTES = 512L * 1024
 
-    /** Official cloud media must stay 16:9; local uploads keep their own aspect ratio. */
-    private const val ASPECT_TOLERANCE = 0.03
+    /**
+     * Official cloud media must match the profile frame ratio. Local uploads keep their own
+     * aspect ratio; a portrait profile still requires them to be taller than wide.
+     */
     private const val TAG = "PolicyVideoValidation"
 
     /** Official media stays H.264; local uploads accept any video codec this TV can decode. */
@@ -118,11 +125,18 @@ object PolicyVideoValidation {
             if (width > MAX_WIDTH || height > MAX_HEIGHT) {
                 return Result.Rejected("INTRO_VIDEO_BAD_RESOLUTION")
             }
-            // Local owner uploads keep their own aspect ratio (the player letterboxes them);
-            // official cloud media stays 16:9 for the Android 5.0 compatibility floor.
-            if (!localUpload) {
+            // Local owner uploads keep their own aspect ratio (the player letterboxes them),
+            // but a portrait profile cannot letterbox a landscape clip into a child wallpaper;
+            // official cloud media stays at the profile ratio for the Android 5.0 floor.
+            if (localUpload) {
+                if (PolicyMediaProfile.isPortrait && height <= width) {
+                    return Result.Rejected("INTRO_VIDEO_BAD_RATIO")
+                }
+            } else {
                 val ratio = width.toDouble() / height
-                if (abs(ratio - 16.0 / 9.0) > ASPECT_TOLERANCE) {
+                if (abs(ratio - PolicyMediaProfile.aspectRatio) >
+                    PolicyMediaProfile.ASPECT_TOLERANCE
+                ) {
                     return Result.Rejected("INTRO_VIDEO_BAD_RATIO")
                 }
             }

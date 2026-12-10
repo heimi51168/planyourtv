@@ -22,6 +22,7 @@
 - guard 版 APK：https://planyourtv.me/download/planyourtv-guard.apk
 - 手机/平板版 APK（同版本，Android 5.0+）：https://planyourtv.me/download/planyourtv-phone.apk
 - 手机家长端 APK（可选，Android 7.0+）：https://planyourtv.me/download/planyourtv-parent.apk
+- 电视 / 手机 / 平板语音助手禁用工具（可选，默认不执行，必须先取得用户明确同意）：policy-assistant.sh / policy-assistant.ps1 / policy-assistant.bat + assistant_packages.tsv，下载目录 https://planyourtv.me/download/；执行手册见 https://planyourtv.me/agent.md 的「可选：禁用语音助手（电视 / 手机 / 平板）」。它是可恢复的 ADB 工具，只对已验证品牌/机型生效，普通安装流程不会调用；手机 / 平板用 USB + --serial
 
 ## 核心功能
 

@@ -69,6 +69,17 @@ data class CloudQuizDocument(
     val levelStatus: JSONObject,
     val rulesHttpEtag: String? = null,
     val rulesPart: JSONObject? = null,
+    /**
+     * QB 孩子当前年级（主后端学业档案覆盖后的值）。只用于答题页展示，
+     * 不参与 QCD 执行；随信封每次同步刷新。
+     */
+    val learnerGrade: Int? = null,
+    /**
+     * Levels QB hid because this device cannot answer their question types.
+     * Display-only, like [learnerGrade]; refreshed with every sync envelope.
+     * null = the QB service did not report it (older server).
+     */
+    val excludedLevelCount: Int? = null,
 )
 
 /**
@@ -323,6 +334,17 @@ internal class QuizConfigDocumentCore(
         val encrypted = encrypt(QuizConfigDocumentCodec.encode(document)) ?: return false
         TvStore.putStringDurable(targetKey, encrypted)
     }
+
+    /**
+     * Marks the first-install default child so its first package migration
+     * appends the built-in starter levels. Members added later are demo-neutral
+     * and are never marked; existing documents are never re-marked.
+     */
+    private fun documentWithStarterLevels(document: QuizConfigDocument): QuizConfigDocument =
+        QuizDefaultLevels.markDocument(
+            document,
+            QuizHostHolder.require().readAloudSupported(),
+        )
 
     /**
      * Re-encodes a source document after removing every package that draws
@@ -609,6 +631,8 @@ internal class QuizConfigDocumentCore(
             .put("levelStatus", cloud.levelStatus)
             .put("rulesHttpEtag", cloud.rulesHttpEtag ?: JSONObject.NULL)
             .put("rulesPart", cloud.rulesPart ?: JSONObject.NULL)
+            .put("learnerGrade", cloud.learnerGrade ?: JSONObject.NULL)
+            .put("excludedLevelCount", cloud.excludedLevelCount ?: JSONObject.NULL)
             .put("document", QuizConfigDocumentCodec.encodeDocument(cloud.document))
         val encrypted = encrypt(envelope.toString()) ?: return false
         if (!TvStore.putStringDurable(cloudKey(learnerId), encrypted)) return false
@@ -658,6 +682,8 @@ internal class QuizConfigDocumentCore(
             levelStatus = levelStatus,
             rulesHttpEtag = json.optString("rulesHttpEtag", "").trim().ifEmpty { null },
             rulesPart = json.optJSONObject("rulesPart"),
+            learnerGrade = json.optionalInt("learnerGrade"),
+            excludedLevelCount = json.optionalInt("excludedLevelCount"),
         )
     }
 
@@ -874,7 +900,7 @@ internal class QuizConfigDocumentCore(
             QuizSessionStore.hasAnswerScopes() ||
             QuizSessionStore.hasAnswerScope()
         val installId = installId()
-        val document = QuizLocalConfigDocument.create(
+        val created = QuizLocalConfigDocument.create(
             installId = installId,
             nowMs = nowMs,
             config = config,
@@ -885,6 +911,9 @@ internal class QuizConfigDocumentCore(
             levels = levels,
             migrated = hasLegacy,
         )
+        // A device with no prior quiz data is a new user: give it the starter
+        // levels. An upgraded install keeps exactly the levels it already had.
+        val document = if (hasLegacy) created else documentWithStarterLevels(created)
         val issues = QuizLocalConfigDocument.localWriteIssues(document)
         if (issues.isNotEmpty()) {
             Log.e(TAG, "legacy quiz configuration cannot migrate: $issues")

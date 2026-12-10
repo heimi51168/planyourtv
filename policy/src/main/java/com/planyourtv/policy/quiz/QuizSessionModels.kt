@@ -13,6 +13,8 @@ const val QUIZ_MIN_SCHEMA_VERSION = 2
 enum class QuizAnswerKind(val wire: String) {
     SINGLE("single"),
     MULTIPLE("multiple"),
+    READ_ALOUD("read_aloud"),
+    DICTATION("dictation"),
     ;
 
     companion object {
@@ -24,6 +26,8 @@ enum class QuizAnswerKind(val wire: String) {
 /** The renderer selector. New presentations must fail closed in older builds. */
 enum class QuizPresentation(val wire: String) {
     CHOICE("choice"),
+    READ_ALOUD("read_aloud"),
+    DICTATION("dictation"),
     ;
 
     companion object {
@@ -31,6 +35,54 @@ enum class QuizPresentation(val wire: String) {
             entries.firstOrNull { it.wire == value.trim().lowercase() }
     }
 }
+/** Read-aloud scoring is a percentage; the pass line is configured per source. */
+const val QUIZ_MIN_READ_ALOUD_PASS_SCORE = 50
+const val QUIZ_MAX_READ_ALOUD_PASS_SCORE = 100
+const val QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE = 90
+const val QUIZ_MIN_READ_ALOUD_RECORD_SEC = 5
+const val QUIZ_MAX_READ_ALOUD_RECORD_SEC = 30
+const val QUIZ_DEFAULT_READ_ALOUD_RECORD_SEC = 12
+const val QUIZ_MAX_PHONETIC_CHARS = 100
+const val QUIZ_MAX_MEANING_CHARS = 200
+
+/**
+ * The spoken answer's metadata. `passScore` is stamped from the level source at
+ * draw time, so the item never carries a second configurable threshold.
+ */
+data class QuizReadAloudSpec(
+    val language: String = "en",
+    val phonetic: String = "",
+    val meaning: String = "",
+    val passScore: Int = QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE,
+    val maxRecordSec: Int = QUIZ_DEFAULT_READ_ALOUD_RECORD_SEC,
+    /**
+     * Per-word phonetics copied from the matching dictation question
+     * (`dictation.wordPhonetics`), aligned 1:1 with the words that own
+     * letter slots. Empty means the question source has no per-word data;
+     * the read-aloud page shows the words without phonetic hints and never
+     * falls back to the sentence-level [phonetic] or a placeholder.
+     */
+    val wordPhonetics: List<String> = emptyList(),
+)
+
+/**
+ * Dictation metadata. The spelling answer is [QuizItem.prompt] itself; this
+ * spec only carries the hints the child may see (phonetic and meaning). The
+ * prompt is never rendered on the answer page.
+ */
+data class QuizDictationSpec(
+    val language: String = "en",
+    val phonetic: String = "",
+    val meaning: String = "",
+    /**
+     * Per-word phonetics from QB (`dictation.wordPhonetics`), aligned 1:1 with
+     * the words that own letter slots. Empty means the source has no per-word
+     * data (local bank / offline items); the page then follows the user rule
+     * "no data, show nothing" instead of reusing another field.
+     */
+    val wordPhonetics: List<String> = emptyList(),
+)
+
 const val QUIZ_MAX_EARNED_MINUTES = 180
 const val QUIZ_MAX_DIFFICULTY_MINUTES = 30
 /**
@@ -56,6 +108,9 @@ const val QUIZ_MAX_OPTIONS = 6
 const val QUIZ_MAX_SESSION_CHARS = 4 * 1024 * 1024
 const val QUIZ_MAX_PROMPT_CHARS = 200
 const val QUIZ_MAX_OPTION_CHARS = 60
+
+/** Longest pinyin syllable written by the annotator (tone marks + erhua). */
+const val QUIZ_MAX_PINYIN_CHARS = 24
 const val QUIZ_MAX_EXPLANATION_CHARS = 600
 /** Technical size guard for the listening transcript; not a UI limit. */
 const val QUIZ_MAX_LISTEN_TEXT_CHARS = 1000
@@ -140,6 +195,22 @@ data class QuizConfig(
      * own switch into this flag.
      */
     val extraPracticeEnabled: Boolean = true,
+    /**
+     * Freeze the annotator instruction into the session. The cloud QCD and the
+     * local Web both decide it before the round; the engine only renders the
+     * spans that are already stored on each item.
+     */
+    val showPinyin: Boolean = false,
+)
+
+/**
+ * One annotated Han character. [index] is a UTF-16 offset into the referenced
+ * text; every other code unit renders unchanged. The pinyin is produced once
+ * by the writer (cloud / local Web / seed import), never at playback time.
+ */
+data class PinyinSpan(
+    val index: Int,
+    val pinyin: String,
 )
 
 data class QuizItem(
@@ -214,13 +285,43 @@ data class QuizItem(
      * answered (anti-cheat), so it stays empty for an unanswered item.
      */
     val listenText: String = "",
+    /**
+     * Optional pinyin annotations, written once by the agent that produced the
+     * cache row. Empty means the text renders exactly as before; a malformed
+     * annotation is dropped on read instead of failing the question.
+     */
+    val promptPinyin: List<PinyinSpan> = emptyList(),
+    val optionPinyin: List<List<PinyinSpan>> = emptyList(),
+    val explanationPinyin: List<PinyinSpan> = emptyList(),
+    val listenTextPinyin: List<PinyinSpan> = emptyList(),
+    /**
+     * Read-aloud metadata. Null for every choice item; required when
+     * [answerKind] is [QuizAnswerKind.READ_ALOUD].
+     */
+    val readAloud: QuizReadAloudSpec? = null,
+    /**
+     * Dictation metadata. Null for every other answer kind; required when
+     * [answerKind] is [QuizAnswerKind.DICTATION]. The spelling answer lives in
+     * [prompt].
+     */
+    val dictation: QuizDictationSpec? = null,
 ) {
     val isMultipleChoice: Boolean
         get() = answerKind == QuizAnswerKind.MULTIPLE
 
+    val isReadAloud: Boolean
+        get() = answerKind == QuizAnswerKind.READ_ALOUD
+
+    val isDictation: Boolean
+        get() = answerKind == QuizAnswerKind.DICTATION
+
     /** The complete correct set in the current option space. */
     val correctIndices: List<Int>
-        get() = if (isMultipleChoice) answerIndices else listOf(answerIndex)
+        get() = when {
+            isReadAloud || isDictation -> emptyList()
+            isMultipleChoice -> answerIndices
+            else -> listOf(answerIndex)
+        }
 }
 
 data class QuizSubmission(
@@ -246,6 +347,16 @@ data class QuizSubmission(
      */
     val rewardSeconds: Int = 0,
     val penaltySeconds: Int = 0,
+    /**
+     * Read-aloud only: the speech score, 0..100. Null for choice/timeout
+     * submissions and for records written before read-aloud existed.
+     */
+    val score: Int? = null,
+    /**
+     * Dictation only: the normalized (lowercase letters) spelling the child
+     * typed. Null for every other answer kind.
+     */
+    val textAnswer: String? = null,
 )
 
 /**
@@ -587,7 +698,45 @@ object QuizSessionCodec {
         )
     }
 
-    private fun parseConfig(root: JSONObject, errors: MutableList<String>): QuizConfig? {
+    /**
+ * Reads `[[utf16Index, pinyin], ...]`. Any malformed entry drops the whole
+ * annotation for that field: a partial ruby line would misalign with the text,
+ * while plain text is always safe.
+ */
+internal fun parsePinyinSpans(raw: JSONArray?, text: String): List<PinyinSpan> {
+    if (raw == null || raw.length() == 0 || text.isEmpty()) return emptyList()
+    val spans = ArrayList<PinyinSpan>(raw.length())
+    for (i in 0 until raw.length()) {
+        val entry = raw.optJSONArray(i) ?: return emptyList()
+        if (entry.length() != 2) return emptyList()
+        val index = entry.optInt(0, -1)
+        val pinyin = entry.optString(1, "")
+        if (!isAnnotatableHan(text, index)) return emptyList()
+        if (pinyin.isEmpty() || pinyin.length > QUIZ_MAX_PINYIN_CHARS) return emptyList()
+        if (pinyin.any { it.isWhitespace() }) return emptyList()
+        spans += PinyinSpan(index, pinyin)
+    }
+    val sorted = spans.sortedBy { it.index }
+    if (sorted.map { it.index }.distinct().size != sorted.size) return emptyList()
+    return sorted
+}
+
+private fun parseOptionPinyin(raw: JSONArray?, options: List<String>): List<List<PinyinSpan>> {
+    if (raw == null || options.isEmpty() || raw.length() != options.size) return emptyList()
+    val result = ArrayList<List<PinyinSpan>>(options.size)
+    for (i in options.indices) {
+        result += parsePinyinSpans(raw.optJSONArray(i), options[i])
+    }
+    return result
+}
+
+private fun isAnnotatableHan(text: String, index: Int): Boolean {
+    if (index !in text.indices || Character.isLowSurrogate(text[index])) return false
+    val codePoint = text.codePointAt(index)
+    return isHanCodePoint(codePoint)
+}
+
+private fun parseConfig(root: JSONObject, errors: MutableList<String>): QuizConfig? {
         val defaultTime = root.requiredInt("defaultTimeLimitSec", "config", errors)
         val minutesPerPoint = root.requiredInt("minutesPerPoint", "config", errors)
         val minCorrect = root.requiredInt("minCorrectCount", "config", errors)
@@ -619,6 +768,9 @@ object QuizSessionCodec {
         val hardPenalty = optionalInt(root, "hardPenaltyMinutes", "config", errors) ?: 0
         val minUnlock = optionalInt(root, "minUnlockMinutes", "config", errors) ?: 0
         val extraPractice = optionalBoolean(root, "extraPracticeEnabled", "config", errors) ?: true
+        // Optional: old configs, cache rows and in-flight sessions simply
+        // render plain text. The writers freeze the choice into the round.
+        val showPinyin = optionalBoolean(root, "showPinyin", "config", errors) ?: false
         if (defaultTime == null || minutesPerPoint == null || minCorrect == null ||
             maxEarned == null || shuffle == null
         ) {
@@ -665,6 +817,7 @@ object QuizSessionCodec {
             hardPenaltyMinutes = hardPenalty,
             minUnlockMinutes = minUnlock,
             extraPracticeEnabled = extraPractice,
+            showPinyin = showPinyin,
         )
     }
 
@@ -706,6 +859,8 @@ object QuizSessionCodec {
                     if (it == null) errors += "$prefix.presentation: unsupported"
                 } ?: QuizPresentation.CHOICE
             }
+            val readAloudSpec = parseReadAloudSpec(item, "readAloud", prefix, errors)
+            val dictationSpec = parseDictationSpec(item, "dictation", prefix, errors)
             val explanation = item.optString("explanation", "")
             val hasListen = optionalBoolean(item, "hasListen", prefix, errors) ?: false
             val listenText = item.optString("listenText", "")
@@ -743,21 +898,145 @@ object QuizSessionCodec {
             }
             if (!ids.add(id)) errors += "$prefix.questionId: duplicate"
             if (!QUESTION_ID_RE.matches(id)) errors += "$prefix.questionId: invalid"
-            if (prompt.isBlank() || prompt.length > QUIZ_MAX_PROMPT_CHARS) errors += "$prefix.prompt: invalid"
-            if (options.size !in QUIZ_MIN_OPTIONS..QUIZ_MAX_OPTIONS) errors += "$prefix.options: count out of range"
-            if (options.any { it.isBlank() || it.length > QUIZ_MAX_OPTION_CHARS }) {
-                errors += "$prefix.options: invalid text"
+            val answerKind = declaredKind ?: when {
+                presentation == QuizPresentation.READ_ALOUD -> QuizAnswerKind.READ_ALOUD
+                presentation == QuizPresentation.DICTATION -> QuizAnswerKind.DICTATION
+                hasAnswerIndices -> QuizAnswerKind.MULTIPLE
+                else -> QuizAnswerKind.SINGLE
             }
-            if (options.map { it.trim().lowercase() }.toSet().size != options.size) {
-                errors += "$prefix.options: duplicate"
+            val isReadAloud = answerKind == QuizAnswerKind.READ_ALOUD ||
+                presentation == QuizPresentation.READ_ALOUD
+            val isDictation = answerKind == QuizAnswerKind.DICTATION ||
+                presentation == QuizPresentation.DICTATION
+            // Dictation checks its prompt in the type-specific branch: remote
+            // items intentionally ship an empty prompt until the server answers.
+            if (!isDictation && (prompt.isBlank() || prompt.length > QUIZ_MAX_PROMPT_CHARS)) {
+                errors += "$prefix.prompt: invalid"
             }
-            val answerKind = declaredKind ?: if (hasAnswerIndices) {
-                QuizAnswerKind.MULTIPLE
+            if (presentation == QuizPresentation.READ_ALOUD &&
+                answerKind != QuizAnswerKind.READ_ALOUD
+            ) {
+                errors += "$prefix.presentation: read-aloud requires type=read_aloud"
+            }
+            if (answerKind == QuizAnswerKind.READ_ALOUD &&
+                presentation != QuizPresentation.READ_ALOUD
+            ) {
+                errors += "$prefix.presentation: read-aloud required"
+            }
+            if (presentation == QuizPresentation.DICTATION &&
+                answerKind != QuizAnswerKind.DICTATION
+            ) {
+                errors += "$prefix.presentation: dictation requires type=dictation"
+            }
+            if (answerKind == QuizAnswerKind.DICTATION &&
+                presentation != QuizPresentation.DICTATION
+            ) {
+                errors += "$prefix.presentation: dictation required"
+            }
+            if (!isReadAloud && readAloudSpec != null) {
+                errors += "$prefix.readAloud: only allowed for read-aloud"
+            }
+            if (!isDictation && dictationSpec != null) {
+                errors += "$prefix.dictation: only allowed for dictation"
+            }
+            if (isReadAloud) {
+                if (options.isNotEmpty()) errors += "$prefix.options: read-aloud must be empty"
+            } else if (isDictation) {
+                if (options.isNotEmpty()) errors += "$prefix.options: dictation must be empty"
             } else {
-                QuizAnswerKind.SINGLE
+                if (options.size !in QUIZ_MIN_OPTIONS..QUIZ_MAX_OPTIONS) {
+                    errors += "$prefix.options: count out of range"
+                }
+                if (options.any { it.isBlank() || it.length > QUIZ_MAX_OPTION_CHARS }) {
+                    errors += "$prefix.options: invalid text"
+                }
+                if (options.map { it.trim().lowercase() }.toSet().size != options.size) {
+                    errors += "$prefix.options: duplicate"
+                }
             }
             val answerIndices = mutableListOf<Int>()
-            if (!answerKnown) {
+            if (isReadAloud) {
+                if (!answerKnown) {
+                    errors += "$prefix.answerKnown: read-aloud answer is always known"
+                }
+                if (hasAnswerIndex || hasAnswerIndices) {
+                    errors += "$prefix.answer: not allowed for read-aloud"
+                }
+                if (serverJudged) errors += "$prefix.serverJudged: not allowed for read-aloud"
+                if (hasListen || listenText.isNotEmpty()) {
+                    errors += "$prefix.listen: not allowed for read-aloud"
+                }
+                if (readAloudSpec == null) errors += "$prefix.readAloud: required"
+                if (difficulty != "easy" && difficulty != "medium" &&
+                    difficulty != "hard"
+                ) {
+                    errors += "$prefix.difficulty: read-aloud requires easy, medium or hard"
+                }
+                if (readAloudSpec != null) {
+                    if (readAloudSpec.language != "en") {
+                        errors += "$prefix.readAloud.language: unsupported"
+                    }
+                    if (readAloudSpec.passScore !in
+                        QUIZ_MIN_READ_ALOUD_PASS_SCORE..QUIZ_MAX_READ_ALOUD_PASS_SCORE
+                    ) {
+                        errors += "$prefix.readAloud.passScore: out of range"
+                    }
+                    if (readAloudSpec.maxRecordSec !in
+                        QUIZ_MIN_READ_ALOUD_RECORD_SEC..QUIZ_MAX_READ_ALOUD_RECORD_SEC
+                    ) {
+                        errors += "$prefix.readAloud.maxRecordSec: out of range"
+                    }
+                    if (timeLimit < readAloudSpec.maxRecordSec + 2) {
+                        errors += "$prefix.timeLimitSec: too short for recording"
+                    }
+                    if (recommended < readAloudSpec.maxRecordSec + 2) {
+                        errors += "$prefix.recommendedTimeSec: too short for recording"
+                    }
+                }
+            } else if (isDictation) {
+                if (hasAnswerIndex || hasAnswerIndices) {
+                    errors += "$prefix.answer: not allowed for dictation"
+                }
+                if (hasListen || listenText.isNotEmpty()) {
+                    errors += "$prefix.listen: not allowed for dictation"
+                }
+                if (dictationSpec == null) errors += "$prefix.dictation: required"
+                if (difficulty != "easy" && difficulty != "medium" &&
+                    difficulty != "hard"
+                ) {
+                    errors += "$prefix.difficulty: dictation requires easy, medium or hard"
+                }
+                // Remote dictation (QB-judged) withholds the spelling until the
+                // answer response: the prompt must stay empty before that point
+                // and carry the server's correct text afterwards. Local
+                // dictation always knows the answer up front.
+                if (!answerKnown && !serverJudged) {
+                    errors += "$prefix.serverJudged: required for a withheld dictation answer"
+                }
+                if (answerKnown) {
+                    if (!QuizDictationText.isValidPrompt(prompt)) {
+                        errors += "$prefix.prompt: invalid dictation spelling"
+                    }
+                } else if (prompt.isNotEmpty()) {
+                    errors += "$prefix.prompt: must be empty before the server reveals it"
+                }
+                if (dictationSpec != null) {
+                    if (dictationSpec.language != "en") {
+                        errors += "$prefix.dictation.language: unsupported"
+                    }
+                    if (dictationSpec.meaning.isBlank()) {
+                        errors += "$prefix.dictation.meaning: required"
+                    }
+                    // Per-word phonetics describe the words that own letter
+                    // slots; a wrong count would shift every later hint.
+                    if (answerKnown && dictationSpec.wordPhonetics.isNotEmpty() &&
+                        dictationSpec.wordPhonetics.size !=
+                        QuizDictationText.letterWordCount(prompt)
+                    ) {
+                        errors += "$prefix.dictation.wordPhonetics: word count mismatch"
+                    }
+                }
+            } else if (!answerKnown) {
                 if (hasAnswerIndex || hasAnswerIndices) {
                     errors += "$prefix.answer: not allowed before the server grades the item"
                 }
@@ -783,11 +1062,12 @@ object QuizSessionCodec {
                 }
                 answerIndices.sort()
             }
-            val answerIndex = if (!answerKnown) {
-                // Placeholder: no answer exists until the server judges the
-                // submission; callers must check [QuizItem.answerKnown] first.
+            val answerIndex = if (isReadAloud || isDictation || !answerKnown) {
+                // Read-aloud and dictation have no option answer; QB items have
+                // no answer until the server judges the submission.
                 -1
             } else when (answerKind) {
+                QuizAnswerKind.READ_ALOUD, QuizAnswerKind.DICTATION -> -1
                 QuizAnswerKind.SINGLE -> {
                     if (hasAnswerIndices && answerIndices.isNotEmpty()) {
                         errors += "$prefix.answerIndices: not allowed for single"
@@ -876,6 +1156,14 @@ object QuizSessionCodec {
                     }
                 }
             } ?: emptyList()
+            // Pinyin is a derived display layer: malformed spans drop the
+            // annotation, never the question.
+            val promptPinyin = parsePinyinSpans(item.optJSONArray("promptPinyin"), prompt)
+            val optionPinyin = parseOptionPinyin(item.optJSONArray("optionPinyin"), options)
+            val explanationPinyin =
+                parsePinyinSpans(item.optJSONArray("explanationPinyin"), explanation)
+            val listenTextPinyin =
+                parsePinyinSpans(item.optJSONArray("listenTextPinyin"), listenText)
             items += QuizItem(
                 questionId = id,
                 prompt = prompt,
@@ -909,9 +1197,122 @@ object QuizSessionCodec {
                 serverJudged = serverJudged,
                 hasListen = hasListen,
                 listenText = listenText,
+                promptPinyin = promptPinyin,
+                optionPinyin = optionPinyin,
+                explanationPinyin = explanationPinyin,
+                listenTextPinyin = listenTextPinyin,
+                readAloud = readAloudSpec,
+                dictation = dictationSpec,
             )
         }
         return if (errors.isEmpty()) items else null
+    }
+
+    private fun parseReadAloudSpec(
+        root: JSONObject,
+        name: String,
+        prefix: String,
+        errors: MutableList<String>,
+    ): QuizReadAloudSpec? {
+        if (!root.has(name) || root.isNull(name)) return null
+        val obj = root.optJSONObject(name)
+        if (obj == null) {
+            errors += "$prefix.$name: not an object"
+            return null
+        }
+        val language = optionalString(obj, "language", "$prefix.$name", errors)
+            ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "en"
+        val phonetic = optionalString(obj, "phonetic", "$prefix.$name", errors) ?: ""
+        val meaning = optionalString(obj, "meaning", "$prefix.$name", errors) ?: ""
+        val passScore = obj.requiredInt("passScore", "$prefix.$name", errors)
+        val maxRecordSec = obj.requiredInt("maxRecordSec", "$prefix.$name", errors)
+        if (phonetic.length > QUIZ_MAX_PHONETIC_CHARS) {
+            errors += "$prefix.$name.phonetic: too long"
+        }
+        if (meaning.length > QUIZ_MAX_MEANING_CHARS) {
+            errors += "$prefix.$name.meaning: too long"
+        }
+        if (passScore == null || maxRecordSec == null) return null
+        val wordPhonetics = ArrayList<String>()
+        val wordPhoneticsArray = optionalArray(obj, "wordPhonetics", "$prefix.$name", errors)
+        if (wordPhoneticsArray != null) {
+            for (index in 0 until wordPhoneticsArray.length()) {
+                val value = wordPhoneticsArray.opt(index)
+                if (value !is String) {
+                    errors += "$prefix.$name.wordPhonetics[$index]: not a string"
+                    continue
+                }
+                val text = value.trim()
+                if (text.isEmpty()) {
+                    errors += "$prefix.$name.wordPhonetics[$index]: empty"
+                    continue
+                }
+                if (text.length > QUIZ_MAX_PHONETIC_CHARS) {
+                    errors += "$prefix.$name.wordPhonetics[$index]: too long"
+                    continue
+                }
+                wordPhonetics += text
+            }
+        }
+        return QuizReadAloudSpec(
+            language = language,
+            phonetic = phonetic,
+            meaning = meaning,
+            passScore = passScore,
+            maxRecordSec = maxRecordSec,
+            wordPhonetics = wordPhonetics,
+        )
+    }
+
+    private fun parseDictationSpec(
+        root: JSONObject,
+        name: String,
+        prefix: String,
+        errors: MutableList<String>,
+    ): QuizDictationSpec? {
+        if (!root.has(name) || root.isNull(name)) return null
+        val obj = root.optJSONObject(name)
+        if (obj == null) {
+            errors += "$prefix.$name: not an object"
+            return null
+        }
+        val language = optionalString(obj, "language", "$prefix.$name", errors)
+            ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "en"
+        val phonetic = optionalString(obj, "phonetic", "$prefix.$name", errors) ?: ""
+        val meaning = optionalString(obj, "meaning", "$prefix.$name", errors) ?: ""
+        if (phonetic.length > QUIZ_MAX_PHONETIC_CHARS) {
+            errors += "$prefix.$name.phonetic: too long"
+        }
+        if (meaning.length > QUIZ_MAX_MEANING_CHARS) {
+            errors += "$prefix.$name.meaning: too long"
+        }
+        val wordPhonetics = ArrayList<String>()
+        val wordPhoneticsArray = optionalArray(obj, "wordPhonetics", "$prefix.$name", errors)
+        if (wordPhoneticsArray != null) {
+            for (index in 0 until wordPhoneticsArray.length()) {
+                val value = wordPhoneticsArray.opt(index)
+                if (value !is String) {
+                    errors += "$prefix.$name.wordPhonetics[$index]: not a string"
+                    continue
+                }
+                val text = value.trim()
+                if (text.isEmpty()) {
+                    errors += "$prefix.$name.wordPhonetics[$index]: empty"
+                    continue
+                }
+                if (text.length > QUIZ_MAX_PHONETIC_CHARS) {
+                    errors += "$prefix.$name.wordPhonetics[$index]: too long"
+                    continue
+                }
+                wordPhonetics += text
+            }
+        }
+        return QuizDictationSpec(
+            language = language,
+            phonetic = phonetic,
+            meaning = meaning,
+            wordPhonetics = wordPhonetics,
+        )
     }
 
     private fun parseRun(root: JSONObject, errors: MutableList<String>): QuizRun? {
@@ -977,6 +1378,14 @@ object QuizSessionCodec {
                 // on local/legacy submissions and optional on the wire.
                 val rewardSeconds = obj.optInt("rewardSeconds", 0)
                 val penaltySeconds = obj.optInt("penaltySeconds", 0)
+                val score = optionalInt(obj, "score", prefix, errors)
+                if (score != null && score !in 0..100) {
+                    errors += "$prefix.score: out of range"
+                }
+                val textAnswer = optionalString(obj, "textAnswer", prefix, errors)
+                if (textAnswer != null && !QuizDictationText.isValidInput(textAnswer)) {
+                    errors += "$prefix.textAnswer: invalid"
+                }
                 if (rewardSeconds !in 0..QUIZ_DOC_MAX_MAX_EARNED_SECONDS) {
                     errors += "$prefix.rewardSeconds: out of range"
                 }
@@ -994,6 +1403,8 @@ object QuizSessionCodec {
                         selectedIndices = selectedIndices,
                         rewardSeconds = rewardSeconds,
                         penaltySeconds = penaltySeconds,
+                        score = score,
+                        textAnswer = textAnswer,
                     )
                 }
             }
@@ -1069,6 +1480,9 @@ object QuizSessionCodec {
             // Local only. Omitted while on so an upgrade does not change the
             // content hash of an in-flight session; an opt-out is explicit.
             if (!config.extraPracticeEnabled) put("extraPracticeEnabled", false)
+            // Off is the historical default: omitting it keeps the content
+            // hash of every pre-pinyin session unchanged.
+            if (config.showPinyin) put("showPinyin", true)
         }
 
     /** Decodes stored challenge defaults; returns null when a field is out of range. */
@@ -1098,6 +1512,38 @@ object QuizSessionCodec {
                 put("answerKnown", false)
                 put("type", item.answerKind.wire)
                 put("presentation", item.presentation.wire)
+                // Remote dictation still needs its visible prompt data
+                // (phonetic / meaning) while the spelling stays hidden.
+                if (item.isDictation) {
+                    put(
+                        "dictation",
+                        encodeDictation(
+                            item.dictation ?: error("dictation item missing its spec"),
+                        ),
+                    )
+                }
+            } else if (item.isReadAloud) {
+                // No answerIndex/answerIndices: an old APK must reject the
+                // unknown type instead of grading it as a choice question.
+                put("type", QuizAnswerKind.READ_ALOUD.wire)
+                put("presentation", QuizPresentation.READ_ALOUD.wire)
+                put(
+                    "readAloud",
+                    encodeReadAloud(
+                        item.readAloud ?: error("read-aloud item missing its spec"),
+                    ),
+                )
+            } else if (item.isDictation) {
+                // The spelling answer is `prompt`, so no answerIndex is written;
+                // an old APK rejects the unknown type instead of grading it.
+                put("type", QuizAnswerKind.DICTATION.wire)
+                put("presentation", QuizPresentation.DICTATION.wire)
+                put(
+                    "dictation",
+                    encodeDictation(
+                        item.dictation ?: error("dictation item missing its spec"),
+                    ),
+                )
             } else if (item.isMultipleChoice) {
                 // Deliberately omit answerIndex: an old APK then rejects the
                 // item instead of grading it as a single-choice question.
@@ -1147,6 +1593,48 @@ object QuizSessionCodec {
             // local record on the pre-listening wire shape.
             if (item.hasListen) put("hasListen", true)
             if (item.listenText.isNotEmpty()) put("listenText", item.listenText)
+            // Annotations are absent on every pre-pinyin item, so their wire
+            // shape and content hash stay byte-for-byte unchanged.
+            if (item.promptPinyin.isNotEmpty()) {
+                put("promptPinyin", encodePinyinSpans(item.promptPinyin))
+            }
+            if (item.optionPinyin.isNotEmpty()) {
+                put("optionPinyin", JSONArray().apply {
+                    item.optionPinyin.forEach { put(encodePinyinSpans(it)) }
+                })
+            }
+            if (item.explanationPinyin.isNotEmpty()) {
+                put("explanationPinyin", encodePinyinSpans(item.explanationPinyin))
+            }
+            if (item.listenTextPinyin.isNotEmpty()) {
+                put("listenTextPinyin", encodePinyinSpans(item.listenTextPinyin))
+            }
+        }
+
+    private fun encodePinyinSpans(spans: List<PinyinSpan>): JSONArray = JSONArray().apply {
+        spans.forEach { span -> put(JSONArray().put(span.index).put(span.pinyin)) }
+    }
+
+    private fun encodeReadAloud(spec: QuizReadAloudSpec): JSONObject = JSONObject()
+        .put("language", spec.language)
+        .apply {
+            if (spec.phonetic.isNotEmpty()) put("phonetic", spec.phonetic)
+            if (spec.meaning.isNotEmpty()) put("meaning", spec.meaning)
+            if (spec.wordPhonetics.isNotEmpty()) {
+                put("wordPhonetics", JSONArray(spec.wordPhonetics))
+            }
+        }
+        .put("passScore", spec.passScore)
+        .put("maxRecordSec", spec.maxRecordSec)
+
+    private fun encodeDictation(spec: QuizDictationSpec): JSONObject = JSONObject()
+        .put("language", spec.language)
+        .apply {
+            if (spec.phonetic.isNotEmpty()) put("phonetic", spec.phonetic)
+            if (spec.meaning.isNotEmpty()) put("meaning", spec.meaning)
+            if (spec.wordPhonetics.isNotEmpty()) {
+                put("wordPhonetics", JSONArray(spec.wordPhonetics))
+            }
         }
 
     private fun encodeRun(run: QuizRun): JSONObject = JSONObject()
@@ -1184,6 +1672,10 @@ object QuizSessionCodec {
                             // Same for unified-only per-answer amounts.
                             if (sub.rewardSeconds > 0) put("rewardSeconds", sub.rewardSeconds)
                             if (sub.penaltySeconds > 0) put("penaltySeconds", sub.penaltySeconds)
+                            // Read-aloud only; choices keep their old wire.
+                            sub.score?.let { put("score", it) }
+                            // Dictation only; every other kind keeps its wire.
+                            sub.textAnswer?.let { put("textAnswer", it) }
                         },
                 )
             }

@@ -235,5 +235,20 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/home_guard" />
         </service>
+
+        <!-- Product-owned, kept out of Home Guard on purpose: a keyboard's Escape as the remote's
+             Back everywhere, enabled by EscBackSetup. See doc/AERIAL-MERGE-PLAYBOOK.md. -->
+        <service
+            android:name=".policy.esc.EscBackService"
+            android:label="@string/esc_back_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/esc_back" />
+        </service>
     </application>
 </manifest>

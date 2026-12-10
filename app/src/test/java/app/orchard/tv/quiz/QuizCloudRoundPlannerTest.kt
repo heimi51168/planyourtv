@@ -46,6 +46,9 @@ class QuizCloudRoundPlannerTest {
     /**
      * 大果农（成人）没有 QCD，也没有按孩子的关卡表：直接给出成人趣味题库的固定计划，
      * 绝不停在「答题设置还没有同步」（2026-12-04）。
+     *
+     * 设备端开轮时显式带 deviceNo，主后端按设备娱乐分钟 + 本地时间结算；成人从
+     * QB web / 果园入口答题走独立的果时结算（2026-12-10 用户口径），两条链路互不影响。
      */
     @Test
     fun anAdultWithoutADocumentGetsTheAdultFunBankPlan() {

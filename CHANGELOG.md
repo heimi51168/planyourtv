@@ -3,6 +3,82 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.005] - 2026-12-11
+
+English read-aloud and dictation question types with a TV typing keyboard, device-local kids
+wallpaper personalization, phone/tablet refinements across six vendor families, and remote
+management fixes. Version code `174005`. The optional parent app is updated to `1.2.7` / `13`.
+
+### Added
+
+- **English read-aloud quiz.** A new question type records the answer on the device and scores it:
+  phones press and hold to record, replay the original audio to confirm, then receive a score with
+  pronunciation tips and follow-along practice; correct answers move straight to the next question.
+  Built-in banks ship with per-word phonetics, level editors accept any English range, and
+  read-aloud questions can be mixed with other types in one level. AI generation and manual Web
+  import require phonetics for every word.
+- **English dictation quiz.** A new question type with per-word phonetic hints, free cursor
+  editing, per-question time limits and the same UI and grading in local and hosted modes. The TV
+  build adds a dedicated on-screen keyboard: bottom placement, inverted focus, arrow-key
+  navigation, focus moving to submit after input and to replay when the keyboard is hidden; a
+  physical-keyboard mode is remembered per user.
+- **TV keyboard support.** ESC on a keyboard connected to the TV is mapped to the remote back
+  action by the product's accessibility service, so quiz pages and dialogs exit the same way as
+  with a remote.
+- **Kids wallpaper personalization (V63).** Kids-mode wallpaper rotation, quiz intro, wallpaper
+  sound and background music are decoupled from the hosted media pipeline and configured by a
+  device-local personalization service: the 【个性化】 panel on the kids desktop (also kept on the
+  kids page of the control center) shows a QR code, and the phone opens a Web page to pick or
+  upload media. Everything is stored on the device per user, LOCAL and CLOUD namespaces stay
+  independent, official media is downloaded on demand from `media.planyourtv.me`, and user
+  uploads never leave the device. No parent PIN is required, so every child can set their own
+  wallpaper. Wallpaper and quiz-intro materials are interchangeable and the previous 15-second /
+  16 MiB intro limits are removed.
+- **Remote device status.** Hosted devices report a compact heartbeat; the parent page can refresh
+  presence and open a standalone status page with diagnostic details.
+- **Phonetic annotation for grades 0–2.** Cloud and local Web banks and the built-in bank can
+  deliver phonetic annotations for lower-grade questions, cached on the device and rendered on TV,
+  phone and tablet.
+
+### Changed
+
+- **Phone/tablet build.** The phone/tablet desktop gains a bottom swipe-in search bar, long-press
+  desktop settings, reworked drag and folder merging, original app icons, tighter portrait clock
+  and avatar spacing, and a landscape dock/grid layout. Quiz pages are adapted per screen: level
+  selection fits one portrait screen with a big-card carousel, landscape gets a two-column start
+  page, and tablet answer/analysis/read-aloud/dictation text scales automatically; graphic
+  questions place options left and the enlarged image right in landscape. Fruit exchange uses a
+  stepper on phones/tablets while TV keeps the wheel. Dialer, SMS and contacts are allowed by
+  default in phone kids mode. The build was tested on Xiaomi, OPPO, OnePlus, Honor, Lenovo and
+  Huawei HarmonyOS 4 devices, with vendor voice-assistant policy rows for Honor, Lenovo, OnePlus,
+  Huawei P40 Pro, OPPO Pad, Redmi K60 Ultra (HyperOS 3) and vivo, and a tightened super
+  power-saving vendor list.
+- **Remote quiz execution.** Hosted quiz rounds now run on the local execution engine: the
+  question package carries the answers and grading, timing and settlement happen on the device,
+  with a delayed result-upload queue and a fixed level-change question draw. Remote feedback uses
+  hosted TTS with no Bing fallback.
+- **Per-member isolation.** Remote and local member identities are kept strictly separate; the
+  child desktop layout is isolated per environment and member (V65); user settings save per
+  member; the remote "switch current user" entry is removed.
+- **Unlock routes.** All four unlock routes execute on the terminal with rule usage accounting.
+- **Kids desktop.** The kids desktop and the family desktop share arrangement and icon menus, and
+  the kids app menu hides uninstall and app-info actions. Forced lock can be started while
+  temporarily leaving kids mode.
+- **Parent app.** Scanning the 【个性化】 QR code is supported, devices are grouped by entry type
+  and named automatically, and update prompts are limited to once per day with a 7-day later
+  option.
+
+### Fixed
+
+- **Remote management.** Identity mismatches between hosted and local modes, stale quiz members,
+  device status that did not refresh, remote dictation/review UI diverging from local, and a
+  hosted dictation reward that displayed 0 seconds.
+- **Quiz focus and input.** Multi-select double submission, TV multi-select confirmation, the
+  read-aloud 0-second freeze and page jump after scoring, and the dictation focus chain on TV.
+- **Phone/tablet UI.** Dialog buttons now scale per screen, unlock-route dialogs adapt in height,
+  the search box no longer clips grid icons, landscape quiz summary keeps its back button, and
+  the Parent Center back key and tablet remote-management QR layout are fixed.
+
 ## [2.22.003] - 2026-12-04
 
 Hosted-mode parent fun quiz, quiz rewards settled in exact seconds, and phone desktop drag

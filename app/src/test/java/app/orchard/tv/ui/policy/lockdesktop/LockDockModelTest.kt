@@ -8,8 +8,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.Folder
 import app.orchard.tv.apps.TileArt
+import app.orchard.tv.apps.folderEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,13 +58,47 @@ class LockDockModelTest {
     }
 
     @Test
-    fun theSeedKeepsTheOrderTheDockAlwaysDrew() {
-        val g1 = app("test.g1")
-        val g2 = app("test.g2")
-        val s1 = app("test.s1")
-        val u1 = app("test.u1")
-        val catalog = buildLockDockCatalog(listOf(g1, g2), true, listOf(s1), listOf(u1))
-        assertEquals(listOf("test.g1", "test.g2", "test.s1", "test.u1"), catalog.seed)
+    fun homeOrderAndThePolicyFilterDecideWhichTilesAreDrawn() {
+        val a = app("test.a")
+        val b = app("test.b")
+        val c = app("test.c")
+        val hidden = app("test.hidden")
+        val folder = Folder("1", "Kids", listOf(b.packageName, c.packageName, hidden.packageName))
+        val slots = visibleLockSlots(
+            home = listOf(folderEntry(folder, art), a),
+            folderApps = mapOf(folder.id to listOf(b, c, hidden)),
+            visibleKeys = setOf(a.packageName, b.packageName, c.packageName),
+        )
+        // Home's order is kept, and the folder carries only the apps this member may see.
+        assertEquals(listOf(folder.key, a.packageName), slots.map { it.key })
+        assertEquals(listOf(b.packageName, c.packageName), slots.first().visibleChildren)
+        assertEquals(listOf(b.packageName, c.packageName), slots.first().folder?.apps)
+    }
+
+    @Test
+    fun aFolderWithNoVisibleChildIsNotDrawn() {
+        val a = app("test.a")
+        val hidden = app("test.hidden")
+        val folder = Folder("1", "Kids", listOf(hidden.packageName))
+        val slots = visibleLockSlots(
+            home = listOf(folderEntry(folder, art), a),
+            folderApps = mapOf(folder.id to listOf(hidden)),
+            visibleKeys = setOf(a.packageName),
+        )
+        assertEquals(listOf(a.packageName), slots.map { it.key })
+    }
+
+    @Test
+    fun anAppThePolicyDoesNotListIsNotDrawn() {
+        val listed = app("test.listed")
+        val other = app("test.other")
+        val slots = visibleLockSlots(
+            home = listOf(other, listed),
+            folderApps = emptyMap(),
+            visibleKeys = setOf(listed.packageName),
+        )
+        assertEquals(listOf(listed.packageName), slots.map { it.key })
+        assertNull(slots.single().folder)
     }
 
     @Test

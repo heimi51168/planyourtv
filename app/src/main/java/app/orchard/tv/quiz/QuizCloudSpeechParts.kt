@@ -49,17 +49,52 @@ internal object QuizCloudSpeechParts {
         ) {
             return emptyList()
         }
-        val answer = item.options.getOrNull(item.answerIndex) ?: return emptyList()
+        val answer = answerSpeech(item) ?: return emptyList()
         val parts = ArrayList<QuizTtsCache.Part>(2)
-        // The server's answer part answers with the published correct option
-        // text, without a letter (the displayed letter changes after shuffle).
-        // Key by that text so a reshuffle does not create duplicate audio.
-        parts += QuizTtsCache.Part("answer", answer)
+        // Shuffle happens on this side, so only the client knows the letters on
+        // screen. QB reads the answer text from its published snapshot and
+        // composes these letters into the same sentence; [Part.letters] joins
+        // the cache key so a reshuffle never replays a clip with another letter
+        // (2026-12-07: the clip announced A while the screen showed C).
+        parts += QuizTtsCache.Part("answerText", answer.text, letters = answer.letters)
         val explanation = item.explanation.trim()
         if (explanation.isNotEmpty()) {
             parts += QuizTtsCache.Part("explanation", explanation)
         }
         return parts
+    }
+
+    private data class AnswerSpeech(val text: String, val letters: String?)
+
+    /**
+     * Answer text plus the display letters next to the correct options.
+     *
+     * Both sequences follow published order: the server pairs the letters with
+     * its published answer indexes position by position, and QB sorts by
+     * published index too. Multiple-choice answers join every correct option
+     * with "；". [AnswerSpeech.letters] is null when the item cannot identify
+     * the display position of a correct option; QB then speaks the letter-free
+     * form, which is still correct, instead of guessing a letter.
+     */
+    private fun answerSpeech(item: QuizItem): AnswerSpeech? {
+        if (item.answerIndices.isNotEmpty()) {
+            val correct = item.answerIndices.sortedBy { publishedIndex(item, it) }
+            val texts = correct
+                .mapNotNull { item.options.getOrNull(it)?.trim() }
+                .filter { it.isNotEmpty() }
+            if (texts.isEmpty()) return null
+            val letters = if (correct.all { it in item.options.indices }) {
+                correct.joinToString(",") { ('A' + it).toString() }
+            } else {
+                null
+            }
+            return AnswerSpeech(texts.joinToString("；"), letters)
+        }
+        val index = item.answerIndex
+        val text = item.options.getOrNull(index)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val letters = if (index in item.options.indices) ('A' + index).toString() else null
+        return AnswerSpeech(text, letters)
     }
 
     /** Display position -> published position; empty/invalid maps as identity. */

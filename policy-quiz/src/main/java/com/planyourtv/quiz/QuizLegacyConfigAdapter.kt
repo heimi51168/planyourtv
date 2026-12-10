@@ -25,6 +25,16 @@ object QuizLegacyConfigAdapter {
         val autoNext: Boolean? = null,
     )
 
+    /**
+     * Exact per-difficulty seconds from the newer web page. The minute fields
+     * stay the fallback for a cached page, but a QCD stores seconds, so the
+     * minute round-trip must not truncate a sub-minute reward.
+     */
+    data class ScoringSecondsOverride(
+        val correct: QuizDifficultySeconds,
+        val penalty: QuizDifficultySeconds,
+    )
+
     fun apply(
         current: QuizConfigDocument,
         config: QuizConfig,
@@ -36,12 +46,29 @@ object QuizLegacyConfigAdapter {
          * a parent's setting by saving the rest of the form.
          */
         extraPracticeEnabled: Boolean? = null,
+        /**
+         * Tri-state for the same reason: a cached page that predates pinyin
+         * must not wipe a parent's choice by saving the rest of the form.
+         */
+        showPinyin: Boolean? = null,
+        /**
+         * Null means the request came from a page that predates the unit switch;
+         * the legacy minute fields are then converted as before.
+         */
+        scoringSeconds: ScoringSecondsOverride? = null,
     ): QuizConfigDocument {
         val extensions = JSONObject(current.extensions.toString())
         if (hasAnswerDisplaySec) {
             // Legacy echo only: it never becomes the v6 feedback hold.
             val local = JSONObject(extensions.optJSONObject("local")?.toString() ?: "{}")
             local.put("legacyAnswerDisplaySec", config.answerDisplaySec)
+            extensions.put("local", local)
+        }
+        if (showPinyin != null) {
+            // Mark the switch as parent-visible from now on: an older local
+            // document's false is a missing mapping, not a parent choice.
+            val local = JSONObject(extensions.optJSONObject("local")?.toString() ?: "{}")
+            local.put("pinyinConfigured", true)
             extensions.put("local", local)
         }
         val currentFeedback = current.rules.feedback
@@ -55,6 +82,7 @@ object QuizLegacyConfigAdapter {
                     autoNext = feedback.autoNext ?: currentFeedback.autoNext,
                 ),
                 shuffleOptions = config.shuffleOptions,
+                showPinyin = showPinyin ?: current.rules.showPinyin,
                 extraPractice = if (extraPracticeEnabled == null) {
                     current.rules.extraPractice
                 } else {
@@ -72,12 +100,12 @@ object QuizLegacyConfigAdapter {
                 // weekday/weekend stay as they are: the old form edits only default.
                 profiles = current.reward.profiles.copy(
                     default = QuizRewardProfile(
-                        correctSeconds = QuizDifficultySeconds(
+                        correctSeconds = scoringSeconds?.correct ?: QuizDifficultySeconds(
                             easy = config.easyRewardMinutes * 60,
                             medium = config.mediumRewardMinutes * 60,
                             hard = config.hardRewardMinutes * 60,
                         ),
-                        penaltySeconds = QuizDifficultySeconds(
+                        penaltySeconds = scoringSeconds?.penalty ?: QuizDifficultySeconds(
                             easy = config.easyPenaltyMinutes * 60,
                             medium = config.mediumPenaltyMinutes * 60,
                             hard = config.hardPenaltyMinutes * 60,

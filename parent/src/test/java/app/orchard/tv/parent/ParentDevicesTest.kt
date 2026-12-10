@@ -1,30 +1,46 @@
 package app.orchard.tv.parent
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParentDevicesTest {
     private val livingRoom = "http://192.0.2.10:8790/abcd2345/quiz"
+    private val livingRoomPersonalize =
+        "http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/"
     private val study = "http://192.0.2.11:8790/efgh6789/quiz"
 
     private fun device(
-        key: String = "abcd2345",
+        token: String = "abcd2345",
+        type: PageType = PageType.PARENT,
         name: String = "Living room",
         url: String = livingRoom,
+        autoName: Boolean = true,
         lastUsedAt: Long = 1_000L,
-    ) = PairedDevice(key, name, url, lastUsedAt)
+    ) = PairedDevice(token, type, name, url, autoName, lastUsedAt)
+
+    @Test
+    fun keysAnEntryByTokenAndPageType() {
+        assertEquals("abcd2345:parent", ParentDevices.entryKey("abcd2345", PageType.PARENT))
+        assertEquals(
+            "abcd2345:personalize",
+            ParentDevices.entryKey("abcd2345", PageType.PERSONALIZE),
+        )
+    }
 
     @Test
     fun migratesTheLegacySingleAddress() {
         val snapshot = ParentDevices.load(null, livingRoom, "TV 1")
 
         assertEquals(1, snapshot.devices.size)
-        assertEquals("abcd2345", snapshot.devices.single().key)
+        assertEquals("abcd2345:parent", snapshot.devices.single().key)
+        assertEquals(PageType.PARENT, snapshot.devices.single().type)
         assertEquals("TV 1", snapshot.devices.single().name)
         assertEquals(livingRoom, snapshot.devices.single().url)
-        assertEquals("abcd2345", snapshot.currentKey)
+        assertTrue(snapshot.devices.single().autoName)
+        assertEquals("abcd2345:parent", snapshot.currentKey)
         assertTrue(snapshot.devices.single().lastUsedAt > 0L)
     }
 
@@ -47,28 +63,45 @@ class ParentDevicesTest {
     }
 
     @Test
-    fun roundTripsTheList() {
+    fun roundTripsBothPageTypes() {
         val original = DeviceSnapshot(
             devices = listOf(
-                device(name = "Living room", lastUsedAt = 2_000L),
-                device(key = "efgh6789", name = "Study", url = study, lastUsedAt = 1_000L),
+                device(name = "Living room", autoName = false, lastUsedAt = 2_000L),
+                device(
+                    type = PageType.PERSONALIZE,
+                    url = livingRoomPersonalize,
+                    name = "Living room",
+                    autoName = false,
+                    lastUsedAt = 1_500L,
+                ),
+                device(
+                    token = "efgh6789",
+                    name = "Study",
+                    url = study,
+                    lastUsedAt = 1_000L,
+                ),
             ),
-            currentKey = "efgh6789",
+            currentKey = "abcd2345:personalize",
         )
 
         val decoded = ParentDevices.decode(ParentDevices.encode(original))
 
         assertEquals(original.devices, decoded.devices)
-        assertEquals("efgh6789", decoded.currentKey)
+        assertEquals("abcd2345:personalize", decoded.currentKey)
     }
 
     @Test
-    fun repairsAMissingCurrentDevice() {
+    fun repairsAMissingCurrentEntry() {
         val stored = ParentDevices.encode(
             DeviceSnapshot(
                 devices = listOf(
                     device(lastUsedAt = 1_000L),
-                    device(key = "efgh6789", name = "Study", url = study, lastUsedAt = 5_000L),
+                    device(
+                        token = "efgh6789",
+                        name = "Study",
+                        url = study,
+                        lastUsedAt = 5_000L,
+                    ),
                 ),
                 currentKey = "gone0000",
             ),
@@ -76,11 +109,27 @@ class ParentDevicesTest {
 
         val decoded = ParentDevices.decode(stored)
 
-        assertEquals("efgh6789", decoded.currentKey)
+        assertEquals("efgh6789:parent", decoded.currentKey)
     }
 
     @Test
-    fun dropsRowsThatAreNotParentCenterAddresses() {
+    fun resolvesALegacyTokenCurrentKeyToTheParentEntry() {
+        val stored = """
+            {"version":1,"current":"abcd2345","devices":[
+              {"key":"abcd2345","name":"Living room","url":"$livingRoom","lastUsed":10},
+              {"key":"abcd2345","name":"Living room","url":"$livingRoomPersonalize","lastUsed":20}
+            ]}
+        """.trimIndent()
+
+        val decoded = ParentDevices.decode(stored)
+
+        assertEquals(2, decoded.devices.size)
+        assertEquals("abcd2345:parent", decoded.currentKey)
+        assertFalse(decoded.devices.first { it.type == PageType.PARENT }.autoName)
+    }
+
+    @Test
+    fun dropsRowsThatAreNotTvPages() {
         val stored = """
             {"version":1,"current":"abcd2345","devices":[
               {"key":"abcd2345","name":"Living room","url":"$livingRoom","lastUsed":10},
@@ -91,11 +140,27 @@ class ParentDevicesTest {
         val decoded = ParentDevices.decode(stored)
 
         assertEquals(1, decoded.devices.size)
-        assertEquals("abcd2345", decoded.devices.single().key)
+        assertEquals("abcd2345:parent", decoded.devices.single().key)
     }
 
     @Test
-    fun keepsOnlyTheNewestCopyOfAToken() {
+    fun treatsTheUrlAsTheSourceOfTypeAndKey() {
+        val stored = """
+            {"version":2,"current":"abcd2345:parent","devices":[
+              {"token":"abcd2345","type":"parent","name":"Kids","url":"$livingRoomPersonalize",
+               "autoName":true,"lastUsed":10}
+            ]}
+        """.trimIndent()
+
+        val decoded = ParentDevices.decode(stored)
+
+        assertEquals(PageType.PERSONALIZE, decoded.devices.single().type)
+        assertEquals("abcd2345:personalize", decoded.devices.single().key)
+        assertEquals(livingRoomPersonalize, decoded.devices.single().url)
+    }
+
+    @Test
+    fun keepsOnlyTheNewestCopyOfAnEntry() {
         val stored = """
             {"version":1,"current":"abcd2345","devices":[
               {"key":"abcd2345","name":"Old","url":"http://192.0.2.10:8790/abcd2345/quiz","lastUsed":10},
@@ -111,7 +176,7 @@ class ParentDevicesTest {
     }
 
     @Test
-    fun upsertUpdatesTheSameTvAfterAnIpChange() {
+    fun upsertUpdatesTheSameEntryAfterAnIpChange() {
         val existing = listOf(device(lastUsedAt = 1_000L))
         val moved = device(url = "http://192.0.2.20:8790/abcd2345/quiz", lastUsedAt = 2_000L)
 
@@ -123,25 +188,105 @@ class ParentDevicesTest {
     }
 
     @Test
+    fun upsertKeepsTheSiblingEntryAndMovesItsOrigin() {
+        val existing = listOf(
+            device(lastUsedAt = 1_000L),
+            device(
+                type = PageType.PERSONALIZE,
+                url = livingRoomPersonalize,
+                autoName = false,
+                lastUsedAt = 2_000L,
+            ),
+        )
+        val moved = device(
+            url = "http://192.0.2.20:8790/abcd2345/quiz",
+            lastUsedAt = 3_000L,
+            autoName = false,
+        )
+
+        val result = ParentDevices.upsert(existing, moved)
+
+        assertEquals(2, result.size)
+        assertEquals(
+            "http://192.0.2.20:8790/abcd2345/kidswall/2345abcd6789efgh/",
+            result.first { it.type == PageType.PERSONALIZE }.url,
+        )
+        assertEquals(moved.url, result.first { it.type == PageType.PARENT }.url)
+        assertFalse(result.first { it.type == PageType.PERSONALIZE }.autoName)
+    }
+
+    @Test
     fun upsertReplacesAStaleTokenOnTheSameOrigin() {
-        val existing = listOf(device(lastUsedAt = 1_000L))
-        val reset = device(key = "wxyz9876", name = "Study", url = study, lastUsedAt = 2_000L)
-        val sameOriginReset = reset.copy(url = "http://192.0.2.10:8790/wxyz9876/quiz")
+        val existing = listOf(
+            device(lastUsedAt = 1_000L),
+            device(type = PageType.PERSONALIZE, url = livingRoomPersonalize, lastUsedAt = 1_500L),
+        )
+        val sameOriginReset = device(
+            token = "wxyz9876",
+            name = "Study",
+            url = "http://192.0.2.10:8790/wxyz9876/quiz",
+            lastUsedAt = 2_000L,
+        )
 
         val result = ParentDevices.upsert(existing, sameOriginReset)
 
         assertEquals(1, result.size)
-        assertEquals("wxyz9876", result.single().key)
+        assertEquals("wxyz9876:parent", result.single().key)
     }
 
     @Test
-    fun upsertAddsADifferentTv() {
+    fun upsertAddsADifferentTvAlongsideTheSiblings() {
         val result = ParentDevices.upsert(
-            listOf(device()),
-            device(key = "efgh6789", name = "Study", url = study, lastUsedAt = 2_000L),
+            listOf(
+                device(),
+                device(type = PageType.PERSONALIZE, url = livingRoomPersonalize),
+            ),
+            device(token = "efgh6789", name = "Study", url = study, lastUsedAt = 2_000L),
         )
 
-        assertEquals(setOf("abcd2345", "efgh6789"), result.map { it.key }.toSet())
+        assertEquals(
+            setOf("abcd2345:parent", "abcd2345:personalize", "efgh6789:parent"),
+            result.map { it.key }.toSet(),
+        )
+    }
+
+    @Test
+    fun renamingOneEntryRenamesBothPages() {
+        val devices = listOf(
+            device(autoName = true),
+            device(type = PageType.PERSONALIZE, url = livingRoomPersonalize, autoName = true),
+            device(token = "efgh6789", name = "Study", url = study),
+        )
+
+        val result = ParentDevices.rename(devices, "abcd2345", "  Kids \n TV  ")
+
+        assertEquals(2, result.count { it.name == "Kids TV" })
+        assertEquals(2, result.count { it.token == "abcd2345" && !it.autoName })
+        assertEquals("Study", result.first { it.token == "efgh6789" }.name)
+        assertTrue(result.first { it.token == "efgh6789" }.autoName)
+    }
+
+    @Test
+    fun renamingIgnoresABlankName() {
+        val devices = listOf(device(name = "Living room"))
+
+        assertEquals(devices, ParentDevices.rename(devices, "abcd2345", "   "))
+    }
+
+    @Test
+    fun autoNameOnlyReplacesTheEntriesTheCallerAllows() {
+        val devices = listOf(
+            device(name = "TV 1", autoName = true),
+            device(type = PageType.PERSONALIZE, url = livingRoomPersonalize, autoName = false),
+        )
+
+        val result = ParentDevices.applyAutoName(devices, "abcd2345", "Xiaomi TV") {
+            it.autoName
+        }
+
+        assertEquals("Xiaomi TV", result.first { it.type == PageType.PARENT }.name)
+        assertEquals("Living room", result.first { it.type == PageType.PERSONALIZE }.name)
+        assertTrue(result.first { it.type == PageType.PARENT }.autoName)
     }
 
     @Test
@@ -157,12 +302,30 @@ class ParentDevicesTest {
     }
 
     @Test
-    fun sortsTheCurrentDeviceFirst() {
+    fun sortsTheCurrentEntryFirst() {
         val older = device(lastUsedAt = 1_000L)
-        val newer = device(key = "efgh6789", name = "Study", url = study, lastUsedAt = 9_000L)
+        val newer = device(token = "efgh6789", name = "Study", url = study, lastUsedAt = 9_000L)
 
-        val result = ParentDevices.sorted(listOf(newer, older), currentKey = "abcd2345")
+        val result = ParentDevices.sorted(listOf(newer, older), currentKey = "abcd2345:parent")
 
-        assertEquals(listOf("abcd2345", "efgh6789"), result.map { it.key })
+        assertEquals(listOf("abcd2345:parent", "efgh6789:parent"), result.map { it.key })
+    }
+
+    @Test
+    fun newSnapshotFallsBackToTheNewestEntry() {
+        val snapshot = DeviceSnapshot(
+            devices = listOf(
+                device(lastUsedAt = 1_000L),
+                device(
+                    type = PageType.PERSONALIZE,
+                    url = livingRoomPersonalize,
+                    lastUsedAt = 5_000L,
+                ),
+            ),
+            currentKey = null,
+        )
+
+        assertEquals("abcd2345:personalize", snapshot.current()?.key)
+        assertEquals("abcd2345:personalize", snapshot.normalized().currentKey)
     }
 }

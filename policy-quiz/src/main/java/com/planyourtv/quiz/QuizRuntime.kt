@@ -66,6 +66,11 @@ object QuizRuntime {
         val wrongReview: Boolean = false,
         /** Set only for a single bundled bank shared by every member. */
         val presetBank: QuizPresetBank? = null,
+        /**
+         * 题库实际使用的年级，只用于答题页展示核对：云模式取 QCD 关卡年级，
+         * 缺失时回落到 QB 孩子当前年级；本地模式取关卡第一个课程范围的年级。
+         */
+        val grade: Int? = null,
     ) {
         val isCustom: Boolean get() = collectionId != null
         val isCloud: Boolean get() = qbLevelId != null
@@ -132,12 +137,25 @@ object QuizRuntime {
          * bank (成人趣味题库). There is no QCD profile and no per-child level table.
          */
         val cloudAdultQuiz: Boolean = false,
+        /**
+         * Levels hidden by QB because this device cannot answer their question types
+         * (read-aloud on TV). null = the QB service did not report the count; the UI
+         * then shows the generic capability note instead of an exact number.
+         */
+        val cloudExcludedLevelCount: Int? = null,
         val cacheAvailable: Int = 0,
         val sourceConfig: QuizSourceConfig = QuizSourceConfig(),
         val bankCounts: QuizQuestionCache.BankCounts = QuizQuestionCache.BankCounts(),
         val bankState: String = "empty",
         val localBankActive: Boolean = true,
         val defaultChallengeConfig: QuizConfig = QuizConfig(),
+        /**
+         * The default profile [defaultChallengeConfig] was projected from. The
+         * legacy minute fields truncate sub-minute rewards, so the local web
+         * reads the exact seconds here. Null when no document or cloud plan is
+         * available.
+         */
+        val defaultRewardProfile: QuizRewardProfile? = null,
         /** Ordered levels; the TV shows exactly this list to the child. */
         val answerLevels: List<LevelState> = emptyList(),
         /** The same local levels in their editable source form, for the web. */
@@ -333,15 +351,16 @@ object QuizRuntime {
             enabledPackages.map { pkg ->
                 val only = pkg.sources.singleOrNull()
                 val collectionId = (only as? QuizPackageSource.Collection)?.collectionId
+                // A mixed package keeps its first course scope for the
+                // legacy answerScope field, but the wheel names the package.
+                val scope = (only as? QuizPackageSource.Course)?.scope
+                    ?: pkg.sources.firstNotNullOfOrNull {
+                        (it as? QuizPackageSource.Course)?.scope
+                    }
                 LevelState(
                     id = pkg.id,
                     name = pkg.name,
-                    // A mixed package keeps its first course scope for the
-                    // legacy answerScope field, but the wheel names the package.
-                    scope = (only as? QuizPackageSource.Course)?.scope
-                        ?: pkg.sources.firstNotNullOfOrNull {
-                            (it as? QuizPackageSource.Course)?.scope
-                        },
+                    scope = scope,
                     collectionId = collectionId,
                     tagName = collectionId?.let { tagNames[it] }.orEmpty(),
                     available = QuizQuestionCache.packageAvailability(
@@ -352,6 +371,7 @@ object QuizRuntime {
                     packageSourceCount = pkg.sources.size,
                     wrongReview = only == QuizPackageSource.WrongReview,
                     presetBank = (only as? QuizPackageSource.Preset)?.bank,
+                    grade = scope?.grade,
                 )
             }
         } else {
@@ -362,6 +382,8 @@ object QuizRuntime {
                     available = level.available,
                     qbLevelId = level.qbLevelId,
                     questionCount = level.questionCount,
+                    // 综合练习等未绑定教材的关卡 grade 为空，回落到 QB 孩子当前年级。
+                    grade = level.grade ?: cloudPlan.learnerGrade,
                 )
             } ?: emptyList()
         }
@@ -400,12 +422,18 @@ object QuizRuntime {
             cloudCheckinMessage = cloudPlan?.checkinMessage,
             cloudRewardProfile = cloudPlan?.profile,
             cloudAdultQuiz = cloudPlan?.adult ?: false,
+            cloudExcludedLevelCount = cloudPlan?.excludedLevelCount,
             cacheAvailable = bankCounts.unused,
             sourceConfig = sourceConfig,
             bankCounts = bankCounts,
             bankState = bankState,
             localBankActive = localMode,
             defaultChallengeConfig = defaultConfig,
+            defaultRewardProfile = if (localMode) {
+                localDocument?.reward?.profiles?.default
+            } else {
+                cloudPlan?.profile
+            },
             answerLevels = answerLevels,
             levelPackages = localPackages,
             answerScope = answerScope,

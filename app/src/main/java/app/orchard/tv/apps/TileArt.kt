@@ -315,6 +315,27 @@ object TileArtFactory {
     }
 
     /**
+     * PHONE-SEAM: the app's own icon, drawn as its maker ships it, for the phone home. The TV
+     * tile rebuilt from an icon ([fromIcon]) spreads the icon's plate across 16:9 and may whiten
+     * the logo, which on a phone reads as a frame around the icon; the phone home shows every
+     * other launcher's picture instead.
+     *
+     * The icon is drawn whole into the middle square of the artwork, as tall as the tile, its
+     * sides left transparent: the phone home centre-crops a tile's square
+     * ([app.orchard.tv.ui.home.AppTile]), and every 16:9 reader of a tile (folder previews, list
+     * thumbnails) keeps its aspect.
+     */
+    fun fromOriginalIcon(icon: Drawable): TileArt {
+        val left = (W - H) / 2
+        val back = createBitmap(W, H)
+        Canvas(back).apply {
+            icon.setBounds(left, 0, left + H, H)
+            icon.draw(this)
+        }
+        return finish(back, null)
+    }
+
+    /**
      * Null when the foreground ignores the adaptive safe zone (a legacy icon wrapped as adaptive),
      * or when the background has shapes of its own (a disc the logo sits in, Google's Clock):
      * the layers only line up drawn together, so those go on as a whole icon.

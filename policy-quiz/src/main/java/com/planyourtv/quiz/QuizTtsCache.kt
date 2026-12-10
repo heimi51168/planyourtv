@@ -49,12 +49,19 @@ object QuizTtsCache {
      * One utterance chunk. [name] is the part (`stem`, `optionN`, ... or a local
      * `question`/`answer`) and [cacheText] is the local source text used only
      * for the cache key. [namespace] separates providers (and Bing voices); the
-     * default keeps every existing QB key byte-identical.
+     * default keeps every existing letter-free QB key byte-identical.
+     *
+     * [letters] is the display letters for QB's `answerText` part (for example
+     * `C` or `B,A`). Option shuffle happens on this side, so only the client
+     * knows which letters are actually on screen; QB composes them with the
+     * answer text into one sentence. It is part of the cache key too, so a
+     * reshuffle never replays a clip that announced a different letter.
      */
     data class Part(
         val name: String,
         val cacheText: String,
         val namespace: String = QB_NAMESPACE,
+        val letters: String? = null,
     )
 
     private const val QB_NAMESPACE = "qb"
@@ -160,17 +167,22 @@ object QuizTtsCache {
         return file
     }
 
-    fun keyFor(part: Part): String = keyFor(part.name, part.cacheText, part.namespace)
+    fun keyFor(part: Part): String =
+        keyFor(part.name, part.cacheText, part.namespace, part.letters)
 
     internal fun keyFor(name: String, text: String): String = keyFor(name, text, QB_NAMESPACE)
 
-    internal fun keyFor(name: String, text: String, namespace: String): String =
-        if (namespace == QB_NAMESPACE) {
-            // Keep existing QB cache entries valid across the upgrade.
-            sha256("$CACHE_VERSION|$name|$text".toByteArray(Charsets.UTF_8))
+    internal fun keyFor(name: String, text: String, namespace: String,
+                        letters: String? = null): String {
+        // Letter-free keys stay byte-identical, so existing cache entries survive
+        // the upgrade; a display letter yields a different key on purpose.
+        val marker = if (letters.isNullOrEmpty()) "" else "|letters=$letters"
+        return if (namespace == QB_NAMESPACE) {
+            sha256("$CACHE_VERSION|$name$marker|$text".toByteArray(Charsets.UTF_8))
         } else {
-            sha256("$CACHE_VERSION|$namespace|$name|$text".toByteArray(Charsets.UTF_8))
+            sha256("$CACHE_VERSION|$namespace|$name$marker|$text".toByteArray(Charsets.UTF_8))
         }
+    }
 
     internal fun fileFor(key: String): File? {
         if (!KEY_RE.matches(key)) return null

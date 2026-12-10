@@ -49,6 +49,24 @@ class QuizTtsCacheTest {
     }
 
     @Test
+    fun displayLettersJoinTheKeyAndKeepLetterFreeKeysUnchanged() {
+        val letterFree = QuizTtsCache.keyFor("answerText", "4")
+        assertEquals(letterFree, QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "4")))
+        assertNotEquals(
+            letterFree,
+            QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "4", letters = "B")),
+        )
+        assertNotEquals(
+            QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "4", letters = "B")),
+            QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "4", letters = "C")),
+        )
+        assertNotEquals(
+            QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "3", letters = "B")),
+            QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "4", letters = "B")),
+        )
+    }
+
+    @Test
     fun namespacedPartsDoNotReuseQbCacheKeys() {
         val qbKey = QuizTtsCache.keyFor("question", "你好")
         assertEquals(qbKey, QuizTtsCache.keyFor(QuizTtsCache.Part("question", "你好")))

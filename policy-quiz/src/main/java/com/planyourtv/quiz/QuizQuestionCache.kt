@@ -9,6 +9,7 @@ import android.database.sqlite.SQLiteStatement
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.planyourtv.policy.quiz.CourseOrigin
+import com.planyourtv.policy.quiz.QuizAnswerKind
 import com.planyourtv.policy.quiz.QuizAnswerScope
 import com.planyourtv.policy.quiz.QuizItem
 import com.planyourtv.policy.quiz.QuizLevelPackage
@@ -67,6 +68,13 @@ object QuizQuestionCache {
     private const val RESULT_CORRECT = "CORRECT"
     private const val RESULT_WRONG = "WRONG"
     private const val TAG = "QuizQuestionCache"
+
+    /** Read-aloud rows have no selectable wrong answer, so wrong-review skips them. */
+    private val READ_ALOUD_WIRE = QuizAnswerKind.READ_ALOUD.wire
+    /** Dictation rows are likewise not selectable and never enter choice pools. */
+    private val DICTATION_WIRE = QuizAnswerKind.DICTATION.wire
+    private val NON_CHOICE_WIRES = listOf(READ_ALOUD_WIRE, DICTATION_WIRE)
+    private val NON_CHOICE_SQL = NON_CHOICE_WIRES.joinToString(",") { "'$it'" }
 
     /**
      * Column order shared by every row reader. `collection_id` sits after the
@@ -246,9 +254,12 @@ object QuizQuestionCache {
 
     /** Raw available counts for one course scope; the filter never widens. */
     data class AnswerKindCounts(
+        /** Choice-only (single + multiple), keeping the pre-read-aloud meaning. */
         val total: Int = 0,
         val single: Int = 0,
         val multiple: Int = 0,
+        val readAloud: Int = 0,
+        val dictation: Int = 0,
     )
 
     /**
@@ -747,7 +758,14 @@ object QuizQuestionCache {
                 session.items.forEach { item ->
                     val sourceRef = "local:${session.id}:${item.questionId}"
                     db.delete(TABLE, "source_ref = ?", arrayOf(sourceRef))
-                    val stored = item.copy(cacheId = "", sourceKind = SOURCE_LOCAL, sourceRef = "", optionOrder = emptyList())
+                    val stored = QuizPinyinAnnotator.annotateSeed(
+                        item.copy(
+                            cacheId = "",
+                            sourceKind = SOURCE_LOCAL,
+                            sourceRef = "",
+                            optionOrder = emptyList(),
+                        ),
+                    )
                     val values = ContentValues().apply {
                         put("cache_id", UUID.randomUUID().toString())
                         put("question_json", QuizSessionCodec.encodeItem(stored).toString())
@@ -1079,7 +1097,8 @@ object QuizQuestionCache {
             val (contentWhere, contentArgs) = filter.contentClause()
             db.rawQuery(
                 "SELECT COUNT(*) FROM $from WHERE scope_key = ? " +
-                    "AND ${filter.stateExpr()} = ? AND ${filter.resultExpr()} = ?$contentWhere",
+                    "AND ${filter.stateExpr()} = ? AND ${filter.resultExpr()} = ? " +
+                    "AND ${filter.alias}answer_kind NOT IN ($NON_CHOICE_SQL)$contentWhere",
                 (fromArgs + arrayOf(scopeKey, STATE_CONSUMED, RESULT_WRONG) + contentArgs)
                     .toTypedArray(),
             ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
@@ -1113,7 +1132,7 @@ object QuizQuestionCache {
             fun sourceWhere(source: QuizPackageSource): Pair<String, List<String>>? =
                 when (source) {
                     is QuizPackageSource.Course -> {
-                        val (scopeWhere, scopeArgs) = answerScopeWhere(source.scope)
+                        val (scopeWhere, scopeArgs) = answerScopeWhere(source.queryScope)
                         val (kindWhere, kindArgs) = answerKindWhere(source.answerKind)
                         val (originWhere, originArgs) = originClause(
                             source.origin,
@@ -1144,7 +1163,8 @@ object QuizQuestionCache {
             ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
             fun countWrong(): Int = db.rawQuery(
                 "SELECT COUNT(*) FROM $from WHERE scope_key = ? " +
-                    "AND ${view.stateExpr()} = ? AND ${view.resultExpr()} = ?$contentWhere",
+                    "AND ${view.stateExpr()} = ? AND ${view.resultExpr()} = ? " +
+                    "AND ${view.alias}answer_kind NOT IN ($NON_CHOICE_SQL)$contentWhere",
                 (fromArgs + arrayOf(scopeKey, STATE_CONSUMED, RESULT_WRONG) + contentArgs)
                     .toTypedArray(),
             ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
@@ -1206,7 +1226,8 @@ object QuizQuestionCache {
             val (ownerWhere, ownerArgs) = ownerClause(subjectUserId)
             db.rawQuery(
                 "SELECT $SELECT_COLUMNS, question_id, fingerprint FROM $TABLE " +
-                    "WHERE scope_key = ? AND state = ? AND last_result = ?$ownerWhere " +
+                    "WHERE scope_key = ? AND state = ? AND last_result = ? " +
+                    "AND answer_kind NOT IN ($NON_CHOICE_SQL)$ownerWhere " +
                     "ORDER BY COALESCE(answered_at, 0) ASC, received_at ASC, rowid ASC",
                 arrayOf(scopeKey, STATE_CONSUMED, RESULT_WRONG) + ownerArgs,
             ).use { cursor ->
@@ -1534,16 +1555,20 @@ object QuizQuestionCache {
         val owner = normalizeOwner(ownerUserId)
         val ref = sourceRef(batchId, collectionId, item.questionId, owner)
         val cacheId = UUID.randomUUID().toString()
+        // Every local writer (bundled seed, Web import, AI batch) lands here.
+        // Annotate once for the grades that can show pinyin; the execution
+        // layer only renders what is already stored.
+        val stored = QuizPinyinAnnotator.annotateSeed(item)
         val values = ContentValues().apply {
             put("cache_id", cacheId)
-            put("question_json", QuizSessionCodec.encodeItem(item).toString())
-            put("question_id", item.questionId)
+            put("question_json", QuizSessionCodec.encodeItem(stored).toString())
+            put("question_id", stored.questionId)
             put("source_kind", SOURCE_LOCAL)
             put("source_ref", ref)
             put("scope_key", LOCAL_SCOPE)
             if (collectionId == null) putNull("collection_id") else put("collection_id", collectionId)
             if (owner == null) putNull("owner_user_id") else put("owner_user_id", owner)
-            putScopeFields(item)
+            putScopeFields(stored)
             put("fingerprint", fp)
             put("state", STATE_AVAILABLE)
             putNull("reserved_by")
@@ -1561,7 +1586,7 @@ object QuizQuestionCache {
         db.insertOrThrow(TABLE, null, values)
         return CachedQuestion(
             cacheId = cacheId,
-            question = item,
+            question = stored,
             sourceKind = SOURCE_LOCAL,
             sourceRef = ref,
             scopeKey = LOCAL_SCOPE,
@@ -2471,9 +2496,10 @@ object QuizQuestionCache {
                 view.alias,
                 subjectUserId ?: activeSubjectUserId,
             )
-            var total = 0
             var single = 0
             var multiple = 0
+            var readAloud = 0
+            var dictation = 0
             db.rawQuery(
                 "SELECT answer_kind, COUNT(*) FROM $from " +
                     "WHERE scope_key = ? AND ${view.stateExpr()} = ? " +
@@ -2485,14 +2511,18 @@ object QuizQuestionCache {
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val count = cursor.getInt(1)
-                    total += count
                     when (cursor.getString(0)) {
                         "single" -> single += count
                         "multiple" -> multiple += count
+                        "read_aloud" -> readAloud += count
+                        "dictation" -> dictation += count
                     }
                 }
             }
-            AnswerKindCounts(total, single, multiple)
+            // total keeps its choice-only meaning so existing web cards do not
+            // suddenly count read-aloud or dictation rows as selectable
+            // questions.
+            AnswerKindCounts(single + multiple, single, multiple, readAloud, dictation)
         }.onFailure { Log.e(TAG, "answer kind counts failed", it) }.getOrDefault(AnswerKindCounts())
     }
 
@@ -2693,10 +2723,13 @@ object QuizQuestionCache {
     }
 
     private fun answerKindWhere(kind: QuizTypeFilter): Pair<String, List<String>> =
-        if (kind == QuizTypeFilter.ANY) {
-            "" to emptyList()
-        } else {
-            " AND answer_kind = ?" to listOf(kind.wire)
+        when (kind) {
+            QuizTypeFilter.ANY ->
+                // The pre-read-aloud ANY means "mixed choice"; it must never
+                // draw read-aloud or dictation rows into an existing level.
+                " AND answer_kind NOT IN (?, ?)" to NON_CHOICE_WIRES
+            else ->
+                " AND answer_kind = ?" to listOf(kind.wire)
         }
 
     private fun courseWhere(
@@ -2766,7 +2799,8 @@ object QuizQuestionCache {
         val (ownerWhere, ownerArgs) = ownerClause(subjectUserId)
         return db.rawQuery(
             "SELECT COUNT(*) FROM $TABLE " +
-                "WHERE scope_key = ? AND state = ? AND last_result = ?$ownerWhere",
+                "WHERE scope_key = ? AND state = ? AND last_result = ? " +
+                "AND answer_kind NOT IN ($NON_CHOICE_SQL)$ownerWhere",
             arrayOf(scopeKey, STATE_CONSUMED, RESULT_WRONG) + ownerArgs,
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
@@ -2805,7 +2839,8 @@ object QuizQuestionCache {
         val (ownerWhere, ownerArgs) = ownerClause(subjectUserId)
         db.rawQuery(
             "SELECT question_id, fingerprint FROM $TABLE " +
-                "WHERE scope_key = ? AND state = ? AND last_result = ?$ownerWhere",
+                "WHERE scope_key = ? AND state = ? AND last_result = ? " +
+                "AND answer_kind NOT IN ($NON_CHOICE_SQL)$ownerWhere",
             arrayOf(scopeKey, STATE_CONSUMED, RESULT_WRONG) + ownerArgs,
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -2827,14 +2862,14 @@ object QuizQuestionCache {
         val (base, args) = courseWhere(
             scopeKey,
             nowMs,
-            source.scope,
+            source.queryScope,
             source.answerKind,
             source.origin,
             subjectUserId,
         )
         val where = base + NORMAL_SOURCE_EXCLUSION
         if (!source.scope.subject.equals(QuizAnswerScope.SUBJECT_ALL, ignoreCase = true)) {
-            return drawRandomRow(db, where, args, random)
+            return drawRandomRow(db, where, args, random)?.stampReadAloud(source)
         }
         // A wildcard subject must not let one subject fill the round. Prefer a
         // subject that has not appeared yet from this source, then the least
@@ -2863,7 +2898,27 @@ object QuizQuestionCache {
             random,
         )
         if (row != null) usage[subject] = (usage[subject] ?: 0) + 1
-        return row
+        return row?.stampReadAloud(source)
+    }
+
+    /**
+     * A read-aloud level owns the pass threshold, and draws freeze it into the
+     * item so a later level edit cannot change an in-flight round's grading.
+     * A read-aloud cache row without its spec is corrupt data: fail the draw
+     * instead of inventing a default score.
+     */
+    private fun CachedQuestion.stampReadAloud(
+        source: QuizPackageSource.Course,
+    ): CachedQuestion {
+        if (source.answerKind != QuizTypeFilter.READ_ALOUD) return this
+        val spec = question.readAloud ?: throw CacheException(
+            "read-aloud row ${question.questionId} has no read-aloud spec",
+        )
+        return copy(
+            question = question.copy(
+                readAloud = spec.copy(passScore = source.readAloudPassScore),
+            ),
+        )
     }
 
     private fun drawCollectionSource(
@@ -2896,7 +2951,8 @@ object QuizQuestionCache {
         subjectUserId: String? = null,
     ): CachedQuestion? {
         val (ownerWhere, ownerArgs) = ownerClause(subjectUserId)
-        val where = "scope_key = ? AND state = ? AND last_result = ?$ownerWhere$PICKED_EXCLUSION"
+        val where = "scope_key = ? AND state = ? AND last_result = ? " +
+            "AND answer_kind NOT IN ($NON_CHOICE_SQL)$ownerWhere$PICKED_EXCLUSION"
         return drawRandomRow(
             db,
             where,
@@ -3167,19 +3223,50 @@ object QuizQuestionCache {
     }
 
     private fun fingerprint(item: QuizItem): String {
-        val answerKey = if (item.isMultipleChoice) {
-            "multiple:" + item.answerIndices.distinct().sorted().joinToString(",")
+        val canonical = if (item.answerKind == QuizAnswerKind.DICTATION) {
+            // The spelling itself is the identity; phonetic and meaning may be
+            // refined without duplicating an already imported word.
+            listOf(
+                "dictation",
+                item.prompt.trim().lowercase(),
+                item.scopeGrade ?: "-",
+                item.scopeSemester ?: "-",
+                item.scopeSubject.uppercase(),
+                item.scopeTextbook.uppercase(),
+                item.scopeType.uppercase(),
+                item.difficulty.lowercase(),
+                item.dictation?.language ?: "en",
+            ).joinToString("|")
+        } else if (item.answerKind == QuizAnswerKind.READ_ALOUD) {
+            // The same word may exist in several grades or as word vs phrase;
+            // the scope columns keep those rows distinct. No empty options or
+            // placeholder answerIndex participates.
+            listOf(
+                "read_aloud",
+                item.prompt.trim().lowercase(),
+                item.scopeGrade ?: "-",
+                item.scopeSemester ?: "-",
+                item.scopeSubject.uppercase(),
+                item.scopeTextbook.uppercase(),
+                item.scopeType.uppercase(),
+                item.difficulty.lowercase(),
+                item.readAloud?.language ?: "en",
+            ).joinToString("|")
         } else {
-            // Keep the legacy single-choice canonical string byte-for-byte
-            // stable so an upgrade never re-imports an existing bank.
-            item.answerIndex.toString()
+            val answerKey = if (item.isMultipleChoice) {
+                "multiple:" + item.answerIndices.distinct().sorted().joinToString(",")
+            } else {
+                // Keep the legacy single-choice canonical string byte-for-byte
+                // stable so an upgrade never re-imports an existing bank.
+                item.answerIndex.toString()
+            }
+            val visualKey = item.visual?.let(QuizVisualCodec::canonicalKey)
+            item.prompt.trim().lowercase() + " " +
+                item.options.joinToString(" ") { it.trim().lowercase() } + " " +
+                answerKey +
+                // Text-only items keep the exact legacy canonical string.
+                (visualKey?.let { " $it" } ?: "")
         }
-        val visualKey = item.visual?.let(QuizVisualCodec::canonicalKey)
-        val canonical = item.prompt.trim().lowercase() + " " +
-            item.options.joinToString(" ") { it.trim().lowercase() } + " " +
-            answerKey +
-            // Text-only items keep the exact legacy canonical string.
-            (visualKey?.let { " $it" } ?: "")
         return MessageDigest.getInstance("SHA-256")
             .digest(canonical.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }

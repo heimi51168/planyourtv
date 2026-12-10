@@ -34,4 +34,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
+    // Policy reads its bundled curriculum through org.json; the Android stub jar
+    // throws "not mocked" in JVM unit tests, so use the real implementation here.
+    testImplementation("org.json:json:20231013")
 }

@@ -6,16 +6,21 @@ import com.planyourtv.policy.quiz.CourseOrigin
 import com.planyourtv.policy.quiz.QuizAnswerKind
 import com.planyourtv.policy.quiz.QuizAnswerScope
 import com.planyourtv.policy.quiz.QuizConfig
+import com.planyourtv.policy.quiz.QuizDictationSpec
+import com.planyourtv.policy.quiz.QuizDictationTiming
 import com.planyourtv.policy.quiz.QuizItem
 import com.planyourtv.policy.quiz.QuizLevelPackage
 import com.planyourtv.policy.quiz.QuizPackageSource
+import com.planyourtv.policy.quiz.QuizPresentation
 import com.planyourtv.policy.quiz.QuizPresetBank
+import com.planyourtv.policy.quiz.QuizReadAloudSpec
 import com.planyourtv.policy.quiz.QuizSession
 import com.planyourtv.policy.quiz.QuizSessionCodec
 import com.planyourtv.policy.quiz.QuizSessionStatus
 import com.planyourtv.policy.quiz.QuizTypeFilter
 import com.planyourtv.policy.quiz.QuizVisual
 import com.planyourtv.policy.quiz.QuizRichVisual
+import com.planyourtv.policy.quiz.ReadAloudCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -98,6 +103,109 @@ class QuizQuestionCacheTest {
             answerKind = QuizAnswerKind.MULTIPLE,
             answerIndices = listOf(0, 2),
         )
+
+    private fun englishScope(difficulty: String? = null) = QuizAnswerScope.create(
+        grade = 4,
+        semester = 1,
+        subject = "ENGLISH",
+        textbook = "PEP",
+        scopeType = "REVIEW",
+        unitNo = null,
+        difficulty = difficulty,
+    )!!
+
+    private fun englishChoiceItem(index: Int) = item(index).copy(
+        scopeGrade = 4,
+        scopeSemester = 1,
+        scopeSubject = "ENGLISH",
+        scopeTextbook = "PEP",
+        scopeType = "REVIEW",
+        scopeUnitNo = null,
+    )
+
+    private fun readAloudItem(
+        index: Int,
+        prompt: String = "apple $index",
+        maxRecordSec: Int = 8,
+    ) = QuizItem(
+        questionId = "q_ra_%04d".format(index),
+        prompt = prompt,
+        options = emptyList(),
+        answerIndex = -1,
+        subject = "英语",
+        grade = "四年级",
+        difficulty = if (maxRecordSec <= 8) "easy" else "medium",
+        points = 1,
+        timeLimitSec = maxRecordSec + 7,
+        recommendedTimeSec = maxRecordSec + 7,
+        scopeGrade = 4,
+        scopeSemester = 1,
+        scopeSubject = "ENGLISH",
+        scopeTextbook = "PEP",
+        scopeType = "REVIEW",
+        scopeUnitNo = null,
+        answerKind = QuizAnswerKind.READ_ALOUD,
+        presentation = QuizPresentation.READ_ALOUD,
+        readAloud = QuizReadAloudSpec(passScore = 90, maxRecordSec = maxRecordSec),
+    )
+
+    private fun readAloudCourse(
+        category: ReadAloudCategory = ReadAloudCategory.WORD,
+        passScore: Int = 90,
+    ) = requireNotNull(
+        QuizLevelPackage.create(
+            listOf(
+                QuizPackageSource.Course(
+                    scope = englishScope(),
+                    answerKind = QuizTypeFilter.READ_ALOUD,
+                    origin = CourseOrigin.PRESET,
+                    readAloudCategory = category,
+                    readAloudPassScore = passScore,
+                ),
+            ),
+        ),
+    )
+
+    private fun dictationItem(
+        index: Int,
+        prompt: String = "apple" + ('a' + index % 26),
+        difficulty: String = "easy",
+    ) = QuizItem(
+        questionId = "q_dict_%04d".format(index),
+        prompt = prompt,
+        options = emptyList(),
+        answerIndex = -1,
+        subject = "英语",
+        grade = "四年级",
+        difficulty = difficulty,
+        points = 1,
+        timeLimitSec = QuizDictationTiming.forDifficulty(difficulty),
+        recommendedTimeSec = QuizDictationTiming.forDifficulty(difficulty),
+        scopeGrade = 4,
+        scopeSemester = 1,
+        scopeSubject = "ENGLISH",
+        scopeTextbook = "PEP",
+        scopeType = "REVIEW",
+        scopeUnitNo = null,
+        answerKind = QuizAnswerKind.DICTATION,
+        presentation = QuizPresentation.DICTATION,
+        dictation = QuizDictationSpec(phonetic = "/ˈæpl/", meaning = "苹果"),
+    )
+
+    private fun dictationCourse(
+        category: ReadAloudCategory = ReadAloudCategory.WORD,
+    ) = requireNotNull(
+        QuizLevelPackage.create(
+            listOf(
+                QuizPackageSource.Course(
+                    scope = englishScope(),
+                    answerKind = QuizTypeFilter.DICTATION,
+                    origin = CourseOrigin.PRESET,
+                    dictationCategory = category,
+                ),
+            ),
+        ),
+    )
 
     /** Forces the round-robin source offset and every draw offset. */
     private class FixedRandom(private val value: Int) : Random() {
@@ -1670,6 +1778,405 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
             QuizQuestionCache.listBank(QuizQuestionCache.LOCAL_SCOPE, "wrong", nowMs = now + 3)
                 .single()
                 .wrongCount,
+        )
+    }
+
+    @Test
+    fun anyAndChoiceSourcesNeverCountOrDrawReadAloudRows() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_ra_invisible",
+            listOf(englishChoiceItem(1), readAloudItem(1), readAloudItem(2)),
+            now,
+        )
+
+        val scope = englishScope()
+        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(
+                nowMs = now,
+                answerScope = scope,
+                answerKind = QuizTypeFilter.SINGLE,
+            ),
+        )
+        assertEquals(
+            2,
+            QuizQuestionCache.availableCount(
+                nowMs = now,
+                answerScope = scope,
+                answerKind = QuizTypeFilter.READ_ALOUD,
+            ),
+        )
+
+        val counts = QuizQuestionCache.availableTypeCounts(nowMs = now, answerScope = scope)
+        assertEquals(1, counts.total)
+        assertEquals(1, counts.single)
+        assertEquals(0, counts.multiple)
+        assertEquals(2, counts.readAloud)
+
+        val anyLevel = requireNotNull(
+            QuizLevelPackage.create(listOf(QuizPackageSource.Course(scope))),
+        )
+        assertEquals(1, QuizQuestionCache.packageAvailability(anyLevel, now).available)
+        assertEquals(2, QuizQuestionCache.packageAvailability(readAloudCourse(), now).available)
+
+        // An ANY course can only draw the choice row; draining it must not fall
+        // through to read-aloud rows.
+        val picked = QuizQuestionCache.reservePackageForRound(
+            level = anyLevel,
+            count = 1,
+            sessionId = "sess_ra_any",
+            minRequired = 1,
+            nowMs = now,
+            random = FixedRandom(0),
+        )
+        assertEquals(1, picked.size)
+        assertEquals(QuizAnswerKind.SINGLE, picked.single().question.answerKind)
+    }
+
+    @Test
+    fun readAloudCourseDrawsOnlyReadAloudAndFreezesItsThreshold() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_ra_draw",
+            listOf(englishChoiceItem(1), readAloudItem(1), readAloudItem(2)),
+            now,
+        )
+
+        val picked = QuizQuestionCache.reservePackageForRound(
+            level = readAloudCourse(passScore = 85),
+            count = 2,
+            sessionId = "sess_ra_draw",
+            minRequired = 2,
+            nowMs = now,
+            random = FixedRandom(0),
+        )
+        assertEquals(2, picked.size)
+        assertTrue(picked.all { it.question.answerKind == QuizAnswerKind.READ_ALOUD })
+        assertTrue(picked.all { it.question.readAloud?.passScore == 85 })
+
+        // The cache row keeps its authored threshold; only the drawn item is
+        // stamped with the level's threshold.
+        val stored = QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now)
+            .map { it.question }
+            .filter { it.answerKind == QuizAnswerKind.READ_ALOUD }
+        assertEquals(2, stored.size)
+        assertTrue(stored.all { it.readAloud?.passScore == 90 })
+    }
+
+    @Test
+    fun aiReadAloudRowsDrawByOriginAndSentenceCategory() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_ra_ai_easy",
+            listOf(readAloudItem(1)),
+            now,
+            ownerUserId = "member_a",
+        )
+        val sentence = readAloudItem(2, prompt = "I go to school by bus", maxRecordSec = 20)
+            .copy(difficulty = "hard")
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_ra_ai_hard",
+            listOf(sentence),
+            now,
+            ownerUserId = "member_a",
+        )
+        val sentenceLevel = requireNotNull(
+            QuizLevelPackage.create(
+                listOf(
+                    QuizPackageSource.Course(
+                        scope = englishScope(),
+                        answerKind = QuizTypeFilter.READ_ALOUD,
+                        origin = CourseOrigin.AI,
+                        readAloudCategory = ReadAloudCategory.SENTENCE,
+                        readAloudPassScore = 85,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.packageAvailability(
+                sentenceLevel,
+                now,
+                subjectUserId = "member_a",
+            ).available,
+        )
+        val picked = QuizQuestionCache.reservePackageForRound(
+            level = sentenceLevel,
+            count = 1,
+            sessionId = "sess_ra_ai_sentence",
+            minRequired = 1,
+            nowMs = now,
+            random = FixedRandom(0),
+            subjectUserId = "member_a",
+        )
+        assertEquals(1, picked.size)
+        assertEquals(QuizAnswerKind.READ_ALOUD, picked.single().question.answerKind)
+        assertEquals("hard", picked.single().question.difficulty)
+        assertEquals(85, picked.single().question.readAloud?.passScore)
+        // The AI sentence row belongs to its owner, not to the preset pool or a
+        // sibling member.
+        assertEquals(
+            0,
+            QuizQuestionCache.packageAvailability(sentenceLevel, now, subjectUserId = "member_b")
+                .available,
+        )
+    }
+
+    @Test
+    fun dictationRowsStayOutOfChoicePoolsAndCountSeparately() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_dict_invisible",
+            listOf(
+                englishChoiceItem(1),
+                dictationItem(1),
+                dictationItem(2, difficulty = "medium"),
+            ),
+            now,
+        )
+
+        val scope = englishScope()
+        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(
+                nowMs = now,
+                answerScope = scope,
+                answerKind = QuizTypeFilter.SINGLE,
+            ),
+        )
+        assertEquals(
+            2,
+            QuizQuestionCache.availableCount(
+                nowMs = now,
+                answerScope = scope,
+                answerKind = QuizTypeFilter.DICTATION,
+            ),
+        )
+
+        val counts = QuizQuestionCache.availableTypeCounts(nowMs = now, answerScope = scope)
+        assertEquals(1, counts.total)
+        assertEquals(1, counts.single)
+        assertEquals(0, counts.readAloud)
+        assertEquals(2, counts.dictation)
+
+        val anyLevel = requireNotNull(
+            QuizLevelPackage.create(listOf(QuizPackageSource.Course(scope))),
+        )
+        assertEquals(1, QuizQuestionCache.packageAvailability(anyLevel, now).available)
+        assertEquals(
+            2,
+            QuizQuestionCache.packageAvailability(
+                dictationCourse(ReadAloudCategory.ANY),
+                now,
+            ).available,
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.packageAvailability(
+                dictationCourse(ReadAloudCategory.PHRASE),
+                now,
+            ).available,
+        )
+
+        // An ANY course can only draw the choice row; the dictation rows are
+        // never a fallback for a drained choice pool.
+        val picked = QuizQuestionCache.reservePackageForRound(
+            level = anyLevel,
+            count = 1,
+            sessionId = "sess_dict_any",
+            minRequired = 1,
+            nowMs = now,
+            random = FixedRandom(0),
+        )
+        assertEquals(1, picked.size)
+        assertEquals(QuizAnswerKind.SINGLE, picked.single().question.answerKind)
+    }
+
+    @Test
+    fun dictationCourseDrawsItsCategoryWithTheDictationTimeLimit() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_dict_draw",
+            listOf(dictationItem(1), dictationItem(2, difficulty = "medium")),
+            now,
+        )
+
+        val easy = QuizQuestionCache.reservePackageForRound(
+            level = dictationCourse(ReadAloudCategory.WORD),
+            count = 1,
+            sessionId = "sess_dict_easy",
+            minRequired = 1,
+            nowMs = now,
+            random = FixedRandom(0),
+        ).single()
+        assertEquals(QuizAnswerKind.DICTATION, easy.question.answerKind)
+        assertEquals("easy", easy.question.difficulty)
+        assertEquals(QuizDictationTiming.EASY_SEC, easy.question.timeLimitSec)
+        assertEquals(QuizDictationTiming.EASY_SEC, easy.question.recommendedTimeSec)
+        assertEquals("/ˈæpl/", easy.question.dictation?.phonetic)
+
+        val medium = QuizQuestionCache.reservePackageForRound(
+            level = dictationCourse(ReadAloudCategory.PHRASE),
+            count = 1,
+            sessionId = "sess_dict_medium",
+            minRequired = 1,
+            nowMs = now,
+            random = FixedRandom(0),
+        ).single()
+        assertEquals("medium", medium.question.difficulty)
+        assertEquals(QuizDictationTiming.MEDIUM_SEC, medium.question.timeLimitSec)
+    }
+
+    @Test
+    fun dictationRowsNeverEnterWrongReview() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_dict_wrong",
+            listOf(dictationItem(1), dictationItem(2)),
+            now,
+        )
+        val seeded = QuizQuestionCache.reservePackageForRound(
+            level = dictationCourse(),
+            count = 2,
+            sessionId = "sess_dict_wrong_seed",
+            minRequired = 2,
+            nowMs = now,
+            random = FixedRandom(0),
+        )
+        assertEquals(2, seeded.size)
+        assertTrue(
+            QuizQuestionCache.settleRound(
+                "sess_dict_wrong_seed",
+                QuizQuestionCache.LOCAL_SCOPE,
+                seeded.mapIndexed { index, cached ->
+                    QuizQuestionCache.AnswerWrite(
+                        cacheId = cached.cacheId,
+                        questionId = cached.question.questionId,
+                        selectedIndex = null,
+                        correct = false,
+                        timedOut = false,
+                        answeredAt = now + index + 1,
+                    )
+                },
+                now + 10,
+            ),
+        )
+
+        assertEquals(0, QuizQuestionCache.wrongReviewCount())
+        assertTrue(
+            QuizQuestionCache.reserveWrongForRound(
+                count = 2,
+                sessionId = "sess_dict_wrong_review",
+                scopeKey = QuizQuestionCache.LOCAL_SCOPE,
+                minRequired = 1,
+                nowMs = now + 20,
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun dictationFingerprintUsesSpellingNotHints() {
+        val choice = englishChoiceItem(1).copy(prompt = "same prompt")
+        val spelled = dictationItem(1, prompt = "same prompt")
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_dict_fp_choice", listOf(choice), now).appended,
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_dict_fp_spelling", listOf(spelled), now).appended,
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_dict_fp_spelling", listOf(spelled), now).duplicates,
+        )
+        // Refining the phonetic or meaning does not make the same spelling a
+        // second question in the same scope.
+        val refined = spelled.copy(
+            questionId = "q_dict_refined",
+            dictation = QuizDictationSpec(phonetic = "/refined/", meaning = "同一个词"),
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_dict_fp_refined", listOf(refined), now).duplicates,
+        )
+        assertEquals(
+            2,
+            QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now).size,
+        )
+    }
+
+    @Test
+    fun readAloudRowsNeverEnterWrongReview() {
+        QuizQuestionCache.appendLocalQuestions(
+            "batch_ra_wrong",
+            listOf(readAloudItem(1), readAloudItem(2)),
+            now,
+        )
+        val seeded = QuizQuestionCache.reservePackageForRound(
+            level = readAloudCourse(),
+            count = 2,
+            sessionId = "sess_ra_wrong_seed",
+            minRequired = 2,
+            nowMs = now,
+            random = FixedRandom(0),
+        )
+        assertEquals(2, seeded.size)
+        assertTrue(
+            QuizQuestionCache.settleRound(
+                "sess_ra_wrong_seed",
+                QuizQuestionCache.LOCAL_SCOPE,
+                seeded.mapIndexed { index, cached ->
+                    QuizQuestionCache.AnswerWrite(
+                        cacheId = cached.cacheId,
+                        questionId = cached.question.questionId,
+                        selectedIndex = null,
+                        correct = false,
+                        timedOut = false,
+                        answeredAt = now + index + 1,
+                    )
+                },
+                now + 10,
+            ),
+        )
+
+        assertEquals(0, QuizQuestionCache.wrongReviewCount())
+        assertTrue(
+            QuizQuestionCache.reserveWrongForRound(
+                count = 2,
+                sessionId = "sess_ra_wrong_review",
+                scopeKey = QuizQuestionCache.LOCAL_SCOPE,
+                minRequired = 1,
+                nowMs = now + 20,
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun readAloudFingerprintDoesNotCollideWithChoiceContent() {
+        val choice = englishChoiceItem(1).copy(prompt = "same prompt")
+        val spoken = readAloudItem(1, prompt = "same prompt")
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_ra_fp_choice", listOf(choice), now).appended,
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_ra_fp_spoken", listOf(spoken), now).appended,
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.appendLocalQuestions("batch_ra_fp_spoken", listOf(spoken), now).duplicates,
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.SINGLE),
+        )
+        assertEquals(
+            1,
+            QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
+        )
+        assertEquals(
+            2,
+            QuizQuestionCache.listAllBank(QuizQuestionCache.LOCAL_SCOPE, nowMs = now).size,
         )
     }
 }

@@ -9,7 +9,9 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.guard.GuardHealth
+import app.orchard.tv.policy.PolicyAssistant
 import org.json.JSONObject
 
 /**
@@ -111,6 +113,19 @@ object ParentDeviceStatus {
                     .put("versionName", BuildConfig.VERSION_NAME)
                     .put("versionCode", BuildConfig.VERSION_CODE.toLong())
                     .put("processUptimeSeconds", processUptimeSeconds()),
+            )
+            // Read-only voice-assistant policy: which rows match this TV and what the package
+            // manager currently says. Actual disabling is done by tools/policy-assistant.sh;
+            // the TV app cannot change another package's enabled state. The phone product has
+            // no TV remote microphone path, so it reports "not applicable" instead of a load
+            // error.
+            .put(
+                "assistant",
+                if (ProductTraits.isPhone) {
+                    JSONObject().put("applicable", false)
+                } else {
+                    PolicyAssistant.status(context).put("applicable", true)
+                },
             )
     }
 

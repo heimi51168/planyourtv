@@ -7,71 +7,115 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuizUrlTest {
+    private val parent = "http://192.0.2.10:8790/abcd2345/quiz"
+    private val personalize =
+        "http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/"
+
     @Test
     fun keepsTheExactQrAddress() {
-        assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz",
-            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/quiz"),
-        )
+        assertEquals(parent, QuizUrl.normalize(parent))
     }
 
     @Test
     fun addsTheDefaultScheme() {
-        assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz",
-            QuizUrl.normalize("192.0.2.10:8790/abcd2345/quiz"),
-        )
+        assertEquals(parent, QuizUrl.normalize("192.0.2.10:8790/abcd2345/quiz"))
     }
 
     @Test
     fun normalizesATrailingSlash() {
-        assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz",
-            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/quiz/"),
-        )
+        assertEquals(parent, QuizUrl.normalize("$parent/"))
     }
 
     @Test
     fun appendsQuizToTheBaseAddress() {
-        assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz",
-            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/"),
-        )
+        assertEquals(parent, QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/"))
     }
 
     @Test
     fun extractsAnAddressFromScannedText() {
         assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz",
+            parent,
             QuizUrl.normalize("Parent Center\nhttp://192.0.2.10:8790/abcd2345/quiz\n"),
         )
     }
 
     @Test
     fun keepsTheParentCenterFragment() {
+        assertEquals("$parent#parent", QuizUrl.normalize("$parent#parent"))
+        assertEquals("$parent#parent", QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/#parent"))
+    }
+
+    @Test
+    fun dropsUnknownParentFragments() {
+        assertEquals(parent, QuizUrl.normalize("$parent#something"))
+    }
+
+    @Test
+    fun classifiesTheParentCenterPage() {
+        val target = QuizUrl.classify("$parent#parent")
+
+        assertEquals(PageType.PARENT, target?.type)
+        assertEquals("abcd2345", target?.token)
+        assertEquals("$parent#parent", target?.url)
+        assertNull(target?.sessionId)
+    }
+
+    @Test
+    fun classifiesThePersonalizePage() {
+        val target = QuizUrl.classify(personalize)
+
+        assertEquals(PageType.PERSONALIZE, target?.type)
+        assertEquals("abcd2345", target?.token)
+        assertEquals("2345abcd6789efgh", target?.sessionId)
+        assertEquals(personalize, target?.url)
+    }
+
+    @Test
+    fun restoresTheMandatoryTrailingSlash() {
         assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz#parent",
-            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/quiz#parent"),
+            personalize,
+            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh"),
         )
         assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz#parent",
-            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/#parent"),
+            personalize,
+            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/"),
         )
     }
 
     @Test
-    fun dropsUnknownFragments() {
+    fun keepsThePersonalizeFragmentAndQuery() {
         assertEquals(
-            "http://192.0.2.10:8790/abcd2345/quiz",
-            QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/quiz#something"),
+            "$personalize#embed=phone",
+            QuizUrl.normalize("$personalize#embed=phone"),
         )
+        assertEquals(
+            "${personalize}?from=tv",
+            QuizUrl.normalize("${personalize}?from=tv"),
+        )
+    }
+
+    @Test
+    fun keepsAParentQuery() {
+        assertEquals(
+            "$parent?from=tv#parent",
+            QuizUrl.normalize("$parent?from=tv#parent"),
+        )
+    }
+
+    @Test
+    fun rejectsMalformedSessions() {
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/kidswall/"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efg/"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgi/"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/x"))
     }
 
     @Test
     fun deviceKeyIsTheStableToken() {
-        assertEquals("abcd2345", QuizUrl.deviceKey("http://192.0.2.10:8790/abcd2345/quiz"))
+        assertEquals("abcd2345", QuizUrl.deviceKey(parent))
         assertEquals("abcd2345", QuizUrl.deviceKey("http://192.0.2.10:8790/abcd2345/#parent"))
         assertEquals("abcd2345", QuizUrl.deviceKey("http://192.0.2.20:8790/abcd2345/quiz"))
+        assertEquals("abcd2345", QuizUrl.deviceKey(personalize))
         assertNull(QuizUrl.deviceKey("http://192.0.2.10:8790/"))
     }
 
@@ -92,37 +136,84 @@ class QuizUrlTest {
     @Test
     fun rejectsWrongPages() {
         assertNull(QuizUrl.normalize("http://192.0.2.10:8790/quiz"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/kidswall"))
         assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/other"))
         assertNull(QuizUrl.normalize("http://192.0.2.10:8790/"))
     }
 
     @Test
-    fun rejectsCredentialsInTheAddress() {
+    fun rejectsAddressesWithCredentials() {
         assertNull(QuizUrl.normalize("http://parent:secret@192.0.2.10:8790/abcd2345/quiz"))
     }
 
     @Test
-    fun rejectsATokenThatIsTooShort() {
+    fun rejectsTokensOutsideTheTvAlphabet() {
         assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abc/quiz"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd234i/quiz"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/ABCD2345/quiz"))
+        assertNull(QuizUrl.normalize("http://192.0.2.10:8790/abcd23456/quiz"))
+    }
+
+    @Test
+    fun buildsTokenGuardedApiAddresses() {
+        assertEquals(
+            "http://192.0.2.10:8790/abcd2345/api/tv-info",
+            QuizUrl.apiUrl(parent, "api/tv-info"),
+        )
+        assertEquals(
+            "http://192.0.2.10:8790/abcd2345/kidswall/new",
+            QuizUrl.apiUrl(personalize, "/kidswall/new"),
+        )
+        assertNull(QuizUrl.apiUrl(parent, " "))
+    }
+
+    @Test
+    fun buildsPersonalizeSessionAddresses() {
+        assertEquals(
+            "http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/",
+            QuizUrl.sessionUrl(parent, "2345abcd6789efgh"),
+        )
+        assertNull(QuizUrl.sessionUrl(parent, "short"))
+        assertNull(QuizUrl.sessionUrl(parent, "2345abcd6789efgi"))
+    }
+
+    @Test
+    fun recognisesSessionIds() {
+        assertTrue(QuizUrl.isSessionId("2345abcd6789efgh"))
+        assertFalse(QuizUrl.isSessionId("2345abcd6789efg"))
+        assertFalse(QuizUrl.isSessionId("2345abcd6789efgi"))
+    }
+
+    @Test
+    fun movesAPageToAnotherOriginWithoutChangingItsPath() {
+        assertEquals(
+            "http://192.0.2.20:8791/abcd2345/kidswall/2345abcd6789efgh/#embed=phone",
+            QuizUrl.withOrigin(
+                "$personalize#embed=phone",
+                "http://192.0.2.20:8791/efgh6789/quiz",
+            ),
+        )
+        assertNull(QuizUrl.withOrigin(parent, "ftp://192.0.2.20/efgh6789/quiz"))
     }
 
     @Test
     fun comparesOriginsIgnoringThePath() {
         assertTrue(
             QuizUrl.sameOrigin(
-                "http://192.0.2.10:8790/abcd2345/quiz",
+                parent,
                 "http://192.0.2.10:8790/api/quiz/start",
             ),
         )
+        assertTrue(QuizUrl.sameOrigin(parent, personalize))
         assertFalse(
             QuizUrl.sameOrigin(
-                "http://192.0.2.10:8790/abcd2345/quiz",
+                parent,
                 "http://192.0.2.10:8791/abcd2345/quiz",
             ),
         )
         assertFalse(
             QuizUrl.sameOrigin(
-                "http://192.0.2.10:8790/abcd2345/quiz",
+                parent,
                 "https://192.0.2.10:8790/abcd2345/quiz",
             ),
         )

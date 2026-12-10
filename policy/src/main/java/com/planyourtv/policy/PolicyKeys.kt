@@ -47,6 +47,9 @@ internal object PolicyKeys {
 
     // Last known cloud policy mirror. Kept for the read-only parent-center summary while offline.
     const val REMOTE_POLICY = "remote_policy_v1"
+    // Last successful cloud family identity (active member + allowed roster). This is the remote
+    // source's local cache and is deliberately separate from FamilyHub's local roster keys.
+    const val CLOUD_IDENTITY = "cloud_identity_v1"
     // Pending rule usage START/PROGRESS/END events. END must survive until acknowledged.
     const val RULE_USAGE_QUEUE = "rule_usage_queue_v1"
     // Pending hosted study-focus START/PROGRESS/END events; see StudyFocusStore.

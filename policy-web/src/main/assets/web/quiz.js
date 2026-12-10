@@ -243,7 +243,27 @@
       genTypeSingle: "单选",
       genTypeMultiple: "多选",
       genTypeMixed: "混合",
+      genTypeReadAloud: "朗读",
+      genTypeDictation: "听写",
       genTypeHint: "多选和混合题在电视上需要按“确认答案”提交；生成后请核对正确答案。",
+      genReadAloudHint: "朗读题支持任意英语单元、期中、期末或整册复习。生成后需在关卡里添加「朗读 · AI 题库」来源才会抽到。",
+      genDictationHint: "听写题支持任意英语范围（单元/期中/期末/总复习）。孩子听到发音、看到音标，补全拼写；生成后需在关卡里添加「听写 · AI 题库」来源才会抽到。",
+      genReadAloudFormatPrompt: `请只输出 JSON，不要 Markdown 代码块，不要解释。格式：
+{"version":1,"items":[{"type":"read_aloud","prompt":"apple","readAloud":{"phonetic":"/ˈæpl/","meaning":"苹果"},"difficulty":"easy"}]}
+要求：
+- 只出英语朗读题；prompt 是孩子要朗读的英文原文，纯文本，不带引号、题号或中文。
+- difficulty 必须与要求一致：easy=一个单词，medium=2–4 个词的词组，hard=3–20 个词的短句。
+- readAloud.phonetic 必填，写国际音标（IPA，用斜杠包裹，如 /ˈæpl/）；readAloud.meaning 必填，用中文写释义。
+- 不要输出 options、answerIndex、answerIndices 或任何答案字段。
+- 题目数量、年级和教材按下面的要求；不要重复。`,
+      genDictationFormatPrompt: `请只输出 JSON，不要 Markdown 代码块，不要解释。格式：
+{"version":1,"items":[{"type":"dictation","prompt":"apple","dictation":{"phonetic":"/ˈæpl/","meaning":"苹果"},"difficulty":"easy"}]}
+要求：
+- 只出英语听写题；prompt 是孩子要拼写的答案本身，只能包含英文字母、空格、撇号和连字符。
+- difficulty 必须与要求一致：easy=一个单词，medium=2–4 个词，hard=3–12 个词。
+- dictation.phonetic 必填（IPA，如 /ˈæpl/）；dictation.meaning 必填（中文释义）。孩子只听到发音、看到音标，phonetic、meaning、explanation 里都不能出现拼写答案。
+- 不要输出 options、answerIndex、answerIndices 或任何答案字段。
+- 题目数量、年级和教材按下面的要求；不要重复。`,
       genMultiReviewWarning: "本次生成包含多选题。AI 可能漏选正确项，请逐题核对后再入库。",
       genPoints: "每题分数",
       genTime: "每题时限（秒）",
@@ -586,7 +606,27 @@
       genTypeSingle: "Single answer",
       genTypeMultiple: "Multiple answers",
       genTypeMixed: "Mixed",
+      genTypeReadAloud: "Read aloud",
+      genTypeDictation: "Dictation",
       genTypeHint: "Multiple-answer questions need a confirm press on the TV. Review the answer key after generating.",
+      genReadAloudHint: "Read-aloud questions support any English unit, midterm, final or whole-book review. Add a read-aloud AI source to a level to draw them.",
+      genDictationHint: "Dictation questions support any English range (unit, midterm, final or whole-book review). The child hears the word and sees its phonetic, then fills in the spelling. Add a dictation AI source to a level to draw them.",
+      genReadAloudFormatPrompt: `Output only JSON, with no Markdown fence and no explanation. Shape:
+{"version":1,"items":[{"type":"read_aloud","prompt":"apple","readAloud":{"phonetic":"/ˈæpl/","meaning":"an apple"},"difficulty":"easy"}]}
+Requirements:
+- Read-aloud questions only, in English. prompt is the exact English text the child reads aloud: plain text, no quotes, numbering, or Chinese characters.
+- difficulty must match the requested level: easy = one word, medium = a 2–4 word phrase, hard = a 3–20 word sentence.
+- readAloud.phonetic is required and must be an IPA transcription wrapped in slashes (for example /ˈæpl/); readAloud.meaning is required, in the interface language.
+- Never output options, answerIndex, answerIndices, or any answer fields.
+- Follow the grade, textbook, and question count below; do not repeat questions.`,
+      genDictationFormatPrompt: `Output only JSON, with no Markdown fence and no explanation. Shape:
+{"version":1,"items":[{"type":"dictation","prompt":"apple","dictation":{"phonetic":"/ˈæpl/","meaning":"an apple"},"difficulty":"easy"}]}
+Requirements:
+- Dictation questions only, in English. prompt is the spelling answer the child must type: English letters, spaces, apostrophes, and hyphens only.
+- difficulty must match the requested level: easy = one word, medium = 2–4 words, hard = 3–12 words.
+- dictation.phonetic is required (IPA, for example /ˈæpl/); dictation.meaning is required. The child only hears the pronunciation and sees the phonetic, so the spelling must never appear in phonetic, meaning, or explanation.
+- Never output options, answerIndex, answerIndices, or any answer fields.
+- Follow the grade, textbook, and question count below; do not repeat questions.`,
       genMultiReviewWarning: "This batch has multiple-answer questions. AI may miss a correct option; review each answer key before adding them.",
       genPoints: "Points per question",
       genTime: "Time limit per question (seconds)",
@@ -929,7 +969,27 @@
       genTypeSingle: "Один ответ",
       genTypeMultiple: "Несколько ответов",
       genTypeMixed: "Смешанные",
+      genTypeReadAloud: "Чтение вслух",
+      genTypeDictation: "Диктант",
       genTypeHint: "В вопросах с несколькими ответами на телевизоре нужно нажать «Подтвердить». После создания проверьте ключи ответов.",
+      genReadAloudHint: "Вопросы на чтение вслух доступны для любого английского юнита, промежуточного, итогового или полного повторения. Чтобы они выпадали, добавьте в уровень источник «чтение вслух · ИИ».",
+      genDictationHint: "Вопросы на диктант доступны для любого английского диапазона (юнит, промежуточный, итоговый или повторение всей книги). Ребёнок слышит слово и видит транскрипцию, затем вписывает написание. Чтобы они выпадали, добавьте в уровень источник «диктант · ИИ».",
+      genReadAloudFormatPrompt: `Выводи только JSON, без Markdown-блока и пояснений. Формат:
+{"version":1,"items":[{"type":"read_aloud","prompt":"apple","readAloud":{"phonetic":"/ˈæpl/","meaning":"яблоко"},"difficulty":"easy"}]}
+Требования:
+- Только вопросы на чтение вслух на английском. prompt — точный английский текст, который читает ребёнок: обычный текст, без кавычек, нумерации и китайских иероглифов.
+- difficulty должна совпадать с требованием: easy = одно слово, medium = фраза из 2–4 слов, hard = предложение из 3–20 слов.
+- readAloud.phonetic обязательна: транскрипция IPA в косых скобках (например, /ˈæpl/); readAloud.meaning обязательна, на языке интерфейса.
+- Не выводи options, answerIndex, answerIndices и любые поля ответа.
+- Количество вопросов, класс и учебник — как указано ниже; не повторяй вопросы.`,
+      genDictationFormatPrompt: `Выводи только JSON, без Markdown-блока и пояснений. Формат:
+{"version":1,"items":[{"type":"dictation","prompt":"apple","dictation":{"phonetic":"/ˈæpl/","meaning":"яблоко"},"difficulty":"easy"}]}
+Требования:
+- Только вопросы на диктант на английском. prompt — сам ответ-написание, который вводит ребёнок: только английские буквы, пробелы, апострофы и дефисы.
+- difficulty должна совпадать с требованием: easy = одно слово, medium = 2–4 слова, hard = 3–12 слов.
+- dictation.phonetic обязательна (IPA, например /ˈæpl/); dictation.meaning обязательна. Ребёнок слышит произношение и видит транскрипцию, поэтому написание не должно встречаться в phonetic, meaning или explanation.
+- Не выводи options, answerIndex, answerIndices и любые поля ответа.
+- Количество вопросов, класс и учебник — как указано ниже; не повторяй вопросы.`,
       genMultiReviewWarning: "В этой партии есть вопросы с несколькими ответами. ИИ может пропустить правильный вариант; проверьте каждый ключ перед добавлением.",
       genPoints: "Баллы за вопрос",
       genTime: "Лимит времени (секунды)",
@@ -1272,7 +1332,27 @@
       genTypeSingle: "Одна відповідь",
       genTypeMultiple: "Кілька відповідей",
       genTypeMixed: "Змішані",
+      genTypeReadAloud: "Читання вголос",
+      genTypeDictation: "Диктант",
       genTypeHint: "У питаннях із кількома відповідями на телевізорі треба натиснути «Підтвердити». Після створення перевірте ключі відповідей.",
+      genReadAloudHint: "Питання на читання вголос доступні для будь-якого англійського юніту, проміжного, підсумкового або повного повторення. Щоб вони випадали, додайте в рівень джерело «читання вголос · ШІ».",
+      genDictationHint: "Питання на диктант доступні для будь-якого діапазону з англійської (юніт, проміжний, підсумковий або повторення всієї книги). Дитина чує слово й бачить транскрипцію, потім вписує написання. Щоб вони випадали, додайте в рівень джерело «диктант · ШІ».",
+      genReadAloudFormatPrompt: `Виводь лише JSON, без Markdown-блоку й пояснень. Формат:
+{"version":1,"items":[{"type":"read_aloud","prompt":"apple","readAloud":{"phonetic":"/ˈæpl/","meaning":"яблуко"},"difficulty":"easy"}]}
+Вимоги:
+- Лише питання на читання вголос англійською. prompt — точний англійський текст, який читає дитина: звичайний текст, без лапок, нумерації та китайських ієрогліфів.
+- difficulty має відповідати вимозі: easy = одне слово, medium = фраза з 2–4 слів, hard = речення з 3–20 слів.
+- readAloud.phonetic обов'язкова: транскрипція IPA у косих дужках (наприклад, /ˈæpl/); readAloud.meaning обов'язкова, мовою інтерфейсу.
+- Не виводь options, answerIndex, answerIndices чи будь-які поля відповіді.
+- Кількість питань, клас і підручник — як указано нижче; не повторюй питання.`,
+      genDictationFormatPrompt: `Виводь лише JSON, без Markdown-блоку й пояснень. Формат:
+{"version":1,"items":[{"type":"dictation","prompt":"apple","dictation":{"phonetic":"/ˈæpl/","meaning":"яблуко"},"difficulty":"easy"}]}
+Вимоги:
+- Лише питання на диктант англійською. prompt — сама відповідь-написання, яку вводить дитина: лише англійські літери, пробіли, апострофи й дефіси.
+- difficulty має відповідати вимозі: easy = одне слово, medium = 2–4 слова, hard = 3–12 слів.
+- dictation.phonetic обов'язкова (IPA, наприклад /ˈæpl/); dictation.meaning обов'язкова. Дитина чує вимову й бачить транскрипцію, тому написання не повинно траплятися в phonetic, meaning чи explanation.
+- Не виводь options, answerIndex, answerIndices чи будь-які поля відповіді.
+- Кількість питань, клас і підручник — як указано нижче; не повторюй питання.`,
       genMultiReviewWarning: "У цій партії є питання з кількома відповідями. ШІ може пропустити правильний варіант; перевірте кожен ключ перед додаванням.",
       genPoints: "Балів за питання",
       genTime: "Ліміт часу (секунди)",
@@ -1615,7 +1695,27 @@
       genTypeSingle: "Бір жауап",
       genTypeMultiple: "Бірнеше жауап",
       genTypeMixed: "Аралас",
+      genTypeReadAloud: "Дауыстап оқу",
+      genTypeDictation: "Диктант",
       genTypeHint: "Бірнеше жауапты сұрақтар теледидарда «Растау» түймесімен жіберіледі. Жасалғаннан кейін жауап кілттерін тексеріңіз.",
+      genReadAloudHint: "Дауыстап оқу сұрақтары кез келген ағылшын бөлімі, аралық, қорытынды немесе кітапты толық қайталау үшін қолжетімді. Олар таңдалуы үшін деңгейге «дауыстап оқу · ЖИ» көзін қосыңыз.",
+      genDictationHint: "Диктант сұрақтары ағылшын тілінің кез келген ауқымы үшін қолжетімді (юнит, аралық, қорытынды немесе кітапты толық қайталау). Бала сөзді естіп, транскрипцияны көреді де, жазылуын толықтырады. Олар таңдалуы үшін деңгейге «диктант · ЖИ» көзін қосыңыз.",
+      genReadAloudFormatPrompt: `Тек JSON шығар, Markdown блогы мен түсіндірмесіз. Формат:
+{"version":1,"items":[{"type":"read_aloud","prompt":"apple","readAloud":{"phonetic":"/ˈæpl/","meaning":"алма"},"difficulty":"easy"}]}
+Талаптар:
+- Тек ағылшын тіліндегі дауыстап оқу сұрақтары. prompt — бала оқитын нақты ағылшын мәтіні: қарапайым мәтін, тырнақшасыз, нөмірсіз және қытай таңбаларынсыз.
+- difficulty талапқа сәйкес болуы керек: easy = бір сөз, medium = 2–4 сөзден тұратын тіркес, hard = 3–20 сөзден тұратын сөйлем.
+- readAloud.phonetic міндетті: IPA транскрипциясы көлбеу сызықшада (мысалы, /ˈæpl/); readAloud.meaning міндетті, интерфейс тілінде.
+- options, answerIndex, answerIndices немесе кез келген жауап өрістерін шығарма.
+- Сұрақ саны, сынып және оқулық төмендегідей; сұрақтарды қайталама.`,
+      genDictationFormatPrompt: `Тек JSON шығар, Markdown блогы мен түсіндірмесіз. Формат:
+{"version":1,"items":[{"type":"dictation","prompt":"apple","dictation":{"phonetic":"/ˈæpl/","meaning":"алма"},"difficulty":"easy"}]}
+Талаптар:
+- Тек ағылшын тіліндегі диктант сұрақтары. prompt — бала енгізетін жауаптың өзі: тек ағылшын әріптері, бос орындар, апострофтар және дефис.
+- difficulty талапқа сәйкес болуы керек: easy = бір сөз, medium = 2–4 сөз, hard = 3–12 сөз.
+- dictation.phonetic міндетті (IPA, мысалы /ˈæpl/); dictation.meaning міндетті. Бала тек айтылымды естіп, транскрипцияны көреді, сондықтан жазылу phonetic, meaning немесе explanation ішінде болмауы керек.
+- options, answerIndex, answerIndices немесе кез келген жауап өрістерін шығарма.
+- Сұрақ саны, сынып және оқулық төмендегідей; сұрақтарды қайталама.`,
       genMultiReviewWarning: "Бұл топта бірнеше жауапты сұрақтар бар. ЖИ дұрыс нұсқаны өткізіп жіберуі мүмкін; қосу алдында әр кілтті тексеріңіз.",
       genPoints: "Әр сұраққа ұпай",
       genTime: "Уақыт шегі (секунд)",
@@ -2925,8 +3025,8 @@
       bankSourceCustomTag: "标签：{name}",
       goImportBank: "导入题库",
       importTitle: "导入题库",
-      importSingleOnlyBadge: "支持单选和多选",
-      importSingleOnlyHint: "支持单选题和多选题；填空、听力、图片题和无答案题不会入库。",
+      importSingleOnlyBadge: "支持单选、多选、朗读、听写",
+      importSingleOnlyHint: "支持单选题和多选题；英语朗读题、听写题请用 JSON 导入（type 分别为 read_aloud、dictation），文本格式只支持选择题；填空、听力、图片题和无答案题不会入库。",
       importCloudNotice: "绑定云端题库时不能导入本地题目。请先解绑云端。",
       importTargetLabel: "导入到标签",
       importTagPlaceholder: "输入或选择标签",
@@ -3024,6 +3124,12 @@
       importField_answer: "答案",
       importField_explanation: "解析",
       importField_difficulty: "难度",
+      importField_type: "题型",
+      importField_readAloud: "朗读设置",
+      importField_dictation: "听写设置",
+      importField_meaning: "释义",
+      importField_phonetic: "音标",
+      importField_maxRecordSec: "录音时长（秒）",
       importCode_TYPE: "字段类型不对",
       importCode_UNKNOWN_FIELD: "不支持的字段",
       importCode_DUPLICATE: "内容重复",
@@ -3040,6 +3146,9 @@
       importCode_ANSWER_RANGE: "答案不在选项范围内",
       importCode_ANSWER_CONFLICT: "answer、answerIndex、answerIndices 只能填写一个",
       importCode_INVALID_DIFFICULTY: "难度只能是 easy、medium 或 hard",
+      importCode_LANGUAGE: "朗读题只能用英文题干，不能包含中文",
+      importCode_SPELLING: "听写题的题干是拼写答案，只能包含英文字母和常用标点（不超过 120 个字母）",
+      importCode_OUT_OF_RANGE: "数值超出允许范围",
       importCode_NO_ITEMS: "没有题目",
       importCode_TOO_MANY_ITEMS: "一次最多 200 道题",
       levelAddCourseTitle: "教材关卡",
@@ -3123,12 +3232,12 @@ version 固定为 1。
 items 是题目数组。
 prompt 是题干。
 options 是选项数组。
-type 只能是 single 或 multiple。
+type 只能是 single、multiple、read_aloud 或 dictation（后两种见下文）。
 单选使用 answerIndex，多选使用 answerIndices，下标都从 0 开始。
 硬性格式（先检查再输出）：
 - 单选：type 为 "single"，只写一个 answerIndex（从 0 开始），只能有 1 个正确项。
 - 多选：type 为 "multiple"，只写 answerIndices（升序、不重复）；至少 2 项，且必须少于 options 数量；不能全选，至少留 1 个错误项。4 个选项时 [0,1,2,3] 会被拒绝。
-- 不要同时写 answerIndex 和 answerIndices；不要输出上面字段以外的字段。
+- 不要同时写 answerIndex 和 answerIndices；单选/多选不要输出上面字段以外的字段，朗读/听写的字段见下文。
 explanation 是解析，可选。
 difficulty 只能是 easy、medium、hard，可选。
 
@@ -3172,19 +3281,19 @@ difficulty 只能是 easy、medium、hard，可选。
 14. 如果一次回复放不下全部内容，先输出完整可解析的 JSON，我回复“继续”后再输出剩下的题，不要重复已经输出过的题。
 
 下面是我要转换的题目资料：`,
-      importGeneratePrompt: `你是出题助手。请按我给出的出题要求原创单选题和多选题，并整理成学习机能导入的 JSON，只输出 JSON。
+      importGeneratePrompt: `你是出题助手。请按我给出的出题要求原创题目，并整理成学习机能导入的 JSON，只输出 JSON。默认出单选题和多选题；出题要求指定英语朗读或听写时，按后文的朗读/听写格式出题。
 
 输出字段：
 version 固定为 1。
 items 是题目数组。
 prompt 是题干。
 options 是选项数组。
-type 只能是 single 或 multiple。
+type 只能是 single、multiple、read_aloud 或 dictation（后两种见下文）。
 单选使用 answerIndex，多选使用 answerIndices，下标都从 0 开始。
 硬性格式（先检查再输出）：
 - 单选：type 为 "single"，只写一个 answerIndex（从 0 开始），只能有 1 个正确项。
 - 多选：type 为 "multiple"，只写 answerIndices（升序、不重复）；至少 2 项，且必须少于 options 数量；不能全选，至少留 1 个错误项。4 个选项时 [0,1,2,3] 会被拒绝。
-- 不要同时写 answerIndex 和 answerIndices；不要输出上面字段以外的字段。
+- 不要同时写 answerIndex 和 answerIndices；单选/多选不要输出上面字段以外的字段，朗读/听写的字段见下文。
 explanation 是解析。
 difficulty 只能是 easy、medium、hard。
 
@@ -3236,6 +3345,11 @@ difficulty 只能是 easy、medium、hard。
 额外要求：无`,
       // Keep in sync with the final heading of importGeneratePrompt.
       importGeneratePromptHeading: "出题要求：",
+      importConvertPromptHeading: "下面是我要转换的题目资料：",
+      importReadingTypesPrompt: `英语朗读/听写题型（仅当资料或出题要求明确是英语朗读或听写时使用，其余题目仍按上面的单选/多选规则；填空、看图、缺答案题照常跳过）：
+- 朗读：type 为 "read_aloud"，prompt 是孩子要朗读的英文原文（纯文本，不带引号、题号或中文）；readAloud.phonetic 必填（国际音标 IPA，用斜杠包裹，如 /ˈæpl/），readAloud.meaning 必填（中文释义）；difficulty 为 easy=一个单词、medium=2–4 个词的词组、hard=3–20 个词的短句。不要写 options、answerIndex、answerIndices。
+- 听写：type 为 "dictation"，prompt 是孩子要拼写的答案本身（只能英文字母、空格、撇号、连字符）；dictation.phonetic 必填，dictation.meaning 必填；孩子只听到发音、看到音标，phonetic/meaning/explanation 里不能出现拼写答案。不要写 options、answerIndex、answerIndices。
+- 示例：{"type":"read_aloud","prompt":"classroom","readAloud":{"phonetic":"/ˈklɑːsruːm/","meaning":"教室"},"difficulty":"easy"}；{"type":"dictation","prompt":"classroom","dictation":{"phonetic":"/ˈklɑːsruːm/","meaning":"教室"},"difficulty":"easy"}`,
     },
     en: {
       bankImport: "Import bank",
@@ -3245,8 +3359,8 @@ difficulty 只能是 easy、medium、hard。
       bankSourceCustomTag: "Tag: {name}",
       goImportBank: "Import bank",
       importTitle: "Import question bank",
-      importSingleOnlyBadge: "Single and multiple choice",
-      importSingleOnlyHint: "Single- and multiple-answer questions are imported; fill-in, listening, image-based and answerless questions are skipped.",
+      importSingleOnlyBadge: "Single, multiple, read-aloud and dictation",
+      importSingleOnlyHint: "Single- and multiple-answer questions import from JSON or text. English read-aloud and dictation questions need JSON (type read_aloud or dictation); text import stays choice-only. Fill-in, listening, image-based and answerless questions are skipped.",
       importCloudNotice: "Local imports are unavailable while a cloud bank is linked. Unlink it first.",
       importTargetLabel: "Import into tag",
       importTagPlaceholder: "Type or choose a tag",
@@ -3344,6 +3458,12 @@ difficulty 只能是 easy、medium、hard。
       importField_answer: "Answer",
       importField_explanation: "Solution",
       importField_difficulty: "Difficulty",
+      importField_type: "Type",
+      importField_readAloud: "Read-aloud settings",
+      importField_dictation: "Dictation settings",
+      importField_meaning: "Meaning",
+      importField_phonetic: "Phonetic",
+      importField_maxRecordSec: "Recording seconds",
       importCode_TYPE: "Wrong field type",
       importCode_UNKNOWN_FIELD: "Unsupported field",
       importCode_DUPLICATE: "Duplicate content",
@@ -3360,6 +3480,9 @@ difficulty 只能是 easy、medium、hard。
       importCode_ANSWER_RANGE: "The answer is outside the options",
       importCode_ANSWER_CONFLICT: "Use only one of answer, answerIndex, or answerIndices",
       importCode_INVALID_DIFFICULTY: "Difficulty must be easy, medium, or hard",
+      importCode_LANGUAGE: "Read-aloud prompts must be English and cannot contain Chinese text",
+      importCode_SPELLING: "A dictation prompt is the spelling answer; use only English letters and common punctuation (up to 120 letters)",
+      importCode_OUT_OF_RANGE: "Value out of range",
       importCode_NO_ITEMS: "No questions",
       importCode_TOO_MANY_ITEMS: "At most 200 questions at a time",
       levelAddCourseTitle: "Textbook levels",
@@ -3443,12 +3566,12 @@ version is always 1.
 items is the array of questions.
 prompt is the question stem.
 options is the array of options.
-type is either single or multiple.
+type is single, multiple, read_aloud, or dictation (see the reading section below).
 Use answerIndex for single-answer questions and answerIndices for multiple-answer questions; indices start at 0.
 Hard format rules (check before output):
 - Single choice: type is "single", use exactly one answerIndex (0-based); exactly one correct option.
 - Multiple choice: type is "multiple", use only answerIndices (ascending, no duplicates); at least 2 entries and fewer than the number of options; never mark every option correct (leave at least 1 wrong option). With 4 options, [0,1,2,3] is rejected.
-- Never write both answerIndex and answerIndices; do not output fields other than those listed above.
+- Never write both answerIndex and answerIndices; for choice questions do not output fields other than those listed above, and the reading fields are described below.
 explanation is the solution and is optional.
 difficulty is only easy, medium, or hard and is optional.
 
@@ -3492,19 +3615,19 @@ Conversion rules:
 14. If one reply cannot hold everything, output a complete parseable JSON first; after I reply "continue", output the remaining questions and do not repeat any.
 
 Here is the question material I want to convert:`,
-      importGeneratePrompt: `You create quiz questions. Create original single- and multiple-answer questions according to the requirements I give you, and format them as JSON that a study device can import. Output only JSON.
+      importGeneratePrompt: `You create quiz questions. Create original questions according to the requirements I give you, and format them as JSON that a study device can import. Output only JSON. Default to single- and multiple-answer questions; when the requirements ask for English read-aloud or dictation, use the reading formats below.
 
 Output fields:
 version is always 1.
 items is the array of questions.
 prompt is the question stem.
 options is the array of options.
-type is either single or multiple.
+type is single, multiple, read_aloud, or dictation (see the reading section below).
 Use answerIndex for single-answer questions and answerIndices for multiple-answer questions; indices start at 0.
 Hard format rules (check before output):
 - Single choice: type is "single", use exactly one answerIndex (0-based); exactly one correct option.
 - Multiple choice: type is "multiple", use only answerIndices (ascending, no duplicates); at least 2 entries and fewer than the number of options; never mark every option correct (leave at least 1 wrong option). With 4 options, [0,1,2,3] is rejected.
-- Never write both answerIndex and answerIndices; do not output fields other than those listed above.
+- Never write both answerIndex and answerIndices; for choice questions do not output fields other than those listed above, and the reading fields are described below.
 explanation is the solution.
 difficulty is only easy, medium, or hard.
 
@@ -3556,6 +3679,11 @@ Output language: English
 Extra requirements: none`,
       // Keep in sync with the final heading of importGeneratePrompt.
       importGeneratePromptHeading: "Question requirements:",
+      importConvertPromptHeading: "Here is the question material I want to convert:",
+      importReadingTypesPrompt: `English read-aloud / dictation (use these only when the material or requirements explicitly ask for English read-aloud or dictation; every other question keeps the choice rules above, and fill-in, image-based, and answerless items are still skipped):
+- Read aloud: type is "read_aloud"; prompt is the exact English text the child reads aloud (plain text, no quotes, numbering, or Chinese characters); readAloud.phonetic is required (IPA in slashes, e.g. /ˈæpl/); readAloud.meaning is required (in the interface language); difficulty: easy = one word, medium = a 2–4 word phrase, hard = a 3–20 word sentence. Do not output options, answerIndex, or answerIndices.
+- Dictation: type is "dictation"; prompt is the spelling answer itself (English letters, spaces, apostrophes, and hyphens only); dictation.phonetic is required; dictation.meaning is required. The child only hears the pronunciation and sees the phonetic, so phonetic / meaning / explanation must never contain the spelling. Do not output options, answerIndex, or answerIndices.
+- Examples: {"type":"read_aloud","prompt":"classroom","readAloud":{"phonetic":"/ˈklɑːsruːm/","meaning":"a room for classes"},"difficulty":"easy"}; {"type":"dictation","prompt":"classroom","dictation":{"phonetic":"/ˈklɑːsruːm/","meaning":"a room for classes"},"difficulty":"easy"}`,
     },
     ru: {
       bankImport: "Импорт банка",
@@ -3565,8 +3693,8 @@ Extra requirements: none`,
       bankSourceCustomTag: "Тег: {name}",
       goImportBank: "Импортировать банк",
       importTitle: "Импорт банка вопросов",
-      importSingleOnlyBadge: "Один или несколько ответов",
-      importSingleOnlyHint: "Импортируются вопросы с одним и несколькими ответами; вопросы с пропусками, аудированием, изображениями и без ответа пропускаются.",
+      importSingleOnlyBadge: "Один, несколько ответов, чтение вслух и диктант",
+      importSingleOnlyHint: "Вопросы с одним и несколькими ответами импортируются из JSON или текста. Английское чтение вслух и диктант — только через JSON (type read_aloud или dictation); текстовый формат остаётся только для выбора ответа. Вопросы с пропусками, аудированием, изображениями и без ответа пропускаются.",
       importCloudNotice: "При привязке к облачному банку импорт локальных вопросов недоступен. Сначала отвяжите облако.",
       importTargetLabel: "Импортировать в тег",
       importTagPlaceholder: "Введите или выберите тег",
@@ -3664,6 +3792,12 @@ Extra requirements: none`,
       importField_answer: "Ответ",
       importField_explanation: "Решение",
       importField_difficulty: "Сложность",
+      importField_type: "Тип",
+      importField_readAloud: "Настройки чтения вслух",
+      importField_dictation: "Настройки диктанта",
+      importField_meaning: "Значение",
+      importField_phonetic: "Транскрипция",
+      importField_maxRecordSec: "Секунды записи",
       importCode_TYPE: "Неверный тип поля",
       importCode_UNKNOWN_FIELD: "Неподдерживаемое поле",
       importCode_DUPLICATE: "Повторяющееся содержимое",
@@ -3680,6 +3814,9 @@ Extra requirements: none`,
       importCode_ANSWER_RANGE: "Ответ вне диапазона вариантов",
       importCode_ANSWER_CONFLICT: "Укажите только одно из полей answer, answerIndex или answerIndices",
       importCode_INVALID_DIFFICULTY: "Сложность: только easy, medium или hard",
+      importCode_LANGUAGE: "Промпт для чтения вслух должен быть на английском без китайского текста",
+      importCode_SPELLING: "В вопросе на диктант промпт — это ответ-написание: только английские буквы и обычная пунктуация (до 120 букв)",
+      importCode_OUT_OF_RANGE: "Значение вне допустимого диапазона",
       importCode_NO_ITEMS: "Нет вопросов",
       importCode_TOO_MANY_ITEMS: "Не более 200 вопросов за раз",
       levelAddCourseTitle: "Учебные уровни",
@@ -3763,12 +3900,12 @@ version всегда 1.
 items — массив вопросов.
 prompt — условие вопроса.
 options — массив вариантов.
-type — только single или multiple.
+type — только single, multiple, read_aloud или dictation (см. раздел ниже).
 Для одного ответа используй answerIndex, для нескольких — answerIndices; индексы начинаются с 0.
 Жёсткие правила формата (проверь перед выводом):
 - Один ответ: type "single", ровно один answerIndex (с 0); только один правильный вариант.
 - Несколько ответов: type "multiple", только answerIndices (по возрастанию, без повторов); не менее 2 элементов и меньше числа вариантов; нельзя отмечать все варианты правильными (оставь хотя бы 1 неверный). При 4 вариантах [0,1,2,3] будет отклонён.
-- Не пиши одновременно answerIndex и answerIndices; не выводи поля, которых нет в списке выше.
+- Не пиши одновременно answerIndex и answerIndices; для выбора не выводи поля, которых нет в списке выше; поля чтения/диктанта описаны ниже.
 explanation — решение, необязательно.
 difficulty — только easy, medium или hard, необязательно.
 
@@ -3812,19 +3949,19 @@ difficulty — только easy, medium или hard, необязательно
 14. Если всё не помещается в один ответ, сначала выведи полный JSON, который можно разобрать; после моего ответа «продолжай» выведи оставшиеся вопросы и не повторяй уже выведенные.
 
 Материал вопросов для преобразования:`,
-      importGeneratePrompt: `Ты помощник по созданию вопросов. Составь оригинальные вопросы с одним и несколькими ответами по моим требованиям и оформи их в JSON, который можно импортировать на учебное устройство. Выводи только JSON.
+      importGeneratePrompt: `Ты помощник по созданию вопросов. Составь оригинальные вопросы по моим требованиям и оформи их в JSON, который можно импортировать на учебное устройство. Выводи только JSON. По умолчанию — вопросы с одним и несколькими ответами; если в требованиях указано чтение вслух или диктант, используй форматы ниже.
 
 Поля вывода:
 version всегда 1.
 items — массив вопросов.
 prompt — условие вопроса.
 options — массив вариантов.
-type — только single или multiple.
+type — только single, multiple, read_aloud или dictation (см. раздел ниже).
 Для одного ответа используй answerIndex, для нескольких — answerIndices; индексы начинаются с 0.
 Жёсткие правила формата (проверь перед выводом):
 - Один ответ: type "single", ровно один answerIndex (с 0); только один правильный вариант.
 - Несколько ответов: type "multiple", только answerIndices (по возрастанию, без повторов); не менее 2 элементов и меньше числа вариантов; нельзя отмечать все варианты правильными (оставь хотя бы 1 неверный). При 4 вариантах [0,1,2,3] будет отклонён.
-- Не пиши одновременно answerIndex и answerIndices; не выводи поля, которых нет в списке выше.
+- Не пиши одновременно answerIndex и answerIndices; для выбора не выводи поля, которых нет в списке выше; поля чтения/диктанта описаны ниже.
 explanation — решение.
 difficulty — только easy, medium или hard.
 
@@ -3876,6 +4013,11 @@ difficulty — только easy, medium или hard.
 Дополнительные требования: нет`,
       // Keep in sync with the final heading of importGeneratePrompt.
       importGeneratePromptHeading: "Требования к вопросам:",
+      importConvertPromptHeading: "Материал вопросов для преобразования:",
+      importReadingTypesPrompt: `Типы чтения вслух / диктанта (используй их, только если материал или требования явно относятся к английскому чтению вслух или диктанту; остальные вопросы остаются по правилам выбора выше, пропуски, задания с картинками и без ответа по-прежнему пропускаются):
+- Чтение вслух: type "read_aloud"; prompt — точный английский текст, который читает ребёнок (обычный текст, без кавычек, нумерации и китайских иероглифов); readAloud.phonetic обязательна (IPA в косых скобках, например /ˈæpl/); readAloud.meaning обязательна (на языке интерфейса); difficulty: easy = одно слово, medium = фраза из 2–4 слов, hard = предложение из 3–20 слов. Не выводи options, answerIndex или answerIndices.
+- Диктант: type "dictation"; prompt — сам ответ-написание (только английские буквы, пробелы, апострофы и дефисы); dictation.phonetic обязательна; dictation.meaning обязательна. Ребёнок слышит произношение и видит транскрипцию, поэтому phonetic / meaning / explanation не должны содержать написание. Не выводи options, answerIndex или answerIndices.
+- Примеры: {"type":"read_aloud","prompt":"classroom","readAloud":{"phonetic":"/ˈklɑːsruːm/","meaning":"класс"},"difficulty":"easy"}; {"type":"dictation","prompt":"classroom","dictation":{"phonetic":"/ˈklɑːsruːm/","meaning":"класс"},"difficulty":"easy"}`,
     },
     uk: {
       bankImport: "Імпорт банку",
@@ -3885,8 +4027,8 @@ difficulty — только easy, medium или hard.
       bankSourceCustomTag: "Тег: {name}",
       goImportBank: "Імпортувати банк",
       importTitle: "Імпорт банку питань",
-      importSingleOnlyBadge: "Один або кілька відповідей",
-      importSingleOnlyHint: "Імпортуються питання з однією та кількома відповідями; питання з пропусками, аудіюванням, зображеннями та без відповіді пропускаються.",
+      importSingleOnlyBadge: "Один, кілька відповідей, читання вголос і диктант",
+      importSingleOnlyHint: "Питання з однією та кількома відповідями імпортуються з JSON або тексту. Англійське читання вголос і диктант — лише через JSON (type read_aloud або dictation); текстовий формат лишається тільки для вибору відповіді. Питання з пропусками, аудіюванням, зображеннями та без відповіді пропускаються.",
       importCloudNotice: "Під час прив’язки до хмарного банку імпорт локальних питань недоступний. Спершу відв’яжіть хмару.",
       importTargetLabel: "Імпортувати в тег",
       importTagPlaceholder: "Введіть або виберіть тег",
@@ -3984,6 +4126,12 @@ difficulty — только easy, medium или hard.
       importField_answer: "Відповідь",
       importField_explanation: "Розв’язання",
       importField_difficulty: "Складність",
+      importField_type: "Тип",
+      importField_readAloud: "Налаштування читання вголос",
+      importField_dictation: "Налаштування диктанту",
+      importField_meaning: "Значення",
+      importField_phonetic: "Транскрипція",
+      importField_maxRecordSec: "Секунди запису",
       importCode_TYPE: "Неправильний тип поля",
       importCode_UNKNOWN_FIELD: "Непідтримуване поле",
       importCode_DUPLICATE: "Повторюваний вміст",
@@ -4000,6 +4148,9 @@ difficulty — только easy, medium или hard.
       importCode_ANSWER_RANGE: "Відповідь поза діапазоном варіантів",
       importCode_ANSWER_CONFLICT: "Укажіть лише одне з полів answer, answerIndex або answerIndices",
       importCode_INVALID_DIFFICULTY: "Складність: лише easy, medium або hard",
+      importCode_LANGUAGE: "Промпт для читання вголос має бути англійською без китайського тексту",
+      importCode_SPELLING: "У питанні на диктант промпт — це відповідь-написання: лише англійські літери та звичайна пунктуація (до 120 літер)",
+      importCode_OUT_OF_RANGE: "Значення поза допустимим діапазоном",
       importCode_NO_ITEMS: "Немає питань",
       importCode_TOO_MANY_ITEMS: "Не більше 200 питань за раз",
       levelAddCourseTitle: "Навчальні рівні",
@@ -4083,12 +4234,12 @@ version завжди 1.
 items — масив питань.
 prompt — умова питання.
 options — масив варіантів.
-type — лише single або multiple.
+type — лише single, multiple, read_aloud або dictation (див. розділ нижче).
 Для однієї відповіді використовуй answerIndex, для кількох — answerIndices; індекси починаються з 0.
 Жорсткі правила формату (перевір перед виводом):
 - Одна відповідь: type "single", рівно один answerIndex (з 0); лише один правильний варіант.
 - Кілька відповідей: type "multiple", лише answerIndices (за зростанням, без повторів); щонайменше 2 елементи й менше, ніж варіантів; не можна позначати всі варіанти правильними (залиш хоча б 1 неправильний). За 4 варіантів [0,1,2,3] буде відхилено.
-- Не пиши одночасно answerIndex і answerIndices; не виводь поля, яких немає у списку вище.
+- Не пиши одночасно answerIndex і answerIndices; для вибору не виводь поля, яких немає у списку вище; поля читання/диктанту описано нижче.
 explanation — розв’язання, необов’язково.
 difficulty — лише easy, medium або hard, необов’язково.
 
@@ -4132,19 +4283,19 @@ difficulty — лише easy, medium або hard, необов’язково.
 14. Якщо все не вміщується в одну відповідь, спершу виведи повний JSON, який можна розібрати; після моєї відповіді «продовжуй» виведи решту питань і не повторюй уже виведені.
 
 Матеріал питань для перетворення:`,
-      importGeneratePrompt: `Ти помічник зі створення питань. Створи оригінальні питання з однією та кількома відповідями за моїми вимогами й оформи їх у JSON, який можна імпортувати на навчальний пристрій. Виводь лише JSON.
+      importGeneratePrompt: `Ти помічник зі створення питань. Створи оригінальні питання за моїми вимогами й оформи їх у JSON, який можна імпортувати на навчальний пристрій. Виводь лише JSON. За замовчуванням — питання з однією та кількома відповідями; якщо у вимогах указано читання вголос або диктант, використовуй формати нижче.
 
 Поля виводу:
 version завжди 1.
 items — масив питань.
 prompt — умова питання.
 options — масив варіантів.
-type — лише single або multiple.
+type — лише single, multiple, read_aloud або dictation (див. розділ нижче).
 Для однієї відповіді використовуй answerIndex, для кількох — answerIndices; індекси починаються з 0.
 Жорсткі правила формату (перевір перед виводом):
 - Одна відповідь: type "single", рівно один answerIndex (з 0); лише один правильний варіант.
 - Кілька відповідей: type "multiple", лише answerIndices (за зростанням, без повторів); щонайменше 2 елементи й менше, ніж варіантів; не можна позначати всі варіанти правильними (залиш хоча б 1 неправильний). За 4 варіантів [0,1,2,3] буде відхилено.
-- Не пиши одночасно answerIndex і answerIndices; не виводь поля, яких немає у списку вище.
+- Не пиши одночасно answerIndex і answerIndices; для вибору не виводь поля, яких немає у списку вище; поля читання/диктанту описано нижче.
 explanation — розв’язання.
 difficulty — лише easy, medium або hard.
 
@@ -4196,6 +4347,11 @@ difficulty — лише easy, medium або hard.
 Додаткові вимоги: немає`,
       // Keep in sync with the final heading of importGeneratePrompt.
       importGeneratePromptHeading: "Вимоги до питань:",
+      importConvertPromptHeading: "Матеріал питань для перетворення:",
+      importReadingTypesPrompt: `Типи читання вголос / диктанту (використовуй їх, лише якщо матеріал або вимоги явно стосуються англійського читання вголос чи диктанту; решта питань лишається за правилами вибору вище, питання з пропусками, картинками та без відповіді й далі пропускаються):
+- Читання вголос: type "read_aloud"; prompt — точний англійський текст, який читає дитина (звичайний текст, без лапок, нумерації та китайських ієрогліфів); readAloud.phonetic обов'язкова (IPA у косих дужках, наприклад /ˈæpl/); readAloud.meaning обов'язкова (мовою інтерфейсу); difficulty: easy = одне слово, medium = фраза з 2–4 слів, hard = речення з 3–20 слів. Не виводь options, answerIndex чи answerIndices.
+- Диктант: type "dictation"; prompt — сама відповідь-написання (лише англійські літери, пробіли, апострофи й дефіси); dictation.phonetic обов'язкова; dictation.meaning обов'язкова. Дитина чує вимову й бачить транскрипцію, тому phonetic / meaning / explanation не повинні містити написання. Не виводь options, answerIndex чи answerIndices.
+- Приклади: {"type":"read_aloud","prompt":"classroom","readAloud":{"phonetic":"/ˈklɑːsruːm/","meaning":"клас"},"difficulty":"easy"}; {"type":"dictation","prompt":"classroom","dictation":{"phonetic":"/ˈklɑːsruːm/","meaning":"клас"},"difficulty":"easy"}`,
     },
     kk: {
       bankImport: "Банкіні импорттау",
@@ -4205,8 +4361,8 @@ difficulty — лише easy, medium або hard.
       bankSourceCustomTag: "Тег: {name}",
       goImportBank: "Банкіні импорттау",
       importTitle: "Сұрақ банкін импорттау",
-      importSingleOnlyBadge: "Бір немесе бірнеше жауап",
-      importSingleOnlyHint: "Бір жауапты және бірнеше жауапты сұрақтар импортталады; бос орынды, тыңдауға арналған, суретке тәуелді және жауабы жоқ сұрақтар өткізіп жіберіледі.",
+      importSingleOnlyBadge: "Бір, бірнеше жауап, дауыстап оқу және диктант",
+      importSingleOnlyHint: "Бір жауапты және бірнеше жауапты сұрақтар JSON немесе мәтіннен импортталады. Ағылшын тіліндегі дауыстап оқу және диктант — тек JSON арқылы (type read_aloud немесе dictation); мәтіндік формат тек таңдау сұрақтарына арналған. Бос орынды, тыңдауға арналған, суретке тәуелді және жауабы жоқ сұрақтар өткізіп жіберіледі.",
       importCloudNotice: "Бұлтты банкке байланғанда жергілікті сұрақтарды импорттауға болмайды. Алдымен бұлтты ажыратыңыз.",
       importTargetLabel: "Тегке импорттау",
       importTagPlaceholder: "Тегті енгізіңіз немесе таңдаңыз",
@@ -4304,6 +4460,12 @@ difficulty — лише easy, medium або hard.
       importField_answer: "Жауап",
       importField_explanation: "Шешім",
       importField_difficulty: "Қиындық",
+      importField_type: "Түрі",
+      importField_readAloud: "Дауыстап оқу параметрлері",
+      importField_dictation: "Диктант параметрлері",
+      importField_meaning: "Мағынасы",
+      importField_phonetic: "Транскрипция",
+      importField_maxRecordSec: "Жазу секундтары",
       importCode_TYPE: "Өрістің түрі дұрыс емес",
       importCode_UNKNOWN_FIELD: "Қолдау көрсетілмейтін өріс",
       importCode_DUPLICATE: "Мазмұн қайталанады",
@@ -4320,6 +4482,9 @@ difficulty — лише easy, medium або hard.
       importCode_ANSWER_RANGE: "Жауап нұсқалар ауқымынан тыс",
       importCode_ANSWER_CONFLICT: "answer, answerIndex және answerIndices өрістерінің тек біреуін ғана толтырыңыз",
       importCode_INVALID_DIFFICULTY: "Қиындық тек easy, medium немесе hard болуы керек",
+      importCode_LANGUAGE: "Дауыстап оқу сұрағы ағылшын тілінде болуы керек, қытай мәтіні болмауы керек",
+      importCode_SPELLING: "Диктант сұрағында промпт — жазылу жауабы: тек ағылшын әріптері мен кәдімгі тыныс белгілері (120 әріпке дейін)",
+      importCode_OUT_OF_RANGE: "Мән рұқсат етілген ауқымнан тыс",
       importCode_NO_ITEMS: "Сұрақ жоқ",
       importCode_TOO_MANY_ITEMS: "Бір ретте ең көбі 200 сұрақ",
       levelAddCourseTitle: "Оқу деңгейлері",
@@ -4403,12 +4568,12 @@ version әрқашан 1.
 items — сұрақтар массиві.
 prompt — сұрақ шарты.
 options — нұсқалар массиві.
-type — тек single немесе multiple.
+type — тек single, multiple, read_aloud немесе dictation (төмендегі бөлімді қараңыз).
 Бір жауап үшін answerIndex, бірнеше жауап үшін answerIndices қолдан; индекстер 0-ден басталады.
 Қатаң формат ережелері (шығарар алдында тексер):
 - Бір жауап: type "single", дәл бір answerIndex (0-ден); тек бір дұрыс нұсқа.
 - Бірнеше жауап: type "multiple", тек answerIndices (өсу ретімен, қайталанбай); кемінде 2 элемент және нұсқалар санынан аз болуы керек; барлық нұсқаны дұрыс деп белгілеуге болмайды (кемінде 1 қате нұсқа қалдыр). 4 нұсқа болса, [0,1,2,3] қабылданбайды.
-- answerIndex пен answerIndices-ті бір мезгілде жазба; жоғарыдағы өрістерден басқа өрістерді шығарма.
+- answerIndex пен answerIndices-ті бір мезгілде жазба; таңдау сұрақтарында жоғарыдағы өрістерден басқа өрістерді шығарма; оқу/диктант өрістері төменде сипатталған.
 explanation — шешім, міндетті емес.
 difficulty — тек easy, medium немесе hard, міндетті емес.
 
@@ -4452,19 +4617,19 @@ difficulty — тек easy, medium немесе hard, міндетті емес.
 14. Барлығы бір жауапқа сыймаса, алдымен толық талданатын JSON шығар; мен «жалғастыр» деп жазған соң қалған сұрақтарды шығар және бұрын шығарылғандарды қайталама.
 
 Түрлендіретін сұрақ материалы:`,
-      importGeneratePrompt: `Сен сұрақ құрастырушы көмекшісің. Менің талаптарым бойынша бір дұрыс жауабы бар және бірнеше дұрыс жауабы бар түпнұсқа сұрақтар құрастырып, оларды оқу құрылғысына импорттауға болатын JSON етіп рәсімде. Тек JSON шығар.
+      importGeneratePrompt: `Сен сұрақ құрастырушы көмекшісің. Менің талаптарым бойынша түпнұсқа сұрақтар құрастырып, оларды оқу құрылғысына импорттауға болатын JSON етіп рәсімде. Тек JSON шығар. Әдепкіде — бір дұрыс жауабы бар және бірнеше дұрыс жауабы бар сұрақтар; талаптарда дауыстап оқу немесе диктант көрсетілсе, төмендегі форматтарды қолдан.
 
 Шығыс өрістері:
 version әрқашан 1.
 items — сұрақтар массиві.
 prompt — сұрақ шарты.
 options — нұсқалар массиві.
-type — тек single немесе multiple.
+type — тек single, multiple, read_aloud немесе dictation (төмендегі бөлімді қараңыз).
 Бір жауап үшін answerIndex, бірнеше жауап үшін answerIndices қолдан; индекстер 0-ден басталады.
 Қатаң формат ережелері (шығарар алдында тексер):
 - Бір жауап: type "single", дәл бір answerIndex (0-ден); тек бір дұрыс нұсқа.
 - Бірнеше жауап: type "multiple", тек answerIndices (өсу ретімен, қайталанбай); кемінде 2 элемент және нұсқалар санынан аз болуы керек; барлық нұсқаны дұрыс деп белгілеуге болмайды (кемінде 1 қате нұсқа қалдыр). 4 нұсқа болса, [0,1,2,3] қабылданбайды.
-- answerIndex пен answerIndices-ті бір мезгілде жазба; жоғарыдағы өрістерден басқа өрістерді шығарма.
+- answerIndex пен answerIndices-ті бір мезгілде жазба; таңдау сұрақтарында жоғарыдағы өрістерден басқа өрістерді шығарма; оқу/диктант өрістері төменде сипатталған.
 explanation — шешім.
 difficulty — тек easy, medium немесе hard.
 
@@ -4516,6 +4681,11 @@ difficulty — тек easy, medium немесе hard.
 Қосымша талаптар: жоқ`,
       // Keep in sync with the final heading of importGeneratePrompt.
       importGeneratePromptHeading: "Сұрақ құрастыру талаптары:",
+      importConvertPromptHeading: "Түрлендіретін сұрақ материалы:",
+      importReadingTypesPrompt: `Ағылшын тіліндегі дауыстап оқу / диктант түрлері (материал немесе талаптар ағылшынша дауыстап оқуға не диктантқа нақты қатысты болса ғана қолдан; қалған сұрақтар жоғарыдағы таңдау ережелерімен қалады, бос орынды, суретті және жауабы жоқ сұрақтар бұрынғыша өткізіледі):
+- Дауыстап оқу: type "read_aloud"; prompt — бала оқитын нақты ағылшын мәтіні (қарапайым мәтін, тырнақшасыз, нөмірсіз және қытай таңбаларынсыз); readAloud.phonetic міндетті (IPA, көлбеу сызықшада, мысалы /ˈæpl/); readAloud.meaning міндетті (интерфейс тілінде); difficulty: easy = бір сөз, medium = 2–4 сөзден тұратын тіркес, hard = 3–20 сөзден тұратын сөйлем. options, answerIndex немесе answerIndices жазба.
+- Диктант: type "dictation"; prompt — бала жазатын жауаптың өзі (тек ағылшын әріптері, бос орындар, апострофтар және дефис); dictation.phonetic міндетті; dictation.meaning міндетті. Бала тек айтылымды естіп, транскрипцияны көреді, сондықтан phonetic / meaning / explanation ішінде жазылуы болмауы керек. options, answerIndex немесе answerIndices жазба.
+- Мысалдар: {"type":"read_aloud","prompt":"classroom","readAloud":{"phonetic":"/ˈklɑːsruːm/","meaning":"сынып"},"difficulty":"easy"}; {"type":"dictation","prompt":"classroom","dictation":{"phonetic":"/ˈklɑːsruːm/","meaning":"сынып"},"difficulty":"easy"}`,
     },
   };
 
@@ -5593,7 +5763,7 @@ difficulty — тек easy, medium немесе hard.
       editingSubjectLabel: "编辑对象",
       subjectDialogTitle: "选择编辑对象",
       subjectDialogLead: "只切换网页正在编辑的成员；电视仍由当前成员使用。",
-      subjectDialogHint: "要让电视也切换，请到「用户配置 → 切换到当前用户」。",
+      subjectDialogHint: "只切换网页正在编辑的成员；电视当前用户请在电视上切换。",
       subjectCurrentTag: "电视当前",
       subjectDefaultTag: "默认成员",
       subjectSwitchBlocked: "正在生成或导入时不能切换成员，请先完成或停止。",
@@ -5650,7 +5820,7 @@ difficulty — тек easy, medium немесе hard.
       editingSubjectLabel: "Editing",
       subjectDialogTitle: "Choose who to edit",
       subjectDialogLead: "Only changes which member this page edits. The TV stays with its current member.",
-      subjectDialogHint: "To switch the TV too, use Users → Switch to this user.",
+      subjectDialogHint: "Only switches the member this page edits; switch the TV's current user on the TV itself.",
       subjectCurrentTag: "On TV",
       subjectDefaultTag: "Default member",
       subjectSwitchBlocked: "Finish or stop the current generation/import before switching members.",
@@ -5707,7 +5877,7 @@ difficulty — тек easy, medium немесе hard.
       editingSubjectLabel: "Редактируется",
       subjectDialogTitle: "Кого редактировать",
       subjectDialogLead: "Меняется только объект редактирования страницы. Телевизор остаётся у текущего участника.",
-      subjectDialogHint: "Чтобы переключить и телевизор, откройте «Пользователь → Переключить на этого пользователя».",
+      subjectDialogHint: "Меняется только участник, которого редактирует эта страница; текущего пользователя ТВ переключайте на самом ТВ.",
       subjectCurrentTag: "На ТВ",
       subjectDefaultTag: "По умолчанию",
       subjectSwitchBlocked: "Завершите или остановите генерацию/импорт, прежде чем менять участника.",
@@ -5764,7 +5934,7 @@ difficulty — тек easy, medium немесе hard.
       editingSubjectLabel: "Редагується",
       subjectDialogTitle: "Кого редагувати",
       subjectDialogLead: "Змінюється лише об'єкт редагування сторінки. Телевізор залишається в поточного учасника.",
-      subjectDialogHint: "Щоб перемкнути й телевізор, відкрийте «Користувач → Перемкнути на цього користувача».",
+      subjectDialogHint: "Змінюється лише користувач, якого редагує ця сторінка; поточного користувача ТБ перемикайте на самому ТБ.",
       subjectCurrentTag: "На ТБ",
       subjectDefaultTag: "За замовчуванням",
       subjectSwitchBlocked: "Завершіть або зупиніть генерацію/імпорт, перш ніж змінювати учасника.",
@@ -5821,7 +5991,7 @@ difficulty — тек easy, medium немесе hard.
       editingSubjectLabel: "Өңделуде",
       subjectDialogTitle: "Кімді өңдеу керек",
       subjectDialogLead: "Тек осы беттің өңдеу нысаны ауысады. Теледидар ағымдағы қатысушыда қалады.",
-      subjectDialogHint: "Теледидарды да ауыстыру үшін «Пайдаланушы → Осы пайдаланушыға ауысу» бөлімін ашыңыз.",
+      subjectDialogHint: "Бұл бет өңдеп жатқан мүше ғана ауысады; ТВ-нің ағымдағы пайдаланушысын ТВ-нің өзінде ауыстырыңыз.",
       subjectCurrentTag: "ТД-де",
       subjectDefaultTag: "Әдепкі қатысушы",
       subjectSwitchBlocked: "Қатысушыны ауыстыру алдында генерацияны/импортты аяқтаңыз немесе тоқтатыңыз.",
@@ -6060,6 +6230,411 @@ difficulty — тек easy, medium немесе hard.
     },
   };
 
+  const V62_TEXTS = {
+    zh: {
+      levelTypeReadAloud: "朗读",
+      levelTypeCountsReadAloud: "朗读 {n} 道",
+      levelReadAloudTitle: "英语朗读",
+      levelReadAloudScoreLabel: "及格分（{min}–{max}）",
+      levelReadAloudScoreInvalid: "及格分需要是 {min}–{max} 之间的整数。",
+      levelReadAloudScopeInvalid: "朗读关卡只支持英语范围，请重新选择范围。",
+      readAloudTemplateAdd: "添加英语朗读关卡",
+      readAloudTemplateName: "英语朗读",
+      readAloudTemplateAdded: "已添加英语朗读关卡（四年级上册、下册），可继续编辑。",
+      readAloudTemplateUnavailable: "当前设备不支持朗读答题，无法添加朗读关卡。",
+      readAloudTemplateScopeInvalid: "朗读关卡范围无法生成，请刷新页面后重试。",
+      levelSourceUnknown: "关卡中有无法识别的题目来源，请删除或重新编辑后再保存。",
+      readAloudKeyTitle: "英语朗读评分",
+      readAloudKeyIntro: "朗读答题使用腾讯云智聆口语评测（SOE）打分。填写你自己的腾讯云密钥，只保存在这台手机上。",
+      readAloudAppIdLabel: "腾讯云 AppID",
+      readAloudSecretIdLabel: "SecretId",
+      readAloudSecretKeyLabel: "SecretKey",
+      readAloudKeyStoredHint: "已保存密钥（{masked}）。留空表示继续使用已保存的密钥。",
+      readAloudConsentLabel: "我同意将孩子的朗读录音发送给腾讯云进行评分",
+      readAloudConsentMissing: "未同意录音评分前，孩子无法开始朗读答题。",
+      readAloudKeyConfigured: "已配置，可以朗读评分。",
+      readAloudKeyMissing: "未配置，孩子暂时不能进行朗读答题。",
+      readAloudKeyLoopbackOnly: "密钥只能在这台手机自带浏览器打开的页面中设置，请用手机浏览器访问。",
+      readAloudKeySave: "保存密钥",
+      readAloudKeyTest: "测试密钥",
+      readAloudKeyClear: "清除密钥",
+      readAloudKeyTestOk: "测试成功，示例读音得分 {score} 分。",
+      readAloudKeyTestOkUnsaved: "测试成功，示例读音得分 {score} 分。密钥尚未保存，点「保存密钥」后才会生效。",
+      readAloudKeyClearConfirm: "清除后孩子将无法进行朗读答题，确定清除吗？",
+      readAloudKeyCleared: "密钥已清除。",
+      readAloudKeySaved: "密钥已保存。",
+      readAloudReasonNotConfigured: "还没有配置评分密钥。",
+      readAloudReasonAuth: "腾讯云密钥校验失败，请检查 AppID、SecretId 和 SecretKey。",
+      readAloudReasonServiceNotOpened: "腾讯云智聆口语评测服务尚未开通，请先在腾讯云控制台开通。",
+      readAloudReasonQuota: "腾讯云用量已超出限额，请检查套餐或额度。",
+      readAloudReasonInvalidAudio: "这段录音无法识别，请靠近手机、放慢语速再试。",
+      readAloudReasonRefTextRejected: "评分文本被腾讯云拒绝，请检查题目内容。",
+      readAloudReasonInvalidResponse: "评分服务返回了无法识别的结果，请稍后重试。",
+      readAloudReasonNetwork: "网络连接失败，请检查手机网络后重试。",
+      readAloudReasonTimeout: "评分请求超时，请稍后重试。",
+      readAloudReasonServer: "腾讯云评分服务暂时不可用，请稍后重试。",
+      readAloudReasonUnknown: "评分失败（原因代码：{reason}），请稍后重试。",
+      err_READ_ALOUD_KEY_REQUIRED: "请填写完整的腾讯云密钥。",
+      err_READ_ALOUD_KEY_INVALID: "密钥内容过长或格式不正确，请检查后重试。",
+      err_READ_ALOUD_ENCRYPTION_UNAVAILABLE: "当前系统版本不支持安全保存密钥，无法使用朗读评分。",
+      err_READ_ALOUD_NOT_CONFIGURED: "还没有配置朗读评分密钥。",
+      err_READ_ALOUD_SCORER_UNAVAILABLE: "朗读评分服务暂不可用，请重启应用后重试。",
+      err_READ_ALOUD_TEST_FAILED: "密钥测试失败，请检查密钥和网络后重试。",
+      err_READ_ALOUD_SAMPLE_MISSING: "测试录音缺失，请重新安装应用后重试。",
+      err_LOOPBACK_ONLY: "只能在手机自带浏览器中管理评分密钥。",
+      err_READ_ALOUD_UNSUPPORTED_DEVICE: "电视不支持朗读答题，评分密钥只能在手机上设置。",
+      err_UNSUPPORTED_READ_ALOUD: "当前设备不支持朗读关卡。",
+      answerKindDictation: "听写",
+      levelTypeCountsDictation: "听写 {n} 道",
+      levelDictationTitle: "英语听写",
+      levelDictationScopeInvalid: "听写关卡只支持英语范围，请重新选择年级、学期、教材和单元。",
+      dictationOnlyPhone: "当前版本不支持听写，请升级电视 App 后重试。",
+      dictationPromptLabel: "拼写",
+      dictationPhoneticLabel: "音标",
+      dictationMeaningLabel: "释义",
+      err_UNSUPPORTED_DICTATION: "当前设备不支持听写关卡。",
+    },
+    en: {
+      levelTypeReadAloud: "Read aloud",
+      levelTypeCountsReadAloud: "{n} read-aloud",
+      levelReadAloudTitle: "English read-aloud",
+      levelReadAloudScoreLabel: "Passing score ({min}–{max})",
+      levelReadAloudScoreInvalid: "The passing score must be a whole number from {min} to {max}.",
+      levelReadAloudScopeInvalid: "Read-aloud levels only support English ranges. Choose an English range.",
+      readAloudTemplateAdd: "Add English read-aloud level",
+      readAloudTemplateName: "English read-aloud",
+      readAloudTemplateAdded: "English read-aloud level added (grade 4, both semesters). You can edit it now.",
+      readAloudTemplateUnavailable: "This device cannot do read-aloud questions, so the template is unavailable.",
+      readAloudTemplateScopeInvalid: "The read-aloud range could not be created. Reload the page and try again.",
+      levelSourceUnknown: "The level contains an unknown question source. Remove or edit it before saving.",
+      readAloudKeyTitle: "English read-aloud scoring",
+      readAloudKeyIntro: "Read-aloud answers are scored by Tencent Cloud SOE. Enter your own Tencent Cloud key; it stays on this phone.",
+      readAloudAppIdLabel: "Tencent Cloud AppID",
+      readAloudSecretIdLabel: "SecretId",
+      readAloudSecretKeyLabel: "SecretKey",
+      readAloudKeyStoredHint: "A key is saved ({masked}). Leave the fields blank to keep using it.",
+      readAloudConsentLabel: "I agree to send my child's recordings to Tencent Cloud for scoring",
+      readAloudConsentMissing: "Until recording consent is given, your child cannot start read-aloud questions.",
+      readAloudKeyConfigured: "Configured. Read-aloud scoring is available.",
+      readAloudKeyMissing: "Not configured. Your child cannot answer read-aloud questions yet.",
+      readAloudKeyLoopbackOnly: "The key can only be managed in this phone's own browser. Open the page on the phone itself.",
+      readAloudKeySave: "Save key",
+      readAloudKeyTest: "Test key",
+      readAloudKeyClear: "Clear key",
+      readAloudKeyTestOk: "Test passed. The sample scored {score}.",
+      readAloudKeyTestOkUnsaved: "Test passed. The sample scored {score}. This key is not saved yet; tap “Save key” to apply it.",
+      readAloudKeyClearConfirm: "Your child will no longer be able to answer read-aloud questions. Clear the key?",
+      readAloudKeyCleared: "Key cleared.",
+      readAloudKeySaved: "Key saved.",
+      readAloudReasonNotConfigured: "The scoring key is not configured yet.",
+      readAloudReasonAuth: "Tencent Cloud rejected the key. Check the AppID, SecretId, and SecretKey.",
+      readAloudReasonServiceNotOpened: "Tencent Cloud SOE is not activated for this account. Activate it in the Tencent Cloud console.",
+      readAloudReasonQuota: "The Tencent Cloud quota is exhausted. Check the plan or usage limit.",
+      readAloudReasonInvalidAudio: "The recording could not be understood. Move closer to the phone and speak more slowly.",
+      readAloudReasonRefTextRejected: "Tencent Cloud rejected the reference text. Check the question text.",
+      readAloudReasonInvalidResponse: "The scoring service returned an unreadable result. Try again later.",
+      readAloudReasonNetwork: "Network connection failed. Check the phone's network and try again.",
+      readAloudReasonTimeout: "The scoring request timed out. Try again later.",
+      readAloudReasonServer: "Tencent Cloud scoring is temporarily unavailable. Try again later.",
+      readAloudReasonUnknown: "Scoring failed (reason code: {reason}). Try again later.",
+      err_READ_ALOUD_KEY_REQUIRED: "Enter all three Tencent Cloud key fields.",
+      err_READ_ALOUD_KEY_INVALID: "A key field is too long or malformed. Check it and try again.",
+      err_READ_ALOUD_ENCRYPTION_UNAVAILABLE: "This system version cannot store the key securely, so read-aloud scoring is unavailable.",
+      err_READ_ALOUD_NOT_CONFIGURED: "The read-aloud scoring key is not configured.",
+      err_READ_ALOUD_SCORER_UNAVAILABLE: "Read-aloud scoring is unavailable. Restart the app and try again.",
+      err_READ_ALOUD_TEST_FAILED: "The key test failed. Check the key and network, then try again.",
+      err_READ_ALOUD_SAMPLE_MISSING: "The test recording is missing. Reinstall the app and try again.",
+      err_LOOPBACK_ONLY: "The scoring key can only be managed in the phone's own browser.",
+      err_READ_ALOUD_UNSUPPORTED_DEVICE: "TVs do not support read-aloud questions; the scoring key is set on the phone only.",
+      err_UNSUPPORTED_READ_ALOUD: "This device does not support read-aloud levels.",
+      answerKindDictation: "Dictation",
+      levelTypeCountsDictation: "{n} dictation",
+      levelDictationTitle: "English dictation",
+      levelDictationScopeInvalid: "Dictation levels only support English. Choose an English grade, semester, textbook and range.",
+      dictationOnlyPhone: "This version does not support dictation. Update the TV app and try again.",
+      dictationPromptLabel: "Spelling",
+      dictationPhoneticLabel: "Phonetic",
+      dictationMeaningLabel: "Meaning",
+      err_UNSUPPORTED_DICTATION: "This device does not support dictation levels.",
+    },
+    ru: {
+      levelTypeReadAloud: "Чтение вслух",
+      levelTypeCountsReadAloud: "Чтение вслух: {n}",
+      levelReadAloudTitle: "Английское чтение вслух",
+      levelReadAloudScoreLabel: "Проходной балл ({min}–{max})",
+      levelReadAloudScoreInvalid: "Проходной балл должен быть целым числом от {min} до {max}.",
+      levelReadAloudScopeInvalid: "Уровни чтения вслух поддерживают только английские диапазоны. Выберите английский диапазон.",
+      readAloudTemplateAdd: "Добавить уровень чтения вслух",
+      readAloudTemplateName: "Английское чтение вслух",
+      readAloudTemplateAdded: "Уровень чтения вслух добавлен (4 класс, оба полугодия). Его можно отредактировать.",
+      readAloudTemplateUnavailable: "Это устройство не поддерживает вопросы с чтением вслух, шаблон недоступен.",
+      readAloudTemplateScopeInvalid: "Не удалось создать диапазон чтения вслух. Обновите страницу и повторите.",
+      levelSourceUnknown: "В уровне есть неизвестный источник вопросов. Удалите или измените его перед сохранением.",
+      readAloudKeyTitle: "Оценка чтения вслух",
+      readAloudKeyIntro: "Ответы с чтением вслух оценивает Tencent Cloud SOE. Введите собственный ключ Tencent Cloud; он хранится только на этом телефоне.",
+      readAloudAppIdLabel: "AppID Tencent Cloud",
+      readAloudSecretIdLabel: "SecretId",
+      readAloudSecretKeyLabel: "SecretKey",
+      readAloudKeyStoredHint: "Ключ сохранён ({masked}). Оставьте поля пустыми, чтобы использовать его.",
+      readAloudConsentLabel: "Я согласен отправлять записи речи ребёнка в Tencent Cloud для оценки",
+      readAloudConsentMissing: "Пока нет согласия на отправку записей, ребёнок не сможет отвечать на вопросы чтения вслух.",
+      readAloudKeyConfigured: "Настроено. Оценка чтения вслух доступна.",
+      readAloudKeyMissing: "Не настроено. Ребёнок пока не может отвечать на вопросы чтения вслух.",
+      readAloudKeyLoopbackOnly: "Ключ можно настроить только в браузере на самом телефоне. Откройте страницу на телефоне.",
+      readAloudKeySave: "Сохранить ключ",
+      readAloudKeyTest: "Проверить ключ",
+      readAloudKeyClear: "Удалить ключ",
+      readAloudKeyTestOk: "Проверка пройдена. Оценка образца: {score}.",
+      readAloudKeyTestOkUnsaved: "Проверка пройдена. Оценка образца: {score}. Ключ ещё не сохранён — нажмите «Сохранить ключ».",
+      readAloudKeyClearConfirm: "После удаления ребёнок не сможет отвечать на вопросы чтения вслух. Удалить ключ?",
+      readAloudKeyCleared: "Ключ удалён.",
+      readAloudKeySaved: "Ключ сохранён.",
+      readAloudReasonNotConfigured: "Ключ оценки ещё не настроен.",
+      readAloudReasonAuth: "Tencent Cloud отклонил ключ. Проверьте AppID, SecretId и SecretKey.",
+      readAloudReasonServiceNotOpened: "Услуга Tencent Cloud SOE не активирована. Включите её в консоли Tencent Cloud.",
+      readAloudReasonQuota: "Квота Tencent Cloud исчерпана. Проверьте тариф или лимит.",
+      readAloudReasonInvalidAudio: "Запись не распознана. Подойдите ближе к телефону и говорите медленнее.",
+      readAloudReasonRefTextRejected: "Tencent Cloud отклонил текст для оценки. Проверьте текст вопроса.",
+      readAloudReasonInvalidResponse: "Служба оценки вернула нечитаемый результат. Повторите позже.",
+      readAloudReasonNetwork: "Не удалось подключиться к сети. Проверьте сеть телефона и повторите.",
+      readAloudReasonTimeout: "Запрос оценки превысил время ожидания. Повторите позже.",
+      readAloudReasonServer: "Служба оценки Tencent Cloud временно недоступна. Повторите позже.",
+      readAloudReasonUnknown: "Оценка не удалась (код причины: {reason}). Повторите позже.",
+      err_READ_ALOUD_KEY_REQUIRED: "Заполните все три поля ключа Tencent Cloud.",
+      err_READ_ALOUD_KEY_INVALID: "Поле ключа слишком длинное или неверного формата. Проверьте его.",
+      err_READ_ALOUD_ENCRYPTION_UNAVAILABLE: "Эта версия системы не поддерживает безопасное хранение ключа, оценка чтения недоступна.",
+      err_READ_ALOUD_NOT_CONFIGURED: "Ключ оценки чтения вслух не настроен.",
+      err_READ_ALOUD_SCORER_UNAVAILABLE: "Служба оценки чтения недоступна. Перезапустите приложение и повторите.",
+      err_READ_ALOUD_TEST_FAILED: "Проверка ключа не удалась. Проверьте ключ и сеть, затем повторите.",
+      err_READ_ALOUD_SAMPLE_MISSING: "Тестовая запись отсутствует. Переустановите приложение и повторите.",
+      err_LOOPBACK_ONLY: "Ключ оценки можно настроить только в браузере телефона.",
+      err_READ_ALOUD_UNSUPPORTED_DEVICE: "Телевизор не поддерживает вопросы чтения вслух; ключ задаётся только на телефоне.",
+      err_UNSUPPORTED_READ_ALOUD: "Это устройство не поддерживает уровни чтения вслух.",
+      answerKindDictation: "Диктант",
+      levelTypeCountsDictation: "Диктант: {n}",
+      levelDictationTitle: "Английский диктант",
+      levelDictationScopeInvalid: "Уровни диктанта поддерживают только английский. Выберите класс, семестр, учебник и диапазон по английскому.",
+      dictationOnlyPhone: "Эта версия не поддерживает диктант. Обновите приложение на телевизоре и повторите.",
+      dictationPromptLabel: "Написание",
+      dictationPhoneticLabel: "Транскрипция",
+      dictationMeaningLabel: "Значение",
+      err_UNSUPPORTED_DICTATION: "Это устройство не поддерживает уровни диктанта.",
+    },
+    uk: {
+      levelTypeReadAloud: "Читання вголос",
+      levelTypeCountsReadAloud: "Читання вголос: {n}",
+      levelReadAloudTitle: "Англійське читання вголос",
+      levelReadAloudScoreLabel: "Прохідний бал ({min}–{max})",
+      levelReadAloudScoreInvalid: "Прохідний бал має бути цілим числом від {min} до {max}.",
+      levelReadAloudScopeInvalid: "Рівні читання вголос підтримують лише англійські діапазони. Виберіть англійський діапазон.",
+      readAloudTemplateAdd: "Додати рівень читання вголос",
+      readAloudTemplateName: "Англійське читання вголос",
+      readAloudTemplateAdded: "Рівень читання вголос додано (4 клас, обидва семестри). Його можна редагувати.",
+      readAloudTemplateUnavailable: "Цей пристрій не підтримує запитання з читанням уголос, шаблон недоступний.",
+      readAloudTemplateScopeInvalid: "Не вдалося створити діапазон читання вголос. Оновіть сторінку та повторіть.",
+      levelSourceUnknown: "У рівні є невідоме джерело запитань. Видаліть або відредагуйте його перед збереженням.",
+      readAloudKeyTitle: "Оцінювання читання вголос",
+      readAloudKeyIntro: "Відповіді з читанням уголос оцінює Tencent Cloud SOE. Введіть власний ключ Tencent Cloud; він зберігається лише на цьому телефоні.",
+      readAloudAppIdLabel: "AppID Tencent Cloud",
+      readAloudSecretIdLabel: "SecretId",
+      readAloudSecretKeyLabel: "SecretKey",
+      readAloudKeyStoredHint: "Ключ збережено ({masked}). Залиште поля порожніми, щоб користуватися ним.",
+      readAloudConsentLabel: "Я погоджуюся надсилати записи мовлення дитини до Tencent Cloud для оцінювання",
+      readAloudConsentMissing: "Без згоди на надсилання записів дитина не зможе відповідати на запитання з читання вголос.",
+      readAloudKeyConfigured: "Налаштовано. Оцінювання читання вголос доступне.",
+      readAloudKeyMissing: "Не налаштовано. Дитина поки не може відповідати на запитання з читання вголос.",
+      readAloudKeyLoopbackOnly: "Ключ можна налаштувати лише в браузері на самому телефоні. Відкрийте сторінку на телефоні.",
+      readAloudKeySave: "Зберегти ключ",
+      readAloudKeyTest: "Перевірити ключ",
+      readAloudKeyClear: "Видалити ключ",
+      readAloudKeyTestOk: "Перевірку пройдено. Оцінка зразка: {score}.",
+      readAloudKeyTestOkUnsaved: "Перевірку пройдено. Оцінка зразка: {score}. Ключ ще не збережено — натисніть «Зберегти ключ».",
+      readAloudKeyClearConfirm: "Після видалення дитина не зможе відповідати на запитання з читання вголос. Видалити ключ?",
+      readAloudKeyCleared: "Ключ видалено.",
+      readAloudKeySaved: "Ключ збережено.",
+      readAloudReasonNotConfigured: "Ключ оцінювання ще не налаштовано.",
+      readAloudReasonAuth: "Tencent Cloud відхилив ключ. Перевірте AppID, SecretId і SecretKey.",
+      readAloudReasonServiceNotOpened: "Службу Tencent Cloud SOE не активовано. Увімкніть її в консолі Tencent Cloud.",
+      readAloudReasonQuota: "Квоту Tencent Cloud вичерпано. Перевірте тариф або ліміт.",
+      readAloudReasonInvalidAudio: "Запис не розпізнано. Підійдіть ближче до телефона й говоріть повільніше.",
+      readAloudReasonRefTextRejected: "Tencent Cloud відхилив текст для оцінювання. Перевірте текст запитання.",
+      readAloudReasonInvalidResponse: "Служба оцінювання повернула нечитабельний результат. Повторіть пізніше.",
+      readAloudReasonNetwork: "Не вдалося підключитися до мережі. Перевірте мережу телефона та повторіть.",
+      readAloudReasonTimeout: "Запит оцінювання перевищив час очікування. Повторіть пізніше.",
+      readAloudReasonServer: "Служба оцінювання Tencent Cloud тимчасово недоступна. Повторіть пізніше.",
+      readAloudReasonUnknown: "Оцінювання не вдалося (код причини: {reason}). Повторіть пізніше.",
+      err_READ_ALOUD_KEY_REQUIRED: "Заповніть усі три поля ключа Tencent Cloud.",
+      err_READ_ALOUD_KEY_INVALID: "Поле ключа задовге або має неправильний формат. Перевірте його.",
+      err_READ_ALOUD_ENCRYPTION_UNAVAILABLE: "Ця версія системи не підтримує безпечне зберігання ключа, оцінювання читання недоступне.",
+      err_READ_ALOUD_NOT_CONFIGURED: "Ключ оцінювання читання вголос не налаштовано.",
+      err_READ_ALOUD_SCORER_UNAVAILABLE: "Служба оцінювання читання недоступна. Перезапустіть застосунок і повторіть.",
+      err_READ_ALOUD_TEST_FAILED: "Перевірка ключа не вдалася. Перевірте ключ і мережу, потім повторіть.",
+      err_READ_ALOUD_SAMPLE_MISSING: "Тестовий запис відсутній. Переінсталюйте застосунок і повторіть.",
+      err_LOOPBACK_ONLY: "Ключ оцінювання можна налаштувати лише в браузері телефона.",
+      err_READ_ALOUD_UNSUPPORTED_DEVICE: "Телевізор не підтримує запитання з читання вголос; ключ задається лише на телефоні.",
+      err_UNSUPPORTED_READ_ALOUD: "Цей пристрій не підтримує рівні читання вголос.",
+      answerKindDictation: "Диктант",
+      levelTypeCountsDictation: "Диктант: {n}",
+      levelDictationTitle: "Англійський диктант",
+      levelDictationScopeInvalid: "Рівні диктанту підтримують лише англійську. Виберіть клас, семестр, підручник і діапазон з англійської.",
+      dictationOnlyPhone: "Ця версія не підтримує диктант. Оновіть застосунок на телевізорі та повторіть.",
+      dictationPromptLabel: "Написання",
+      dictationPhoneticLabel: "Транскрипція",
+      dictationMeaningLabel: "Значення",
+      err_UNSUPPORTED_DICTATION: "Цей пристрій не підтримує рівні диктанту.",
+    },
+    kk: {
+      levelTypeReadAloud: "Дауыстап оқу",
+      levelTypeCountsReadAloud: "Дауыстап оқу: {n}",
+      levelReadAloudTitle: "Ағылшынша дауыстап оқу",
+      levelReadAloudScoreLabel: "Өту балы ({min}–{max})",
+      levelReadAloudScoreInvalid: "Өту балы {min}–{max} аралығындағы бүтін сан болуы керек.",
+      levelReadAloudScopeInvalid: "Дауыстап оқу деңгейлері тек ағылшын ауқымдарын қолдайды. Ағылшын ауқымын таңдаңыз.",
+      readAloudTemplateAdd: "Дауыстап оқу деңгейін қосу",
+      readAloudTemplateName: "Ағылшынша дауыстап оқу",
+      readAloudTemplateAdded: "Дауыстап оқу деңгейі қосылды (4-сынып, екі семестр). Оны өңдеуге болады.",
+      readAloudTemplateUnavailable: "Бұл құрылғы дауыстап оқу сұрақтарын қолдамайды, үлгі қолжетімсіз.",
+      readAloudTemplateScopeInvalid: "Дауыстап оқу ауқымын жасау мүмкін болмады. Бетті жаңартып, қайталаңыз.",
+      levelSourceUnknown: "Деңгейде белгісіз сұрақ көзі бар. Сақтау алдында оны жойыңыз немесе өңдеңіз.",
+      readAloudKeyTitle: "Дауыстап оқуды бағалау",
+      readAloudKeyIntro: "Дауыстап оқу жауаптарын Tencent Cloud SOE бағалайды. Өз Tencent Cloud кілтіңізді енгізіңіз; ол тек осы телефонда сақталады.",
+      readAloudAppIdLabel: "Tencent Cloud AppID",
+      readAloudSecretIdLabel: "SecretId",
+      readAloudSecretKeyLabel: "SecretKey",
+      readAloudKeyStoredHint: "Кілт сақталған ({masked}). Оны пайдалану үшін өрістерді бос қалдырыңыз.",
+      readAloudConsentLabel: "Баланың дауыс жазбаларын бағалау үшін Tencent Cloud-қа жіберуге келісемін",
+      readAloudConsentMissing: "Жазбаны жіберуге келісім берілмейінше, бала дауыстап оқу сұрақтарына жауап бере алмайды.",
+      readAloudKeyConfigured: "Бапталған. Дауыстап оқуды бағалау қолжетімді.",
+      readAloudKeyMissing: "Бапталмаған. Бала әзірге дауыстап оқу сұрақтарына жауап бере алмайды.",
+      readAloudKeyLoopbackOnly: "Кілтті тек телефонның өз браузерінде баптауға болады. Бетті телефонда ашыңыз.",
+      readAloudKeySave: "Кілтті сақтау",
+      readAloudKeyTest: "Кілтті тексеру",
+      readAloudKeyClear: "Кілтті жою",
+      readAloudKeyTestOk: "Тексеру сәтті. Үлгі балы: {score}.",
+      readAloudKeyTestOkUnsaved: "Тексеру сәтті. Үлгі балы: {score}. Кілт әлі сақталмаған — «Кілтті сақтау» түймесін басыңыз.",
+      readAloudKeyClearConfirm: "Жойғаннан кейін бала дауыстап оқу сұрақтарына жауап бере алмайды. Кілтті жою керек пе?",
+      readAloudKeyCleared: "Кілт жойылды.",
+      readAloudKeySaved: "Кілт сақталды.",
+      readAloudReasonNotConfigured: "Бағалау кілті әлі бапталмаған.",
+      readAloudReasonAuth: "Tencent Cloud кілтті қабылдамады. AppID, SecretId және SecretKey мәндерін тексеріңіз.",
+      readAloudReasonServiceNotOpened: "Tencent Cloud SOE қызметі қосылмаған. Оны Tencent Cloud консолінде қосыңыз.",
+      readAloudReasonQuota: "Tencent Cloud квотасы таусылды. Тарифті немесе шектеуді тексеріңіз.",
+      readAloudReasonInvalidAudio: "Жазба танылмады. Телефонға жақындап, баяу сөйлеңіз.",
+      readAloudReasonRefTextRejected: "Tencent Cloud бағалау мәтінін қабылдамады. Сұрақ мәтінін тексеріңіз.",
+      readAloudReasonInvalidResponse: "Бағалау қызметі оқылмайтын нәтиже қайтарды. Кейінірек қайталаңыз.",
+      readAloudReasonNetwork: "Желіге қосылу сәтсіз. Телефон желісін тексеріп, қайталаңыз.",
+      readAloudReasonTimeout: "Бағалау сұранысы уақытында орындалмады. Кейінірек қайталаңыз.",
+      readAloudReasonServer: "Tencent Cloud бағалау қызметі уақытша қолжетімсіз. Кейінірек қайталаңыз.",
+      readAloudReasonUnknown: "Бағалау сәтсіз (себеп коды: {reason}). Кейінірек қайталаңыз.",
+      err_READ_ALOUD_KEY_REQUIRED: "Tencent Cloud кілтінің үш өрісін толтырыңыз.",
+      err_READ_ALOUD_KEY_INVALID: "Кілт өрісі тым ұзын немесе пішімі дұрыс емес. Оны тексеріңіз.",
+      err_READ_ALOUD_ENCRYPTION_UNAVAILABLE: "Бұл жүйе нұсқасы кілтті қауіпсіз сақтауды қолдамайды, дауыстап оқуды бағалау қолжетімсіз.",
+      err_READ_ALOUD_NOT_CONFIGURED: "Дауыстап оқуды бағалау кілті бапталмаған.",
+      err_READ_ALOUD_SCORER_UNAVAILABLE: "Дауыстап оқуды бағалау қызметі қолжетімсіз. Қолданбаны қайта іске қосып, қайталаңыз.",
+      err_READ_ALOUD_TEST_FAILED: "Кілтті тексеру сәтсіз. Кілт пен желіні тексеріп, қайталаңыз.",
+      err_READ_ALOUD_SAMPLE_MISSING: "Тесттік жазба жоқ. Қолданбаны қайта орнатып, қайталаңыз.",
+      err_LOOPBACK_ONLY: "Бағалау кілтін тек телефон браузерінде баптауға болады.",
+      err_READ_ALOUD_UNSUPPORTED_DEVICE: "Теледидар дауыстап оқу сұрақтарын қолдамайды; кілт тек телефонда орнатылады.",
+      err_UNSUPPORTED_READ_ALOUD: "Бұл құрылғы дауыстап оқу деңгейлерін қолдамайды.",
+      answerKindDictation: "Диктант",
+      levelTypeCountsDictation: "Диктант: {n}",
+      levelDictationTitle: "Ағылшын диктанты",
+      levelDictationScopeInvalid: "Диктант деңгейлері тек ағылшын тілін қолдайды. Ағылшын сыныбын, семестрін, оқулығын және ауқымын таңдаңыз.",
+      dictationOnlyPhone: "Бұл нұсқа диктантты қолдамайды. Теледидар қолданбасын жаңартып, қайталаңыз.",
+      dictationPromptLabel: "Жазылуы",
+      dictationPhoneticLabel: "Транскрипция",
+      dictationMeaningLabel: "Мағынасы",
+      err_UNSUPPORTED_DICTATION: "Бұл құрылғы диктант деңгейлерін қолдамайды.",
+    },
+  };
+
+  // Difficulty rewards can be edited in minutes or seconds; the QCD stores
+  // seconds, so the example copy carries the active unit instead of a fixed one.
+  const V63_TEXTS = {
+    zh: {
+      scoringUnitAria: "计分单位",
+      scoringCorrect: "答对 +",
+      scoringWrong: "答错/超时 −",
+      scoringExample: "示例：答对简单 3 道、中等 2 道、困难 1 道，答错中等 1 道 → 加分 {gross}，扣分 {penalty}，净得 {net} {unit}",
+      scoringExampleNoPenalty: "示例：答对简单 3 道、中等 2 道、困难 1 道 → 净得 {net} {unit}",
+      scoringUnitRounded: "切换单位后有数值被四舍五入。",
+    },
+    en: {
+      scoringUnitAria: "Scoring unit",
+      scoringCorrect: "Correct +",
+      scoringWrong: "Wrong/timeout −",
+      scoringExample: "Example: 3 easy, 2 medium and 1 hard correct, 1 medium wrong → +{gross}, −{penalty}, net {net} {unit}",
+      scoringExampleNoPenalty: "Example: 3 easy, 2 medium and 1 hard correct → net {net} {unit}",
+      scoringUnitRounded: "Some values were rounded when switching units.",
+    },
+    ru: {
+      scoringUnitAria: "Единица начисления",
+      scoringCorrect: "Верно +",
+      scoringWrong: "Ошибка/тайм-аут −",
+      scoringExample: "Пример: верно 3 простых, 2 средних и 1 сложный, 1 средняя ошибка → +{gross}, −{penalty}, итог {net} {unit}",
+      scoringExampleNoPenalty: "Пример: верно 3 простых, 2 средних и 1 сложный → итог {net} {unit}",
+      scoringUnitRounded: "При смене единицы некоторые значения округлены.",
+    },
+    uk: {
+      scoringUnitAria: "Одиниця нарахування",
+      scoringCorrect: "Правильно +",
+      scoringWrong: "Помилка/тайм-аут −",
+      scoringExample: "Приклад: правильно 3 простих, 2 середніх і 1 складний, 1 середня помилка → +{gross}, −{penalty}, разом {net} {unit}",
+      scoringExampleNoPenalty: "Приклад: правильно 3 простих, 2 середніх і 1 складний → разом {net} {unit}",
+      scoringUnitRounded: "Під час зміни одиниці деякі значення округлено.",
+    },
+    kk: {
+      scoringUnitAria: "Есептеу бірлігі",
+      scoringCorrect: "Дұрыс +",
+      scoringWrong: "Қате/уақыт біту −",
+      scoringExample: "Мысал: 3 жеңіл, 2 орташа және 1 қиын дұрыс, 1 орташа қате → +{gross}, −{penalty}, қорытынды {net} {unit}",
+      scoringExampleNoPenalty: "Мысал: 3 жеңіл, 2 орташа және 1 қиын дұрыс → қорытынды {net} {unit}",
+      scoringUnitRounded: "Бірлікті ауыстырғанда кейбір мәндер дөңгелектенді.",
+    },
+  };
+
+  // The difficulty step is the ordinary bank filter for reading sources; the
+  // word/phrase/sentence mapping stays in the AI prompt, not in these chips.
+  const V64_TEXTS = {
+    zh: {
+          },
+    en: {
+          },
+    ru: {
+          },
+    uk: {
+          },
+    kk: {
+          },
+  };
+
+  // The pinyin switch is a plain parent preference. Questions that carry no
+  // annotations render exactly as before, so the hint must not promise pinyin
+  // on every question. Older local documents predate the switch and are
+  // treated as on until the parent saves an explicit choice.
+  const V65_TEXTS = {
+    zh: {
+      showPinyinToggle: "题目注音",
+      showPinyinHint: "题干、选项和正确答案带拼音时，在其上方显示拼音；没有拼音的题目保持原样，英文不注音。",
+    },
+    en: {
+      showPinyinToggle: "Question pinyin",
+      showPinyinHint: "When the prompt, options or correct answer carry pinyin, show it above the text; questions without pinyin stay unchanged. English is not annotated.",
+    },
+    ru: {
+      showPinyinToggle: "Пиньинь в вопросах",
+      showPinyinHint: "Если у вопроса, вариантов или правильного ответа есть пиньинь, он показывается над текстом; вопросы без пиньиня остаются без изменений. Английский текст не размечается.",
+    },
+    uk: {
+      showPinyinToggle: "Піньїнь у запитаннях",
+      showPinyinHint: "Якщо запитання, варіанти або правильна відповідь мають піньїнь, він показується над текстом; запитання без піньїня залишаються без змін. Англійський текст не розмічається.",
+    },
+    kk: {
+      showPinyinToggle: "Сұрақтардағы пиньинь",
+      showPinyinHint: "Сұрақ, нұсқалар немесе дұрыс жауапта пиньинь болса, ол мәтіннің үстінде көрсетіледі; пиньиньсіз сұрақтар өзгеріссіз қалады. Ағылшын мәтіні белгіленбейді.",
+    },
+  };
+
   const LANGS = ["zh", "en", "ru", "uk", "kk"];
   const LANGUAGE_LABELS = {
     zh: "中文",
@@ -6087,6 +6662,10 @@ difficulty — тек easy, medium немесе hard.
       V41_TEXTS[code],
       V42_TEXTS[code],
       V61_TEXTS[code],
+      V62_TEXTS[code],
+      V63_TEXTS[code],
+      V64_TEXTS[code],
+      V65_TEXTS[code],
     );
   }
 
@@ -6119,6 +6698,7 @@ difficulty — тек easy, medium немесе hard.
     hardPenaltyMinutes: 0,
     minUnlockMinutes: 0,
     extraPracticeEnabled: true,
+    showPinyin: true,
   };
   const SCORING_DEFAULTS = {
     easyRewardMinutes: 1,
@@ -6144,6 +6724,23 @@ difficulty — тек easy, medium немесе hard.
   // The TV stores the threshold in seconds; this keeps minutes * 60 in range.
   const UNLOCK_MAX_MINUTES = Math.floor(2147483647 / 60);
   const UNLOCK_STEP_MINUTES = 5;
+  // Difficulty rewards live in the QCD as seconds (0..1800). The page can show
+  // either unit; the legacy minute fields stay in sync for older readers.
+  const SCORING_MINUTES_MAX = 30;
+  const SCORING_SECONDS_MAX = 1800;
+  const SCORING_SECONDS_STEP = 10;
+  const SCORING_SECONDS_KEYS = [
+    "easyRewardSeconds", "mediumRewardSeconds", "hardRewardSeconds",
+    "easyPenaltySeconds", "mediumPenaltySeconds", "hardPenaltySeconds",
+  ];
+  const SCORING_DEFAULT_SECONDS = {
+    easyRewardSeconds: SCORING_DEFAULTS.easyRewardMinutes * 60,
+    mediumRewardSeconds: SCORING_DEFAULTS.mediumRewardMinutes * 60,
+    hardRewardSeconds: SCORING_DEFAULTS.hardRewardMinutes * 60,
+    easyPenaltySeconds: SCORING_DEFAULTS.easyPenaltyMinutes * 60,
+    mediumPenaltySeconds: SCORING_DEFAULTS.mediumPenaltyMinutes * 60,
+    hardPenaltySeconds: SCORING_DEFAULTS.hardPenaltyMinutes * 60,
+  };
   // Per-round reward cap. The stored config still uses 1..180 minutes.
   const MAX_EARNED_MIN_MINUTES = 1;
   const MAX_EARNED_MAX_MINUTES = 180;
@@ -6157,11 +6754,16 @@ difficulty — тек easy, medium немесе hard.
   // The title matches unit 1 of grade 4 / semester 1 / math / 人教版.
   const DEFAULT_GEN_REQUIREMENT = "一 万以上数的认识";
   const GEN_DIFFICULTY_VALUES = ["", "easy", "medium", "hard"];
-  const GEN_QUESTION_TYPE_VALUES = ["single", "multiple", "mixed"];
+  // Read-aloud is phone-only and dictation runs on every shell; both follow
+  // any English scope (including the TV driven by its remote for dictation).
+  // The chips hide them elsewhere (see generationQuestionTypeValues).
+  const GEN_QUESTION_TYPE_VALUES = ["single", "multiple", "mixed", "read_aloud", "dictation"];
   const GEN_QUESTION_TYPE_LABEL_KEYS = {
     single: "genTypeSingle",
     multiple: "genTypeMultiple",
     mixed: "genTypeMixed",
+    read_aloud: "genTypeReadAloud",
+    dictation: "genTypeDictation",
   };
   // Pages of the home tab. The AI generation page and the generated-question
   // list live outside the four tab views: the AI page is opened from the bank
@@ -6176,6 +6778,7 @@ difficulty — тек easy, medium немесе hard.
     aiGen: "genConfigPage",
     questions: "questionsPage",
     speech: "speechPage",
+    readAloud: "readAloudKeyPage",
   };
   const MAX_LEVELS = 20;
   const MAX_LEVEL_SOURCES = 8;
@@ -6184,12 +6787,37 @@ difficulty — тек easy, medium немесе hard.
   // cached from an older APK; the new page reports that instead of writing
   // legacy fields the TV would reject.
   const LEVEL_MODEL = 2;
-  const ANSWER_KIND_VALUES = ["any", "single", "multiple"];
+  const ANSWER_KIND_VALUES = ["any", "single", "multiple", "read_aloud", "dictation"];
   const ANSWER_KIND_FILTERS = {
     any: null,
     single: "single",
     multiple: "multiple",
+    read_aloud: "read_aloud",
+    dictation: "dictation",
   };
+  // Reading sources follow any English scope (read-aloud is phone-only at
+  // runtime). New sources use the ordinary difficulty filter; the legacy
+  // category (word/phrase/sentence) keeps the old pool width readable. AI
+  // generation is the only producer of sentence rows.
+  const READ_ALOUD_CATEGORY_VALUES = ["any", "word", "phrase", "sentence"];
+  // Legacy reading sources stored the pool width in the category (word/
+  // phrase/sentence) and left the scope difficulty empty. The editor shows
+  // the equivalent ordinary difficulty and migrates the source on save; new
+  // sources never write the category.
+  const READING_CATEGORY_TO_DIFFICULTY = {
+    any: "",
+    word: "EASY",
+    phrase: "MEDIUM",
+    sentence: "HARD",
+  };
+  const READ_ALOUD_SCORE_MIN = 50;
+  const READ_ALOUD_SCORE_MAX = 100;
+  const READ_ALOUD_SCORE_DEFAULT = 90;
+  // Dictation uses the same word/phrase/sentence difficulty mapping as
+  // read-aloud; SENTENCE stays decodable because AI "hard" rows and older
+  // documents can carry it, and an edited source must round-trip unchanged
+  // instead of silently becoming "any".
+  const DICTATION_CATEGORY_VALUES = ["any", "word", "phrase", "sentence"];
   const TAG_NAME_MAX = 20;
   const IMPORT_MAX_BYTES = 16 * 1024 * 1024;
   const IMPORT_MAX_ITEMS = 10000;
@@ -6365,6 +6993,11 @@ difficulty — тек easy, medium немесе hard.
   let publicState = null;
   let adminSession = null;
   let challengeConfig = null;
+  // Difficulty scoring display unit. The document stores seconds; the page
+  // derives MIN when every saved value is a whole minute (legacy configs) and
+  // otherwise SEC, so an old minute config keeps its familiar unit.
+  let scoringUnit = "MIN";
+  let scoringUnitHintTimer = 0;
   let syncState = null;
   let cloudManaged = false;
   let bankCapacity = 100000;
@@ -6410,6 +7043,8 @@ difficulty — тек easy, medium немесе hard.
   // The speech page can be opened from the parent-center overlay, which must be
   // suspended while the full-page form is visible and reopened on Back.
   let speechReturnParentCenter = false;
+  // The read-aloud key page follows the same overlay hand-off.
+  let readAloudReturnParentCenter = false;
   let providerMsg = null;
   let pendingGenerate = false;
   // The privacy notice is only raised by an AI action; the read-only copy stays
@@ -6481,7 +7116,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   let genRequirementValue = DEFAULT_GEN_REQUIREMENT;
   let genQuestionTypeValue = "single";
   let genOptionsValue = 4;
-  let genAutoAddValue = true;
+  // Auto-add is the only supported flow: generated questions go straight into
+  // the bank. The switch is hidden from parents (phone and TV share this page)
+  // and the value is pinned below so stale preferences cannot turn it off.
   let genPromptDirty = false;
   // A second or later member starts with an empty generation scope: the parent
   // picks grade/semester/subject/textbook for that child. The default member
@@ -6550,6 +7187,12 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   // level saved before the split. New sources can never choose "all".
   let courseSourceOrigin = "all";
   let courseSourceAnswerKind = "any";
+  // Read-aloud pass score; the difficulty is the ordinary bank filter (legacy
+  // category sources migrate on save). Selecting a reading type requires an
+  // English scope; the backup restores the previous choices when the parent
+  // switches back to a choice type.
+  let courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+  let courseSourceReadingBackup = null;
   // A new source reveals the type filter only after the parent has answered
   // the difficulty step, even when that answer is "any difficulty".
   let courseSourceDifficultyPicked = false;
@@ -6829,6 +7472,28 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   let curriculumModel = null;
   let unitCatalogModel = null;
   let cloudJuniorReady = true;
+  // Server-advertised read-aloud capability. TVs never show the type or the
+  // scoring key; only the phone's own browser may edit the key.
+  let readAloudSupport = {
+    deviceKind: "",
+    supported: false,
+    configured: false,
+    consentAccepted: false,
+    keyEditable: false,
+  };
+  let readAloudKeyState = null;
+  let readAloudKeySaving = false;
+  // Consent is written only when the parent toggles it in this visit; an
+  // untouched checkbox must not silently revoke an earlier acceptance.
+  let readAloudConsentTouched = false;
+  // Dictation runs on every shell: the child types the spelling on the custom
+  // keyboard, which the TV drives with the remote. It has no key or consent,
+  // so "configured" merely mirrors "supported" for shared capability rendering.
+  let dictationSupport = {
+    deviceKind: "",
+    supported: false,
+    configured: false,
+  };
 
   function normalizeCurriculum(raw) {
     if (!raw || typeof raw !== "object") return null;
@@ -7725,6 +8390,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     renderProvider();
     renderProviderMessages();
     renderSpeechBadge();
+    renderReadAloudKeyCard();
     if (globalPage === "speech") renderSpeechPage();
     renderSync();
     renderSettings();
@@ -7851,11 +8517,16 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   }
 
   function questionTypeBadge(item) {
+    const readAloud = item.type === "read_aloud";
+    const dictation = item.type === "dictation";
     const multiple = Array.isArray(item.answerIndices) && item.answerIndices.length > 1 ||
       item.type === "multiple";
     const badge = document.createElement("span");
     badge.className = "badge";
-    badge.textContent = t(multiple ? "genTypeMultiple" : "genTypeSingle");
+    badge.textContent = t(readAloud
+      ? "genTypeReadAloud"
+      : dictation ? "genTypeDictation"
+      : multiple ? "genTypeMultiple" : "genTypeSingle");
     return badge;
   }
 
@@ -7899,23 +8570,43 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       const prompt = document.createElement("span");
       prompt.className = "q-prompt";
       prompt.textContent = String(item.prompt || "");
+      const readAloud = item.type === "read_aloud";
+      const dictation = item.type === "dictation";
+      const spec = (readAloud || dictation) && item[readAloud ? "readAloud" : "dictation"] &&
+        typeof item[readAloud ? "readAloud" : "dictation"] === "object"
+        ? item[readAloud ? "readAloud" : "dictation"]
+        : null;
       const options = document.createElement("span");
       options.className = "q-options";
-      options.textContent = (Array.isArray(item.options) ? item.options : []).join(" · ");
+      // A read-aloud item has no choices; the phonetic and the meaning are the
+      // review surface the parent checks instead. A dictation item is the same
+      // shape — the spelling already sits in the prompt line.
+      if (dictation) {
+        options.textContent = spec
+          ? t("dictationPhoneticLabel") + ": " + (spec.phonetic || "") +
+            " · " + t("dictationMeaningLabel") + ": " + (spec.meaning || "")
+          : "";
+      } else {
+        options.textContent = readAloud
+          ? [spec && spec.phonetic, spec && spec.meaning].filter(Boolean).join(" · ")
+          : (Array.isArray(item.options) ? item.options : []).join(" · ");
+      }
       const meta = document.createElement("span");
       meta.className = "q-meta";
-      const answer = document.createElement("span");
-      answer.className = "answer";
-      const answerIndices = Array.isArray(item.answerIndices) && item.answerIndices.length
-        ? item.answerIndices.map(Number)
-        : [Number(item.answerIndex)];
-      const answerTexts = Array.isArray(item.answerTexts) && item.answerTexts.length
-        ? item.answerTexts.map(String)
-        : [String(item.answerText || "")];
-      answer.textContent = t("questionAnswer") + ": " + answerIndices
-        .map((index, position) => optionLetter(index) + " " + (answerTexts[position] || ""))
-        .join("；");
-      meta.appendChild(answer);
+      if (!readAloud && !dictation) {
+        const answer = document.createElement("span");
+        answer.className = "answer";
+        const answerIndices = Array.isArray(item.answerIndices) && item.answerIndices.length
+          ? item.answerIndices.map(Number)
+          : [Number(item.answerIndex)];
+        const answerTexts = Array.isArray(item.answerTexts) && item.answerTexts.length
+          ? item.answerTexts.map(String)
+          : [String(item.answerText || "")];
+        answer.textContent = t("questionAnswer") + ": " + answerIndices
+          .map((index, position) => optionLetter(index) + " " + (answerTexts[position] || ""))
+          .join("；");
+        meta.appendChild(answer);
+      }
       meta.appendChild(questionTypeBadge(item));
       const difficulty = String(item.difficulty || "").toLowerCase();
       if (difficulty && DIFFICULTY_LABEL_KEYS[difficulty]) {
@@ -8060,6 +8751,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     courseSourceEditingIndex = null;
     courseSourceAnswerKind = "any";
     courseSourceDifficultyPicked = false;
+    courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+    courseSourceReadingBackup = null;
     courseSourceCounts = null;
     courseSourceCountsKey = "";
     courseSourceCountsToken++;
@@ -8077,6 +8770,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       customScope = null;
       courseSourceAnswerKind = "any";
       courseSourceDifficultyPicked = false;
+      courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+      courseSourceReadingBackup = null;
       courseSourceCounts = null;
       courseSourceCountsKey = "";
       courseSourceCountsToken++;
@@ -8314,73 +9009,184 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     const source = config || {};
     return {
       easyRewardMinutes: scoringNumber(
-        source.easyRewardMinutes, SCORING_DEFAULTS.easyRewardMinutes, 30),
+        source.easyRewardMinutes, SCORING_DEFAULTS.easyRewardMinutes, SCORING_MINUTES_MAX),
       mediumRewardMinutes: scoringNumber(
-        source.mediumRewardMinutes, SCORING_DEFAULTS.mediumRewardMinutes, 30),
+        source.mediumRewardMinutes, SCORING_DEFAULTS.mediumRewardMinutes, SCORING_MINUTES_MAX),
       hardRewardMinutes: scoringNumber(
-        source.hardRewardMinutes, SCORING_DEFAULTS.hardRewardMinutes, 30),
-      easyPenaltyMinutes: scoringNumber(source.easyPenaltyMinutes, 0, 30),
-      mediumPenaltyMinutes: scoringNumber(source.mediumPenaltyMinutes, 0, 30),
-      hardPenaltyMinutes: scoringNumber(source.hardPenaltyMinutes, 0, 30),
+        source.hardRewardMinutes, SCORING_DEFAULTS.hardRewardMinutes, SCORING_MINUTES_MAX),
+      easyPenaltyMinutes: scoringNumber(
+        source.easyPenaltyMinutes, 0, SCORING_MINUTES_MAX),
+      mediumPenaltyMinutes: scoringNumber(
+        source.mediumPenaltyMinutes, 0, SCORING_MINUTES_MAX),
+      hardPenaltyMinutes: scoringNumber(
+        source.hardPenaltyMinutes, 0, SCORING_MINUTES_MAX),
       minUnlockMinutes: scoringNumber(source.minUnlockMinutes, 0, UNLOCK_MAX_MINUTES),
       maxEarnedMinutes: normalizeMaxEarned(
         source.maxEarnedMinutes, DEFAULT_CONFIG.maxEarnedMinutes),
     };
   }
 
-  function readScoringPatch() {
+  // Exact seconds from the server win over the truncated legacy minutes when
+  // present; a cached page (or an old config) has only the minute fields.
+  function scoringSecondsValues(config) {
+    const minutes = scoringValues(config);
+    const source = config || {};
+    const read = (key, fallbackMinutes) => scoringNumber(
+      source[key], fallbackMinutes * 60, SCORING_SECONDS_MAX);
     return {
-      easyRewardMinutes: numberField(
-        "easyReward", 0, 30, SCORING_DEFAULTS.easyRewardMinutes),
-      mediumRewardMinutes: numberField(
-        "mediumReward", 0, 30, SCORING_DEFAULTS.mediumRewardMinutes),
-      hardRewardMinutes: numberField(
-        "hardReward", 0, 30, SCORING_DEFAULTS.hardRewardMinutes),
-      easyPenaltyMinutes: numberField("easyPenalty", 0, 30, 0),
-      mediumPenaltyMinutes: numberField("mediumPenalty", 0, 30, 0),
-      hardPenaltyMinutes: numberField("hardPenalty", 0, 30, 0),
-      minUnlockMinutes: numberField("minUnlock", 0, UNLOCK_MAX_MINUTES, 0),
+      easyRewardSeconds: read("easyRewardSeconds", minutes.easyRewardMinutes),
+      mediumRewardSeconds: read("mediumRewardSeconds", minutes.mediumRewardMinutes),
+      hardRewardSeconds: read("hardRewardSeconds", minutes.hardRewardMinutes),
+      easyPenaltySeconds: read("easyPenaltySeconds", minutes.easyPenaltyMinutes),
+      mediumPenaltySeconds: read("mediumPenaltySeconds", minutes.mediumPenaltyMinutes),
+      hardPenaltySeconds: read("hardPenaltySeconds", minutes.hardPenaltyMinutes),
     };
+  }
+
+  function scoringDisplayValue(seconds, unit) {
+    return unit === "SEC" ? seconds : Math.round(seconds / 60);
+  }
+
+  function scoringDisplaySeconds(value, unit) {
+    return unit === "SEC" ? value : value * 60;
+  }
+
+  function scoringUnitMax(unit) {
+    return unit === "SEC" ? SCORING_SECONDS_MAX : SCORING_MINUTES_MAX;
+  }
+
+  function scoringUnitStep(unit) {
+    return unit === "SEC" ? SCORING_SECONDS_STEP : 1;
+  }
+
+  function scoringUnitLabel(unit) {
+    return t(unit === "SEC" ? "secondsUnit" : "minutesUnit");
+  }
+
+  // A config saved by an old page has whole minute values, so it opens in the
+  // familiar minute mode; once any reward is sub-minute, only seconds can show
+  // the stored value without lying.
+  function scoringUnitFromConfig(config) {
+    const seconds = scoringSecondsValues(config);
+    return SCORING_SECONDS_KEYS.every((key) => seconds[key] % 60 === 0) ? "MIN" : "SEC";
+  }
+
+  // The patch always carries both the exact seconds and the rounded legacy
+  // minutes, so the QCD and an old reader agree after a save.
+  function scoringPatchFromSeconds(seconds) {
+    return Object.assign({}, seconds, {
+      easyRewardMinutes: Math.round(seconds.easyRewardSeconds / 60),
+      mediumRewardMinutes: Math.round(seconds.mediumRewardSeconds / 60),
+      hardRewardMinutes: Math.round(seconds.hardRewardSeconds / 60),
+      easyPenaltyMinutes: Math.round(seconds.easyPenaltySeconds / 60),
+      mediumPenaltyMinutes: Math.round(seconds.mediumPenaltySeconds / 60),
+      hardPenaltyMinutes: Math.round(seconds.hardPenaltySeconds / 60),
+    });
+  }
+
+  function readScoringPatch() {
+    const unit = scoringUnit;
+    const seconds = {};
+    for (const key of SCORING_SECONDS_KEYS) {
+      seconds[key] = scoringDisplaySeconds(
+        numberField(
+          key.replace("Seconds", ""),
+          0,
+          scoringUnitMax(unit),
+          scoringDisplayValue(SCORING_DEFAULT_SECONDS[key], unit),
+        ),
+        unit,
+      );
+    }
+    return Object.assign(scoringPatchFromSeconds(seconds), {
+      minUnlockMinutes: numberField("minUnlock", 0, UNLOCK_MAX_MINUTES, 0),
+    });
   }
 
   function renderScoringInputs(config) {
     if (!$("easyReward")) return;
-    const scoring = scoringValues(config);
-    $("easyReward").value = String(scoring.easyRewardMinutes);
-    $("mediumReward").value = String(scoring.mediumRewardMinutes);
-    $("hardReward").value = String(scoring.hardRewardMinutes);
-    $("easyPenalty").value = String(scoring.easyPenaltyMinutes);
-    $("mediumPenalty").value = String(scoring.mediumPenaltyMinutes);
-    $("hardPenalty").value = String(scoring.hardPenaltyMinutes);
-    $("minUnlock").value = String(scoring.minUnlockMinutes);
+    const unit = scoringUnit;
+    const seconds = scoringSecondsValues(config);
+    for (const key of SCORING_SECONDS_KEYS) {
+      const input = $(key.replace("Seconds", ""));
+      if (!input) continue;
+      input.value = String(scoringDisplayValue(seconds[key], unit));
+      input.max = String(scoringUnitMax(unit));
+      input.step = String(scoringUnitStep(unit));
+    }
+    $("minUnlock").value = String(scoringValues(config).minUnlockMinutes);
+    renderScoringUnitButtons();
+  }
+
+  function renderScoringUnitButtons() {
+    for (const button of document.querySelectorAll("[data-scoring-unit]")) {
+      const active = button.dataset.scoringUnit === scoringUnit;
+      button.classList.toggle("unit-btn--active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+
+  function showScoringUnitHint(text) {
+    const hint = $("scoringUnitHint");
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.remove("hidden");
+    if (scoringUnitHintTimer) clearTimeout(scoringUnitHintTimer);
+    scoringUnitHintTimer = setTimeout(() => {
+      scoringUnitHintTimer = 0;
+      hint.classList.add("hidden");
+      hint.textContent = "";
+    }, 2600);
+  }
+
+  function setScoringUnit(unit) {
+    if (unit !== "MIN" && unit !== "SEC") return;
+    if (unit === scoringUnit) return;
+    const seconds = scoringSecondsValues(currentConfig());
+    const converted = {};
+    let rounded = false;
+    for (const key of SCORING_SECONDS_KEYS) {
+      converted[key] = scoringDisplaySeconds(
+        scoringDisplayValue(seconds[key], unit), unit);
+      if (converted[key] !== seconds[key]) rounded = true;
+    }
+    scoringUnit = unit;
+    updateRuleConfig(scoringPatchFromSeconds(converted));
+    renderScoringInputs(currentConfig());
+    if (rounded) showScoringUnitHint(t("scoringUnitRounded"));
   }
 
   function renderScoringSummary() {
     if (!$("scoringExample")) return;
-    const scoring = scoringValues(currentConfig());
-    const gross = scoring.easyRewardMinutes * 3 +
-      scoring.mediumRewardMinutes * 2 + scoring.hardRewardMinutes;
-    const penalty = scoring.mediumPenaltyMinutes;
-    const net = Math.max(0, gross - penalty);
+    const unit = scoringUnit;
+    const seconds = scoringSecondsValues(currentConfig());
+    const grossSeconds = seconds.easyRewardSeconds * 3 +
+      seconds.mediumRewardSeconds * 2 + seconds.hardRewardSeconds;
+    const penaltySeconds = seconds.mediumPenaltySeconds;
+    const netSeconds = Math.max(0, grossSeconds - penaltySeconds);
+    const gross = scoringDisplayValue(grossSeconds, unit);
+    const penalty = scoringDisplayValue(penaltySeconds, unit);
+    const net = scoringDisplayValue(netSeconds, unit);
+    const label = scoringUnitLabel(unit);
     // Local rounds have no per-round reward cap; the daily quota limits the session.
-    const example = penalty > 0
-      ? t("scoringExample", { gross, penalty, net })
-      : t("scoringExampleNoPenalty", { net });
+    const example = penaltySeconds > 0
+      ? t("scoringExample", { gross, penalty, net, unit: label })
+      : t("scoringExampleNoPenalty", { net, unit: label });
     $("scoringExample").textContent = example;
 
     const warning = $("scoringWarning");
     if (!warning) return;
     let text = "";
-    if (scoring.easyRewardMinutes + scoring.mediumRewardMinutes +
-        scoring.hardRewardMinutes === 0) {
+    if (seconds.easyRewardSeconds + seconds.mediumRewardSeconds +
+        seconds.hardRewardSeconds === 0) {
       text = t("scoringWarnNoReward");
     } else if (
-      (scoring.easyRewardMinutes > 0 &&
-        scoring.easyPenaltyMinutes >= scoring.easyRewardMinutes) ||
-      (scoring.mediumRewardMinutes > 0 &&
-        scoring.mediumPenaltyMinutes >= scoring.mediumRewardMinutes) ||
-      (scoring.hardRewardMinutes > 0 &&
-        scoring.hardPenaltyMinutes >= scoring.hardRewardMinutes)
+      (seconds.easyRewardSeconds > 0 &&
+        seconds.easyPenaltySeconds >= seconds.easyRewardSeconds) ||
+      (seconds.mediumRewardSeconds > 0 &&
+        seconds.mediumPenaltySeconds >= seconds.mediumRewardSeconds) ||
+      (seconds.hardRewardSeconds > 0 &&
+        seconds.hardPenaltySeconds >= seconds.hardRewardSeconds)
     ) {
       text = t("scoringWarnPenalty");
     }
@@ -8395,15 +9201,33 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     if (document.activeElement !== input) input.checked = checked;
   }
 
+  // Pinyin is a parent preference, not a grade rule: the switch is offered for
+  // every member. The renderer shows pinyin only on questions that carry
+  // annotations, so a question without pinyin stays exactly as before and no
+  // placeholder is added.
+  function showPinyinAvailable() {
+    return true;
+  }
+
+  function renderShowPinyin() {
+    const field = $("showPinyinField");
+    const input = $("showPinyin");
+    if (!field || !input) return;
+    const visible = showPinyinAvailable();
+    field.classList.toggle("hidden", !visible);
+    if (!visible) return;
+    // Older local documents carry no explicit choice; treat them as on.
+    if (document.activeElement !== input) {
+      input.checked = currentConfig().showPinyin !== false;
+    }
+  }
+
   function resetScoringDefaults() {
-    $("easyReward").value = String(SCORING_DEFAULTS.easyRewardMinutes);
-    $("mediumReward").value = String(SCORING_DEFAULTS.mediumRewardMinutes);
-    $("hardReward").value = String(SCORING_DEFAULTS.hardRewardMinutes);
-    $("easyPenalty").value = String(SCORING_DEFAULTS.easyPenaltyMinutes);
-    $("mediumPenalty").value = String(SCORING_DEFAULTS.mediumPenaltyMinutes);
-    $("hardPenalty").value = String(SCORING_DEFAULTS.hardPenaltyMinutes);
-    $("minUnlock").value = String(SCORING_DEFAULTS.minUnlockMinutes);
-    updateRuleConfig(Object.assign({}, SCORING_DEFAULTS));
+    updateRuleConfig(Object.assign(
+      scoringPatchFromSeconds(SCORING_DEFAULT_SECONDS),
+      { minUnlockMinutes: SCORING_DEFAULTS.minUnlockMinutes },
+    ));
+    renderScoringInputs(currentConfig());
   }
 
   function renderSettingsChrome() {
@@ -8433,6 +9257,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     );
     renderScoringSummary();
     renderExtraPractice();
+    renderShowPinyin();
     if ($("ruleScope")) {
       const totalLevels = allLevelCount();
       $("ruleScope").textContent = totalLevels
@@ -8463,6 +9288,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
 
   function applyConfig(config) {
     challengeConfig = normalizeConfig(config);
+    scoringUnit = scoringUnitFromConfig(challengeConfig);
     renderSettings();
     renderHome();
   }
@@ -8506,6 +9332,220 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       source: speechSourceLabel(speechState.source),
     });
     $("speechBadge").className = "setting-value good";
+  }
+
+  // ---- Read-aloud scoring key (phone only) ----
+
+  const READ_ALOUD_REASON_KEYS = {
+    NOT_CONFIGURED: "readAloudReasonNotConfigured",
+    AUTH: "readAloudReasonAuth",
+    SERVICE_NOT_OPENED: "readAloudReasonServiceNotOpened",
+    QUOTA: "readAloudReasonQuota",
+    INVALID_AUDIO: "readAloudReasonInvalidAudio",
+    REF_TEXT_REJECTED: "readAloudReasonRefTextRejected",
+    INVALID_RESPONSE: "readAloudReasonInvalidResponse",
+    NETWORK: "readAloudReasonNetwork",
+    TIMEOUT: "readAloudReasonTimeout",
+    SERVER: "readAloudReasonServer",
+  };
+
+  function readAloudReasonText(reason) {
+    const key = READ_ALOUD_REASON_KEYS[reason];
+    // Never fold an unknown reason into a generic one: the page and the app
+    // could be mid-update, and the parent needs the real value to report it.
+    return key ? t(key) : t("readAloudReasonUnknown", { reason: String(reason || "") });
+  }
+
+  // The form's current values. A blank field means "keep the saved value" for
+  // both save and test, so a rotated SecretKey can be checked on its own.
+  function readAloudFormKey() {
+    return {
+      appId: $("readAloudAppId") ? String($("readAloudAppId").value || "").trim() : "",
+      secretId: $("readAloudSecretId") ? String($("readAloudSecretId").value || "").trim() : "",
+      secretKey: $("readAloudSecretKey") ? String($("readAloudSecretKey").value || "").trim() : "",
+    };
+  }
+
+  // Whether the form carries anything that differs from the saved key. The
+  // AppID input is pre-filled with the stored AppID, so only a changed value
+  // counts as typed; SecretId / SecretKey are always blank after a load.
+  function readAloudKeyDirty(values) {
+    const savedAppId = readAloudKeyState ? String(readAloudKeyState.appId || "") : "";
+    return Boolean(
+      values.secretId ||
+      values.secretKey ||
+      (values.appId && values.appId !== savedAppId),
+    );
+  }
+
+  function renderReadAloudKeyCard() {
+    const card = $("readAloudKeyCard");
+    if (!card) return;
+    card.classList.toggle("hidden", !readAloudSupport.supported);
+    if (!readAloudSupport.supported) return;
+    const editable = readAloudSupport.keyEditable;
+    const configured = readAloudKeyState
+      ? readAloudKeyState.configured === true
+      : readAloudSupport.configured;
+    const consentAccepted = readAloudKeyState
+      ? readAloudKeyState.consentAccepted === true
+      : readAloudSupport.consentAccepted;
+    const stored = Boolean(readAloudKeyState && readAloudKeyState.stored === true);
+    const masked = readAloudKeyState ? String(readAloudKeyState.secretIdMasked || "") : "";
+    if ($("readAloudKeyState")) {
+      $("readAloudKeyState").textContent = t(
+        configured ? "readAloudKeyConfigured" : "readAloudKeyMissing",
+      );
+      $("readAloudKeyState").className = "hint " + (configured ? "ok" : "warn");
+    }
+    if ($("readAloudKeyHint")) $("readAloudKeyHint").classList.toggle("hidden", editable);
+    if ($("readAloudKeyForm")) $("readAloudKeyForm").classList.toggle("hidden", !editable);
+    if ($("readAloudConsentHint")) {
+      $("readAloudConsentHint").textContent = consentAccepted
+        ? "" : t("readAloudConsentMissing");
+    }
+    if (!editable) return;
+    const busy = readAloudKeySaving;
+    for (const id of [
+      "readAloudAppId", "readAloudSecretId", "readAloudSecretKey", "readAloudConsent",
+    ]) {
+      if ($(id)) $(id).disabled = busy;
+    }
+    if ($("saveReadAloudKey")) $("saveReadAloudKey").disabled = busy;
+    // The test button works on the form's current values, so typing a key is
+    // enough to try it; blank fields fall back to the saved key.
+    const dirtyKey = readAloudKeyDirty(readAloudFormKey());
+    if ($("testReadAloudKey")) {
+      $("testReadAloudKey").disabled = busy || !(configured || dirtyKey);
+    }
+    if ($("clearReadAloudKey")) $("clearReadAloudKey").disabled = busy || !configured;
+    if ($("readAloudKeyStoredHint")) {
+      $("readAloudKeyStoredHint").textContent = stored
+        ? t("readAloudKeyStoredHint", { masked })
+        : "";
+      $("readAloudKeyStoredHint").classList.toggle("hidden", !stored);
+    }
+    const consent = $("readAloudConsent");
+    if (consent && !readAloudConsentTouched) consent.checked = consentAccepted;
+  }
+
+  // Applies a fresh key payload from the server and mirrors the values the
+  // rest of the page needs. Inputs are rewritten only here (never during a
+  // re-render) so a busy-state repaint cannot erase what the parent typed.
+  function applyReadAloudKeyState(state) {
+    readAloudKeyState = state && typeof state === "object" ? state : null;
+    readAloudSupport.configured = Boolean(readAloudKeyState && readAloudKeyState.configured);
+    readAloudSupport.consentAccepted = Boolean(
+      readAloudKeyState && readAloudKeyState.consentAccepted,
+    );
+    if ($("readAloudAppId")) {
+      $("readAloudAppId").value = readAloudKeyState ? String(readAloudKeyState.appId || "") : "";
+    }
+    if ($("readAloudSecretId")) $("readAloudSecretId").value = "";
+    if ($("readAloudSecretKey")) $("readAloudSecretKey").value = "";
+    readAloudConsentTouched = false;
+    renderReadAloudKeyCard();
+  }
+
+  async function loadReadAloudKey() {
+    if (!readAloudSupport.supported || !readAloudSupport.keyEditable) {
+      readAloudKeyState = null;
+      renderReadAloudKeyCard();
+      return;
+    }
+    try {
+      const data = await api("/api/quiz/admin/read-aloud/key", { admin: true });
+      applyReadAloudKeyState(data);
+    } catch (error) {
+      readAloudKeyState = null;
+      renderReadAloudKeyCard();
+      if ($("readAloudKeyError")) $("readAloudKeyError").textContent = errorText(error);
+    }
+  }
+
+  async function saveReadAloudKey() {
+    if (readAloudKeySaving || !readAloudSupport.keyEditable) return;
+    // Read the fields before the busy repaint so nothing the parent typed is
+    // lost even if the request fails.
+    const body = readAloudFormKey();
+    if (readAloudConsentTouched && $("readAloudConsent")) {
+      body.consent = $("readAloudConsent").checked;
+    }
+    readAloudKeySaving = true;
+    if ($("readAloudKeyError")) $("readAloudKeyError").textContent = "";
+    if ($("readAloudKeyOk")) $("readAloudKeyOk").textContent = "";
+    renderReadAloudKeyCard();
+    try {
+      const data = await api("/api/quiz/admin/read-aloud/key", {
+        method: "POST",
+        admin: true,
+        body,
+      });
+      applyReadAloudKeyState(data);
+      if ($("readAloudKeyOk")) $("readAloudKeyOk").textContent = t("readAloudKeySaved");
+    } catch (error) {
+      if ($("readAloudKeyError")) $("readAloudKeyError").textContent = errorText(error);
+    } finally {
+      readAloudKeySaving = false;
+      renderReadAloudKeyCard();
+    }
+  }
+
+  async function testReadAloudKey() {
+    if (readAloudKeySaving || !readAloudSupport.keyEditable) return;
+    // Test the values in the form without saving them; blank fields keep the
+    // saved key, so an untouched form tests exactly what the child will use.
+    const typed = readAloudFormKey();
+    readAloudKeySaving = true;
+    if ($("readAloudKeyError")) $("readAloudKeyError").textContent = "";
+    if ($("readAloudKeyOk")) $("readAloudKeyOk").textContent = "";
+    renderReadAloudKeyCard();
+    try {
+      const data = await api("/api/quiz/admin/read-aloud/key/test", {
+        method: "POST",
+        admin: true,
+        body: typed,
+      });
+      const score = Number(data && data.score);
+      const key = readAloudKeyDirty(typed) ? "readAloudKeyTestOkUnsaved" : "readAloudKeyTestOk";
+      if ($("readAloudKeyOk")) {
+        $("readAloudKeyOk").textContent = t(key, {
+          score: Number.isFinite(score) ? score : "-",
+        });
+      }
+    } catch (error) {
+      const reason = error && error.data ? error.data.reason : "";
+      if ($("readAloudKeyError")) {
+        $("readAloudKeyError").textContent = reason
+          ? readAloudReasonText(reason)
+          : errorText(error);
+      }
+    } finally {
+      readAloudKeySaving = false;
+      renderReadAloudKeyCard();
+    }
+  }
+
+  async function clearReadAloudKey() {
+    if (readAloudKeySaving || !readAloudSupport.keyEditable) return;
+    if (!window.confirm(t("readAloudKeyClearConfirm"))) return;
+    readAloudKeySaving = true;
+    if ($("readAloudKeyError")) $("readAloudKeyError").textContent = "";
+    if ($("readAloudKeyOk")) $("readAloudKeyOk").textContent = "";
+    renderReadAloudKeyCard();
+    try {
+      const data = await api("/api/quiz/admin/read-aloud/key", {
+        method: "DELETE",
+        admin: true,
+      });
+      applyReadAloudKeyState(data);
+      if ($("readAloudKeyOk")) $("readAloudKeyOk").textContent = t("readAloudKeyCleared");
+    } catch (error) {
+      if ($("readAloudKeyError")) $("readAloudKeyError").textContent = errorText(error);
+    } finally {
+      readAloudKeySaving = false;
+      renderReadAloudKeyCard();
+    }
   }
 
   function renderSpeechVoiceChips() {
@@ -8597,6 +9637,28 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     closeGlobalPage();
     const reopenParent = speechReturnParentCenter;
     speechReturnParentCenter = false;
+    if (reopenParent && window.ParentCenterUI && window.ParentCenterUI.open) {
+      window.ParentCenterUI.open();
+    }
+  }
+
+  function openReadAloudKeyPage() {
+    readAloudReturnParentCenter = parentTabOpen();
+    if (readAloudReturnParentCenter && window.ParentCenterUI) {
+      // The overlay would otherwise cover the full-page form. Suspend it so
+      // Back returns to the same system settings page it was opened from.
+      if (window.ParentCenterUI.suspend) window.ParentCenterUI.suspend();
+      else if (window.ParentCenterUI.close) window.ParentCenterUI.close();
+    }
+    renderReadAloudKeyCard();
+    openGlobalPage("readAloud");
+    loadReadAloudKey().catch(() => { /* loadReadAloudKey renders its own error */ });
+  }
+
+  function closeReadAloudKeyPage() {
+    closeGlobalPage();
+    const reopenParent = readAloudReturnParentCenter;
+    readAloudReturnParentCenter = false;
     if (reopenParent && window.ParentCenterUI && window.ParentCenterUI.open) {
       window.ParentCenterUI.open();
     }
@@ -9125,26 +10187,30 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     head.append(prompt, badges);
     card.appendChild(head);
 
-    const answerIndices = Array.isArray(item.answerIndices) && item.answerIndices.length
-      ? item.answerIndices.map(Number)
-      : [Number(item.answerIndex)];
-    const correct = new Set(answerIndices);
-    const selectedIndices = Array.isArray(item.selectedIndices) && item.selectedIndices.length
-      ? item.selectedIndices.map(Number)
-      : (item.selectedIndex !== null && item.selectedIndex !== undefined
-        ? [Number(item.selectedIndex)]
-        : []);
-    const selected = new Set(selectedIndices);
-    const options = document.createElement("ol");
-    options.className = "bank-options";
-    (item.options || []).forEach((option, index) => {
-      const li = document.createElement("li");
-      li.textContent = option;
-      if (correct.has(index)) li.className = "correct";
-      if (selected.has(index) && !correct.has(index)) li.classList.add("picked");
-      options.appendChild(li);
-    });
-    card.appendChild(options);
+    // A read-aloud or dictation row has no choices and no answer key; an empty
+    // option list would only look like a broken card.
+    if (item.type !== "read_aloud" && item.type !== "dictation") {
+      const answerIndices = Array.isArray(item.answerIndices) && item.answerIndices.length
+        ? item.answerIndices.map(Number)
+        : [Number(item.answerIndex)];
+      const correct = new Set(answerIndices);
+      const selectedIndices = Array.isArray(item.selectedIndices) && item.selectedIndices.length
+        ? item.selectedIndices.map(Number)
+        : (item.selectedIndex !== null && item.selectedIndex !== undefined
+          ? [Number(item.selectedIndex)]
+          : []);
+      const selected = new Set(selectedIndices);
+      const options = document.createElement("ol");
+      options.className = "bank-options";
+      (item.options || []).forEach((option, index) => {
+        const li = document.createElement("li");
+        li.textContent = option;
+        if (correct.has(index)) li.className = "correct";
+        if (selected.has(index) && !correct.has(index)) li.classList.add("picked");
+        options.appendChild(li);
+      });
+      card.appendChild(options);
+    }
     appendSolution(card, item);
 
     const meta = document.createElement("div");
@@ -9722,6 +10788,19 @@ let presetBank = { bankId: "", total: 0, available: 0 };
 
   // The prompt panel is shared by both copy buttons: only the prompt that was
   // last copied is shown, so the page never grows two long blocks.
+  // The shared reading-type spec is inserted before the live material /
+  // requirements heading, so the copied prompt still ends with the parent's
+  // own text and the choice rules stay grouped together.
+  function importPromptText(kind) {
+    const generate = kind === "generate";
+    const full = t(generate ? "importGeneratePrompt" : "importConvertPrompt");
+    const heading = t(generate ? "importGeneratePromptHeading" : "importConvertPromptHeading");
+    const at = full.lastIndexOf(heading);
+    return at >= 0
+      ? full.slice(0, at) + t("importReadingTypesPrompt") + "\n\n" + full.slice(at)
+      : full + "\n\n" + t("importReadingTypesPrompt");
+  }
+
   function renderImportPrompt() {
     const kind = importPromptKind;
     const visible = kind === "convert" || kind === "generate";
@@ -9731,9 +10810,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     $("importPromptTitle").textContent = visible
       ? t(kind === "generate" ? "importPromptGenerateTitle" : "importPromptConvertTitle")
       : "";
-    $("importPromptText").textContent = visible
-      ? t(kind === "generate" ? "importGeneratePrompt" : "importConvertPrompt")
-      : "";
+    $("importPromptText").textContent = visible ? importPromptText(kind) : "";
   }
 
   function renderBankImport() {
@@ -9870,9 +10947,21 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   }
 
   function importFieldLabel(field) {
-    const key = "importField_" + String(field || "");
+    const raw = String(field || "");
+    const key = "importField_" + raw;
     const text = t(key);
-    return text === key ? String(field || "") : text;
+    if (text !== key) return text;
+    // Nested paths such as `readAloud.meaning` label each segment; an unknown
+    // segment keeps the raw field name so a parent can report it verbatim.
+    const parts = raw.split(".").filter(Boolean);
+    if (parts.length > 1) {
+      return parts.map((part) => {
+        const partKey = "importField_" + part;
+        const partText = t(partKey);
+        return partText === partKey ? part : partText;
+      }).join(" · ");
+    }
+    return raw;
   }
 
   function importCodeText(code) {
@@ -10452,21 +11541,38 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       prompt.className = "prompt";
       prompt.textContent = String(item.prompt || "");
       card.appendChild(prompt);
-      const answerIndices = Array.isArray(item.answerIndices) && item.answerIndices.length
-        ? item.answerIndices.map(Number)
-        : (item.answerIndex !== null && item.answerIndex !== undefined
-          ? [Number(item.answerIndex)]
-          : []);
-      const correct = new Set(answerIndices);
-      const options = document.createElement("ol");
-      options.className = "bank-options";
-      (Array.isArray(item.options) ? item.options : []).forEach((option, index) => {
-        const li = document.createElement("li");
-        li.textContent = String(option || "");
-        if (correct.has(index)) li.className = "correct";
-        options.appendChild(li);
-      });
-      card.appendChild(options);
+      // Read-aloud and dictation rows have no options/answer; the hints are
+      // the phonetic and the meaning the parent should confirm instead.
+      const readAloud = item.type === "read_aloud";
+      const dictation = item.type === "dictation";
+      if (readAloud || dictation) {
+        const spec = item[readAloud ? "readAloud" : "dictation"];
+        const hints = spec && typeof spec === "object"
+          ? [spec.phonetic, spec.meaning].filter(Boolean).map(String)
+          : [];
+        if (hints.length) {
+          const line = document.createElement("div");
+          line.className = "bank-options";
+          line.textContent = hints.join(" · ");
+          card.appendChild(line);
+        }
+      } else {
+        const answerIndices = Array.isArray(item.answerIndices) && item.answerIndices.length
+          ? item.answerIndices.map(Number)
+          : (item.answerIndex !== null && item.answerIndex !== undefined
+            ? [Number(item.answerIndex)]
+            : []);
+        const correct = new Set(answerIndices);
+        const options = document.createElement("ol");
+        options.className = "bank-options";
+        (Array.isArray(item.options) ? item.options : []).forEach((option, index) => {
+          const li = document.createElement("li");
+          li.textContent = String(option || "");
+          if (correct.has(index)) li.className = "correct";
+          options.appendChild(li);
+        });
+        card.appendChild(options);
+      }
       const meta = document.createElement("div");
       meta.className = "meta";
       meta.appendChild(questionTypeBadge(item));
@@ -10645,7 +11751,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     importPromptKind = kind;
     renderImportPrompt();
     try {
-      await copyText(t(generate ? "importGeneratePrompt" : "importConvertPrompt"));
+      await copyText(importPromptText(kind));
       $("importCopyState").textContent = t("importPromptCopied");
       setTimeout(() => {
         if ($("importCopyState")) $("importCopyState").textContent = "";
@@ -10840,6 +11946,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     if (options.sensitiveToken) headers["X-Parent-Sensitive-Token"] = options.sensitiveToken;
     if (options.entryToken) headers["X-Parent-Entry"] = options.entryToken;
     if (options.takeover) headers["X-Parent-Takeover"] = "1";
+    // The member the parent center is editing. The server reads its config document; it never
+    // falls back to the TV's active member when this header names someone else.
+    if (options.subjectUserId) headers["X-Parent-Subject"] = String(options.subjectUserId);
     if (options.quizAuth !== false && adminToken && Date.now() < adminExpiresAt) {
       headers["X-Quiz-Admin-Token"] = adminToken;
     }
@@ -10989,6 +12098,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       openPrivacy: () => openModal("privacyInfoDialog"),
       openAi: () => openProviderDialog(false),
       openSpeech: () => openSpeechPage(),
+      openReadAloudKey: () => openReadAloudKeyPage(),
       closeAi: () => closeAiPage(),
       changeLanguage: (value) => applyLanguage(value),
       logout: () => {
@@ -11265,7 +12375,6 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     genRequirementValue = DEFAULT_GEN_REQUIREMENT;
     genQuestionTypeValue = "single";
     genOptionsValue = 4;
-    genAutoAddValue = true;
     genScopeValue = "unit";
     genUnitValue = 1;
     if (genPrefsSaveTimer) {
@@ -11586,6 +12695,24 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     renderSubjectChip();
     renderSubjectDialog();
     applyCurriculum(data.curriculum, data.cloudJuniorReady);
+    // Missing fields mean an older TV page; read-aloud stays off instead of
+    // pretending the device can record and score.
+    readAloudSupport = {
+      deviceKind: String(data.deviceKind || ""),
+      supported: data.readAloudSupported === true,
+      configured: data.readAloudConfigured === true,
+      consentAccepted: data.readAloudConsentAccepted === true,
+      keyEditable: data.readAloudKeyEditable === true,
+    };
+    // Dictation needs no key. An older server that omits the capability field
+    // keeps the type off instead of guessing what the device can answer.
+    dictationSupport = {
+      deviceKind: String(data.deviceKind || ""),
+      supported: data.dictationSupported === true,
+      configured: data.dictationConfigured === true,
+    };
+    renderReadAloudKeyCard();
+    loadReadAloudKey();
     // Re-resolve a saved requirement now that unit titles are available; a
     // title without "第N单元" could not map before this point.
     applyRequirementScope(genRequirementValue, false);
@@ -12007,6 +13134,50 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     return textbooksFor(grade, genSubjectValue).includes(genTextbookId);
   }
 
+  // AI read-aloud and dictation are independent flows over the same English
+  // scope: a level pulls exactly the stage/unit it targets. The phone is the
+  // only host with a microphone, so a TV page never offers read-aloud even
+  // though it offers dictation.
+  function generationReadAloudEligible() {
+    return readAloudSupport.supported &&
+      genSubjectValue === "english" &&
+      generationScopeReady();
+  }
+
+  // Dictation runs on every shell and follows the English subject at any
+  // stage or unit: the answer needs only the spelling keyboard, which the TV
+  // drives with the remote. It requires neither the scoring key nor consent.
+  function generationDictationEligible() {
+    return dictationSupport.supported &&
+      genSubjectValue === "english" &&
+      generationScopeReady();
+  }
+
+  function generationReadingType(value) {
+    return value === "read_aloud" || value === "dictation";
+  }
+
+  function generationQuestionTypeValues() {
+    return GEN_QUESTION_TYPE_VALUES.filter((value) => {
+      if (value === "read_aloud") return generationReadAloudEligible();
+      if (value === "dictation") return generationDictationEligible();
+      return true;
+    });
+  }
+
+  // A reading batch carries no choices, so "options per question" would be
+  // misleading. Its difficulty is the word/phrase/sentence instruction and
+  // must be an explicit pick; "unlimited" is not a shape the model can use.
+  function generationDifficultyValues() {
+    return generationReadingType(genQuestionTypeValue)
+      ? GEN_DIFFICULTY_VALUES.filter((value) => value !== "")
+      : GEN_DIFFICULTY_VALUES;
+  }
+
+  function generationExplicitDifficulty() {
+    return ["easy", "medium", "hard"].includes(genDifficultyValue);
+  }
+
   function applyGenerationGrade(code) {
     const match = /^([1-9])([ab])?$/.exec(String(code || ""));
     if (!match) return false;
@@ -12314,7 +13485,6 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     genRequirementValue = "";
     genQuestionTypeValue = "single";
     genOptionsValue = 4;
-    genAutoAddValue = true;
     targetCount = 20;
     genPromptDirty = false;
     if (genPrefsSaveTimer) {
@@ -12341,7 +13511,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       questionType: genQuestionTypeValue,
       // 版本 3 起这个字段就是完整的题目要求文本，空字符串表示未填写。
       customTopic: normalizeRequirement(genRequirementValue),
-      autoAdd: genAutoAddValue,
+      // Auto-add is not configurable; always persist and send it on.
+      autoAdd: true,
       presetVersion: 3,
     };
     const subjects = subjectIdsForGrade(genGradeValue);
@@ -12356,6 +13527,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       GEN_OPTIONS_VALUES.includes(prefs.options) &&
       GEN_DIFFICULTY_VALUES.includes(prefs.difficulty) &&
       GEN_QUESTION_TYPE_VALUES.includes(prefs.questionType) &&
+      (!generationReadingType(prefs.questionType) ||
+        (prefs.subject === "english" &&
+          ["easy", "medium", "hard"].includes(prefs.difficulty))) &&
       typeof prefs.customTopic === "string" &&
       prefs.customTopic.length <= REQUIREMENT_MAX_CHARS &&
       outOfRangeRequirementUnit(prefs.customTopic) === null &&
@@ -12580,6 +13754,28 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       keepGenerationTextbook();
     }
 
+    // Read-aloud generation only exists on the phone; dictation runs on every
+    // shell. Both follow any English scope. A scope change that leaves the
+    // eligible range falls back to single instead of failing at start. The
+    // difficulty is the word/phrase/sentence instruction, so a reading batch
+    // always carries an explicit one. The deviceKind guard keeps a saved
+    // preference intact until the admin session (and its reading
+    // capabilities) has loaded.
+    if (readAloudSupport.deviceKind &&
+        genQuestionTypeValue === "read_aloud" &&
+        !generationReadAloudEligible()) {
+      genQuestionTypeValue = "single";
+    }
+    if (dictationSupport.deviceKind &&
+        genQuestionTypeValue === "dictation" &&
+        !generationDictationEligible()) {
+      genQuestionTypeValue = "single";
+    }
+    if (generationReadingType(genQuestionTypeValue) &&
+        !generationExplicitDifficulty()) {
+      genDifficultyValue = "easy";
+    }
+
     const hasGrade = Number.isInteger(genGradeValue) && genGradeValue >= 1 &&
       gradeNos().includes(genGradeValue);
     if ($("genSemesterField")) {
@@ -12633,17 +13829,32 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     if (genUnitValue < 1) genUnitValue = 1;
 
     renderRequirementState();
-    if ($("genAutoAdd")) $("genAutoAdd").checked = genAutoAddValue;
+    // The hidden auto-add control stays on; browsers may restore form state
+    // on reload, so pin it here as well.
+    const autoAddInput = $("genAutoAdd");
+    if (autoAddInput) autoAddInput.checked = true;
 
-    renderChipRow($("genDifficultyChips"), GEN_DIFFICULTY_VALUES, genDifficultyValue,
+    renderChipRow($("genDifficultyChips"), generationDifficultyValues(), genDifficultyValue,
       "data-difficulty", (value) => t(value
         ? (DIFFICULTY_LABEL_KEYS[value] || "difficultyMedium")
         : "difficultyUnlimited"));
 
     updateTargetChips();
-    renderChipRow($("genQuestionTypeChips"), GEN_QUESTION_TYPE_VALUES, genQuestionTypeValue,
+    const readAloudType = genQuestionTypeValue === "read_aloud";
+    const dictationType = genQuestionTypeValue === "dictation";
+    renderChipRow($("genQuestionTypeChips"), generationQuestionTypeValues(), genQuestionTypeValue,
       "data-question-type",
       (value) => t(GEN_QUESTION_TYPE_LABEL_KEYS[value] || "genTypeSingle"));
+    if ($("genTypeHint")) {
+      $("genTypeHint").classList.toggle("hidden", readAloudType || dictationType);
+    }
+    if ($("genReadAloudHint")) $("genReadAloudHint").classList.toggle("hidden", !readAloudType);
+    if ($("genDictationHint")) $("genDictationHint").classList.toggle("hidden", !dictationType);
+    // A reading batch has no options; hiding the field keeps its stored value
+    // from looking like it would shape the generated questions.
+    if ($("genOptionsField")) {
+      $("genOptionsField").classList.toggle("hidden", readAloudType || dictationType);
+    }
     renderChipRow($("genOptionsChips"), GEN_OPTIONS_VALUES, genOptionsValue, "data-options",
       (value) => String(value));
     if (recompose && !genPromptDirty) {
@@ -13341,6 +14552,21 @@ let presetBank = { bankId: "", total: 0, available: 0 };
 
     customScope = draft;
     $("levelEditorError").textContent = "";
+    // Both reading types keep the visible topic step but must stay in the
+    // English subject after a grade/subject change. Revert to the ordinary
+    // flow if the new scope can no longer host the selected type.
+    if ((courseSourceAnswerKind === "read_aloud" || courseSourceAnswerKind === "dictation") &&
+        !forceReadingScope(courseSourceAnswerKind)) {
+      // The new scope is no longer English (or the device cannot answer the
+      // type). Revert to the ordinary flow instead of leaving the editor with
+      // no selectable step.
+      const wasDictation = courseSourceAnswerKind === "dictation";
+      courseSourceAnswerKind = "any";
+      courseSourceReadingBackup = null;
+      courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+      $("levelEditorError").textContent = t(
+        wasDictation ? "levelDictationScopeInvalid" : "levelReadAloudScopeInvalid");
+    }
     invalidateScopeAfter(step);
     renderLevelEditor();
   }
@@ -13367,24 +14593,31 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   function answerKindLabel(kind) {
     if (kind === "single") return t("levelTypeSingle");
     if (kind === "multiple") return t("levelTypeMultiple");
+    if (kind === "read_aloud") return t("levelTypeReadAloud");
+    if (kind === "dictation") return t("answerKindDictation");
     return t("levelTypeAny");
   }
 
   function answerKindCount(counts, kind) {
     if (!counts) return null;
     const value = kind === "single" ? counts.single
-      : kind === "multiple" ? counts.multiple : counts.total;
+      : kind === "multiple" ? counts.multiple
+        : kind === "read_aloud" ? counts.readAloud
+          : kind === "dictation" ? counts.dictation : counts.total;
     return Math.max(0, Number(value || 0));
   }
 
   // The facets endpoint reports every backed type under the upstream scope
   // filters. It is the same shape as /level-counts after normalization, so the
-  // chips and the saved typeCounts share one representation.
+  // chips and the saved typeCounts share one representation. `total` keeps its
+  // choice-only meaning; read-aloud and dictation have their own counts.
   function normalizeAnswerKindCounts(raw) {
     if (!raw || typeof raw !== "object") return null;
     const single = Math.max(0, Number(raw.single || 0));
     const multiple = Math.max(0, Number(raw.multiple || 0));
-    return { total: single + multiple, single, multiple };
+    const readAloud = Math.max(0, Number(raw.readAloud || 0));
+    const dictation = Math.max(0, Number(raw.dictation || 0));
+    return { total: single + multiple, single, multiple, readAloud, dictation };
   }
 
   function courseOriginLabel(origin) {
@@ -13401,7 +14634,20 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     }
     if (source.type === "preset") return t("levelSourceLife");
     const parts = [courseOriginLabel(source.origin)];
-    const summary = scopeSummaryText(source.scope);
+    // Legacy reading sources store the pool width in the category and no
+    // scope difficulty; fold it back into the difficulty slot for the
+    // summary. New sources already carry the ordinary difficulty.
+    let scope = source.scope;
+    if (source.answerKind === "read_aloud" || source.answerKind === "dictation") {
+      const category = source.answerKind === "read_aloud"
+        ? source.readAloudCategory : source.dictationCategory;
+      if (category && category !== "any") {
+        scope = Object.assign({}, scope, {
+          difficulty: READING_CATEGORY_TO_DIFFICULTY[category] || "",
+        });
+      }
+    }
+    const summary = scopeSummaryText(scope);
     if (summary) parts.push(summary);
     if (source.answerKind && source.answerKind !== "any") {
       parts.push(answerKindLabel(source.answerKind));
@@ -13436,7 +14682,12 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       return Number.isFinite(value) ? Math.max(0, value) : null;
     }
     if (source.type === "course" && source.typeCounts) {
-      const value = Number(source.typeCounts.total);
+      // `total` is choice-only; a reading source's stock is its own count.
+      const value = Number(source.answerKind === "read_aloud"
+        ? source.typeCounts.readAloud
+        : source.answerKind === "dictation"
+          ? source.typeCounts.dictation
+          : source.typeCounts.total);
       return Number.isFinite(value) ? Math.max(0, value) : null;
     }
     if (source.type === "preset") {
@@ -13633,6 +14884,15 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     });
     const atMax = levelPackages.length >= levelLimits.maxLevels;
     if ($("addLevel")) $("addLevel").disabled = levelSaving || packageSaving || atMax;
+    // The read-aloud template is phone-only; a TV page has no microphone and
+    // the save endpoint refuses the level, so the button never appears there.
+    if ($("addReadAloudTemplate")) {
+      $("addReadAloudTemplate").classList.toggle("hidden", !readAloudSupport.supported);
+      $("addReadAloudTemplate").disabled = levelSaving || packageSaving || atMax;
+    }
+    if ($("addLevelRow")) {
+      $("addLevelRow").classList.toggle("single", !readAloudSupport.supported);
+    }
     if ($("levelMaxHint")) {
       $("levelMaxHint").classList.toggle("hidden", !atMax);
       $("levelMaxHint").textContent = t("levelMaxHint", { n: levelLimits.maxLevels });
@@ -13669,12 +14929,44 @@ let presetBank = { bankId: "", total: 0, available: 0 };
           total: Math.max(0, Number(rawCounts.total || 0)),
           single: Math.max(0, Number(rawCounts.single || 0)),
           multiple: Math.max(0, Number(rawCounts.multiple || 0)),
+          readAloud: Math.max(0, Number(rawCounts.readAloud || 0)),
+          dictation: Math.max(0, Number(rawCounts.dictation || 0)),
         }
         : null;
       // Documents written before the preset/AI split have no origin; they keep
       // the combined preset + AI behavior instead of silently becoming preset.
       const origin = raw.origin === "preset" || raw.origin === "ai" ? raw.origin : "all";
-      return { type: "course", scope, answerKind, origin, available, typeCounts };
+      // Read-aloud fields only matter for a read-aloud source; the server
+      // rejects a stored source whose threshold or category is out of range,
+      // so a default here only covers a source saved before the fields existed.
+      const readAloudCategory = READ_ALOUD_CATEGORY_VALUES.includes(raw.readAloudCategory)
+        ? raw.readAloudCategory : "any";
+      const rawScore = Number(raw.readAloudPassScore);
+      const readAloudPassScore = Number.isInteger(rawScore) &&
+        rawScore >= READ_ALOUD_SCORE_MIN && rawScore <= READ_ALOUD_SCORE_MAX
+        ? rawScore : READ_ALOUD_SCORE_DEFAULT;
+      if (answerKind === "read_aloud" &&
+          (readAloudCategory !== raw.readAloudCategory ||
+           readAloudPassScore !== raw.readAloudPassScore)) {
+        console.warn("[quiz] read-aloud fields missing or invalid", raw);
+      }
+      // Dictation has no threshold; only the category narrows its pool.
+      const dictationCategory = DICTATION_CATEGORY_VALUES.includes(raw.dictationCategory)
+        ? raw.dictationCategory : "any";
+      if (answerKind === "dictation" && dictationCategory !== raw.dictationCategory) {
+        console.warn("[quiz] dictation category missing or invalid", raw);
+      }
+      return {
+        type: "course",
+        scope,
+        answerKind,
+        origin,
+        available,
+        typeCounts,
+        readAloudCategory,
+        readAloudPassScore,
+        dictationCategory,
+      };
     }
     if (raw.type === "collection") {
       const collectionId = String(raw.collectionId || "");
@@ -13792,11 +15084,38 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     if (count !== null && count <= 0) {
       return t("levelTypeEmpty", { kind: answerKindLabel(courseSourceAnswerKind) });
     }
+    if (courseSourceAnswerKind === "read_aloud") {
+      return t("levelTypeCountsReadAloud", { n: count });
+    }
+    if (courseSourceAnswerKind === "dictation") {
+      return t("levelTypeCountsDictation", { n: count });
+    }
     return t("levelTypeCountsWith", {
       kind: answerKindLabel(courseSourceAnswerKind),
       n: count,
       total: support.total,
     });
+  }
+
+  // Read-aloud is phone-only; dictation runs on every shell. Both follow any
+  // English stage/unit, including a single unit. Their chips stay hidden for
+  // every other subject so a parent cannot build a level without matching
+  // questions.
+  function readingDraftScopeReady() {
+    const draft = customScope && typeof customScope === "object" ? customScope : {};
+    return String(draft.subject || "").toLowerCase() === "english";
+  }
+
+  function readAloudDraftEligible() {
+    return readAloudSupport.supported && readingDraftScopeReady();
+  }
+
+  function dictationDraftEligible() {
+    return dictationSupport.supported && readingDraftScopeReady();
+  }
+
+  function dictationChipUnsupported() {
+    return Boolean(dictationSupport.deviceKind) && !dictationSupport.supported;
   }
 
   function renderCourseSourceKindControls() {
@@ -13808,19 +15127,26 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       // now-empty type sees why saving is blocked instead of a disappearing
       // chip. Everything else is shown only when the bank proves it has data.
       if (kind === courseSourceAnswerKind) return true;
+      // An older server that reports no dictation support: keep the chip
+      // visible but disabled with the note instead of hiding the feature.
+      if (kind === "dictation" && dictationChipUnsupported()) return true;
       if (!support) return kind === "any";
+      if (kind === "read_aloud" && !readAloudDraftEligible()) return false;
+      if (kind === "dictation" && !dictationDraftEligible()) return false;
       return answerKindCount(support, kind) > 0;
     });
     host.replaceChildren();
     kinds.forEach((kind) => {
+      const unsupported = kind === "dictation" && dictationChipUnsupported();
       const chip = document.createElement("button");
       chip.type = "button";
-      chip.className = "choice-chip";
+      chip.className = "choice-chip" + (unsupported ? " disabled" : "");
       chip.dataset.courseKind = kind;
+      chip.disabled = unsupported;
       chip.setAttribute("aria-pressed", String(kind === courseSourceAnswerKind));
       chip.appendChild(document.createTextNode(answerKindLabel(kind)));
       const count = answerKindCount(support, kind);
-      if (count !== null) {
+      if (count !== null && !unsupported) {
         const badge = document.createElement("span");
         badge.className = "chip-count";
         badge.textContent = String(count);
@@ -13828,6 +15154,10 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       }
       host.appendChild(chip);
     });
+    if ($("courseSourceDictationHint")) {
+      $("courseSourceDictationHint").classList.toggle("hidden", !dictationChipUnsupported());
+      $("courseSourceDictationHint").textContent = t("dictationOnlyPhone");
+    }
     if ($("courseSourceKindCounts")) {
       $("courseSourceKindCounts").textContent = courseSourceCountsText();
       const selected = answerKindCount(support, courseSourceAnswerKind);
@@ -13873,6 +15203,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
           total: Math.max(0, Number(first && first.total || 0)),
           single: Math.max(0, Number(first && first.single || 0)),
           multiple: Math.max(0, Number(first && first.multiple || 0)),
+          readAloud: Math.max(0, Number(first && first.readAloud || 0)),
+          dictation: Math.max(0, Number(first && first.dictation || 0)),
         };
         if (levelEditorOpen()) renderCourseSourceKindControls();
       })
@@ -13891,14 +15223,31 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       });
   }
 
+  function renderReadAloudOptions() {
+    if ($("readAloudScoreLabel")) {
+      $("readAloudScoreLabel").textContent = t("levelReadAloudScoreLabel", {
+        min: READ_ALOUD_SCORE_MIN,
+        max: READ_ALOUD_SCORE_MAX,
+      });
+    }
+    const input = $("readAloudPassScore");
+    if (input && document.activeElement !== input) {
+      input.value = String(courseSourceReadAloudPassScore);
+    }
+  }
+
   function renderLevelEditor() {
     if (!$("levelEditorPage")) return;
     if (!customScope || typeof customScope !== "object") customScope = {};
-    $("levelEditorTitle").textContent = t(
-      courseSourceOrigin === "preset" ? "levelSourcePreset"
-        : courseSourceOrigin === "ai" ? "levelSourceAi"
-          : "levelSourceLegacy",
-    );
+    $("levelEditorTitle").textContent = courseSourceAnswerKind === "read_aloud"
+      ? t("levelReadAloudTitle")
+      : courseSourceAnswerKind === "dictation"
+        ? t("levelDictationTitle")
+        : t(
+          courseSourceOrigin === "preset" ? "levelSourcePreset"
+            : courseSourceOrigin === "ai" ? "levelSourceAi"
+              : "levelSourceLegacy",
+        );
     renderCustomScopeControls();
     ensureScopeOptions();
     ensureCourseSourceCounts();
@@ -13912,14 +15261,82 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       );
     }
     renderCourseSourceKindControls();
+    // Both reading types keep the parent's English topic/unit. The difficulty
+    // step is the ordinary bank filter for both; the word/phrase/sentence
+    // mapping stays in the AI prompt, so the editor never shows it. Read-aloud
+    // adds its pass score below the steps.
+    const readAloud = courseSourceAnswerKind === "read_aloud";
+    if ($("scopeDifficultyRangeHint")) {
+      $("scopeDifficultyRangeHint").classList.add("hidden");
+      $("scopeDifficultyRangeHint").textContent = "";
+    }
+    if ($("readAloudOptionsField")) {
+      $("readAloudOptionsField").classList.toggle("hidden", !readAloud);
+      if (readAloud) renderReadAloudOptions();
+    }
     $("levelEditorAvailable").textContent = scopeAvailableText(customScope);
     $("levelEditorEmpty").classList.toggle("hidden", !scopeIsEmpty(customScope));
   }
 
+  // Both reading types keep the parent's current English scope (unit, midterm,
+  // final or review). The difficulty answer is the ordinary bank filter; the
+  // word/phrase/sentence mapping stays in the AI prompt. Returns false when
+  // the current scope cannot be used for the selected reading type or when
+  // the device cannot answer it. The source keeps the origin the parent
+  // picked before entering the editor: AI words, phrases and sentences live
+  // in the same pool the preset bank fills.
+  function forceReadingScope(kind) {
+    if (kind === "read_aloud") {
+      if (!readAloudDraftEligible()) return false;
+    } else if (!dictationDraftEligible()) {
+      return false;
+    }
+    if (!normalizeAnswerScope(customScope)) return false;
+    courseSourceDifficultyPicked = true;
+    return true;
+  }
+
   function selectCourseSourceAnswerKind(kind) {
     if (!ANSWER_KIND_VALUES.includes(kind) || kind === courseSourceAnswerKind) return;
-    courseSourceAnswerKind = kind;
     $("levelEditorError").textContent = "";
+    if (kind === "read_aloud" || kind === "dictation") {
+      if (kind === "dictation" && dictationChipUnsupported()) {
+        $("levelEditorError").textContent = t("dictationOnlyPhone");
+        return;
+      }
+      const eligible = kind === "dictation" ? dictationDraftEligible() : readAloudDraftEligible();
+      if (!eligible) {
+        $("levelEditorError").textContent = t(
+          kind === "dictation" ? "levelDictationScopeInvalid" : "levelReadAloudScopeInvalid");
+        return;
+      }
+      // Keep the pre-reading choices so switching back restores them instead
+      // of leaving the parent on the forced review scope.
+      if (!courseSourceReadingBackup) {
+        courseSourceReadingBackup = {
+          scope: Object.assign({}, customScope || {}),
+          origin: courseSourceOrigin,
+        };
+      }
+      courseSourceAnswerKind = kind;
+      courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+      if (!forceReadingScope(kind)) {
+        courseSourceAnswerKind = "any";
+        courseSourceReadingBackup = null;
+        $("levelEditorError").textContent = t(
+          kind === "dictation" ? "levelDictationScopeInvalid" : "levelReadAloudScopeInvalid");
+        return;
+      }
+    } else {
+      courseSourceAnswerKind = kind;
+      if (courseSourceReadingBackup) {
+        customScope = Object.assign({}, courseSourceReadingBackup.scope);
+        courseSourceOrigin = courseSourceReadingBackup.origin;
+        courseSourceReadingBackup = null;
+        courseSourceDifficultyPicked = true;
+      }
+      courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+    }
     // The type applies to every step, unlike a grade change that only
     // invalidates downstream facets. Reload the whole hierarchy so only
     // scopes with data of the chosen type remain selectable.
@@ -13952,8 +15369,22 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     customScope = source
       ? Object.assign({}, source.scope)
       : Object.assign({}, presetScope || {}, memberPreset || {});
+    // Legacy reading sources carry the pool width in the category and no
+    // scope difficulty. Show the equivalent ordinary difficulty so the next
+    // save migrates it to the normal filter; new sources already carry it.
+    if (source && (source.answerKind === "read_aloud" ||
+        source.answerKind === "dictation")) {
+      const category = source.answerKind === "read_aloud"
+        ? source.readAloudCategory : source.dictationCategory;
+      if (category && category !== "any") {
+        customScope.difficulty = READING_CATEGORY_TO_DIFFICULTY[category] || "";
+      }
+    }
     courseSourceScopeLock = memberPreset;
     courseSourceAnswerKind = source ? source.answerKind : "any";
+    courseSourceReadAloudPassScore = source && Number.isInteger(source.readAloudPassScore)
+      ? source.readAloudPassScore : READ_ALOUD_SCORE_DEFAULT;
+    courseSourceReadingBackup = null;
     // Editing an existing source already has every step answered; a new
     // source waits for an explicit difficulty choice before showing the type.
     courseSourceDifficultyPicked = Boolean(source);
@@ -13970,14 +15401,21 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     return true;
   }
 
-  function courseSourceDuplicate(scope, kind) {
+  function courseSourceDuplicate(scope, kind, category) {
     const signature = levelScopeSignature(scope);
     return packageDraftSources.some((source, index) =>
       source.type === "course" &&
       index !== courseSourceEditingIndex &&
       levelScopeSignature(source.scope) === signature &&
       (source.answerKind || "any") === kind &&
-      (source.origin || "all") === courseSourceOrigin);
+      (source.origin || "all") === courseSourceOrigin &&
+      // Two reading sources with different categories draw different pools
+      // and may coexist; the read-aloud pass score is not part of the
+      // identity, and read-aloud vs dictation never dedupe into each other.
+      (kind !== "read_aloud" && kind !== "dictation" ||
+        (kind === "dictation"
+          ? (source.dictationCategory || "any") === (category || "any")
+          : (source.readAloudCategory || "any") === (category || "any"))));
   }
 
   function saveLevelDraft() {
@@ -13989,12 +15427,53 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       focusActiveScopeStep();
       return;
     }
-    const scope = normalizeAnswerScope(customScope);
-    if (!scope) {
+    const draftScope = normalizeAnswerScope(customScope);
+    if (!draftScope) {
       $("levelEditorError").textContent = t("err_SCOPE_INCOMPLETE");
       return;
     }
     const kind = courseSourceAnswerKind;
+    // The server rejects a reading source outside this shape; checking it
+    // here keeps the error next to the fields instead of a failed save.
+    // The difficulty is the ordinary bank filter; legacy category sources
+    // migrate on save, and the word/phrase/sentence mapping stays in the AI
+    // prompt.
+    const reading = kind === "read_aloud" || kind === "dictation";
+    let scope = draftScope;
+    let readAloudCategory = "any";
+    let readAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+    let dictationCategory = "any";
+    if (reading) {
+      // Every origin is valid here: the preset bank ships words and phrases,
+      // while AI generation adds words, phrases and sentences to the same pool.
+      // The difficulty is the ordinary bank filter; the word/phrase/sentence
+      // mapping stays in the AI prompt only. Legacy category sources migrate
+      // to this shape when edited.
+      const supported = kind === "dictation"
+        ? dictationSupport.supported : readAloudSupport.supported;
+      if (!supported || draftScope.subject !== "english") {
+        $("levelEditorError").textContent = t(
+          kind === "dictation" ? "levelDictationScopeInvalid" : "levelReadAloudScopeInvalid");
+        return;
+      }
+      scope = Object.assign({}, draftScope, {
+        difficulty: String(draftScope.difficulty || "").toUpperCase(),
+      });
+      if (kind === "read_aloud") {
+        const rawScore = $("readAloudPassScore")
+          ? String($("readAloudPassScore").value || "").trim() : "";
+        const passScore = Number(rawScore);
+        if (!/^[0-9]+$/.test(rawScore) || passScore < READ_ALOUD_SCORE_MIN ||
+            passScore > READ_ALOUD_SCORE_MAX) {
+          $("levelEditorError").textContent = t("levelReadAloudScoreInvalid", {
+            min: READ_ALOUD_SCORE_MIN,
+            max: READ_ALOUD_SCORE_MAX,
+          });
+          return;
+        }
+        readAloudPassScore = passScore;
+      }
+    }
     if (courseSourceCounts === null && scopeOptionsLoading.courseCounts) {
       $("levelEditorError").textContent = t("scopeLoading");
       return;
@@ -14007,7 +15486,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       });
       return;
     }
-    if (courseSourceDuplicate(scope, kind)) {
+    if (courseSourceDuplicate(
+      scope, kind, kind === "dictation" ? dictationCategory : readAloudCategory)) {
       $("levelEditorError").textContent = t("levelSourceDuplicateCourse");
       return;
     }
@@ -14020,6 +15500,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       typeCounts: courseSourceCounts
         ? Object.assign({}, courseSourceCounts)
         : (support ? Object.assign({}, support) : null),
+      readAloudCategory,
+      readAloudPassScore,
+      dictationCategory,
     };
     if (courseSourceEditingIndex === null) {
       packageDraftSources = packageDraftSources.concat([source]);
@@ -14034,6 +15517,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     courseSourceAnswerKind = "any";
     courseSourceOrigin = "all";
     courseSourceDifficultyPicked = false;
+    courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+    courseSourceReadingBackup = null;
     courseSourceCounts = null;
     courseSourceCountsKey = "";
     courseSourceCountsToken++;
@@ -14065,33 +15550,49 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   // ---- Package editor ----
 
   function packageDraftPayload(level) {
+    const sources = (level.sources || []).map((source) => {
+      if (source.type === "course") {
+        const payload = {
+          type: "course",
+          scope: scopeToCanonical(source.scope),
+          answerKind: source.answerKind || "any",
+        };
+        // "all" is the pre-split combined source; omit it so old TV builds
+        // and old documents keep their exact shape.
+        if (source.origin === "preset" || source.origin === "ai") {
+          payload.origin = source.origin;
+        }
+        if (source.answerKind === "read_aloud") {
+          payload.readAloudCategory = READ_ALOUD_CATEGORY_VALUES.includes(
+            source.readAloudCategory) ? source.readAloudCategory : "any";
+          const score = Number(source.readAloudPassScore);
+          payload.readAloudPassScore = Number.isInteger(score)
+            ? score : READ_ALOUD_SCORE_DEFAULT;
+        }
+        if (source.answerKind === "dictation") {
+          payload.dictationCategory = DICTATION_CATEGORY_VALUES.includes(
+            source.dictationCategory) ? source.dictationCategory : "any";
+        }
+        return payload;
+      }
+      if (source.type === "collection") {
+        return { type: "collection", collectionId: source.collectionId };
+      }
+      if (source.type === "preset") {
+        return { type: "preset", bankId: source.bankId };
+      }
+      if (source.type === "wrong") return { type: "wrong" };
+      // An unknown source shape must fail the whole save, not silently become
+      // a wrong-review source the parent never configured.
+      return null;
+    });
+    if (sources.some((source) => source === null)) return null;
     const payload = {
       name: String(level.name || ""),
       // Saves triggered by reorder, delete, edit or the pause switch must all
       // keep the field; a missing value would resume a paused level.
       enabled: level.enabled !== false,
-      sources: (level.sources || []).map((source) => {
-        if (source.type === "course") {
-          const payload = {
-            type: "course",
-            scope: scopeToCanonical(source.scope),
-            answerKind: source.answerKind || "any",
-          };
-          // "all" is the pre-split combined source; omit it so old TV builds
-          // and old documents keep their exact shape.
-          if (source.origin === "preset" || source.origin === "ai") {
-            payload.origin = source.origin;
-          }
-          return payload;
-        }
-        if (source.type === "collection") {
-          return { type: "collection", collectionId: source.collectionId };
-        }
-        if (source.type === "preset") {
-          return { type: "preset", bankId: source.bankId };
-        }
-        return { type: "wrong" };
-      }),
+      sources,
     };
     if (level.id) payload.id = level.id;
     return payload;
@@ -14101,6 +15602,16 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     if (source.type === "course") {
       const counts = source.typeCounts;
       if (counts) {
+        if (source.answerKind === "read_aloud") {
+          return t("levelTypeCountsReadAloud", {
+            n: answerKindCount(counts, "read_aloud"),
+          });
+        }
+        if (source.answerKind === "dictation") {
+          return t("levelTypeCountsDictation", {
+            n: answerKindCount(counts, "dictation"),
+          });
+        }
         return t("levelTypeCountsWith", {
           kind: answerKindLabel(source.answerKind),
           n: answerKindCount(counts, source.answerKind),
@@ -14299,6 +15810,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     courseSourceAnswerKind = "any";
     courseSourceOrigin = "all";
     courseSourceDifficultyPicked = false;
+    courseSourceReadAloudPassScore = READ_ALOUD_SCORE_DEFAULT;
+    courseSourceReadingBackup = null;
     customScope = null;
     courseSourceScopeLock = null;
     resetScopeOptions();
@@ -14528,6 +16041,59 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     return true;
   }
 
+  // The built-in PEP bank covers grades 3-6; grade 4 both semesters is the
+  // quickest useful read-aloud level, and the parent can edit it afterwards.
+  function readAloudTemplateSources() {
+    const sources = [];
+    for (const semester of [1, 2]) {
+      const scope = normalizeAnswerScope({
+        grade: 4,
+        semester,
+        subject: "english",
+        textbook: "pep",
+        topic: "all",
+        unitNo: null,
+        difficulty: "",
+      });
+      if (!scope) return null;
+      sources.push({
+        type: "course",
+        scope,
+        origin: "preset",
+        answerKind: "read_aloud",
+        available: 0,
+        typeCounts: null,
+        readAloudCategory: "any",
+        readAloudPassScore: READ_ALOUD_SCORE_DEFAULT,
+      });
+    }
+    return sources;
+  }
+
+  async function addReadAloudTemplate() {
+    if (levelSaving || packageSaving) return;
+    $("levelError").textContent = "";
+    if (!readAloudSupport.supported) {
+      $("levelError").textContent = t("readAloudTemplateUnavailable");
+      return;
+    }
+    if (levelPackages.length >= levelLimits.maxLevels) {
+      $("levelError").textContent = t("levelMaxHint", { n: levelLimits.maxLevels });
+      return;
+    }
+    const sources = readAloudTemplateSources();
+    if (!sources) {
+      $("levelError").textContent = t("readAloudTemplateScopeInvalid");
+      return;
+    }
+    await postPackages(levelPackages.concat([{
+      id: "",
+      name: t("readAloudTemplateName"),
+      enabled: true,
+      sources,
+    }]), "readAloudTemplateAdded");
+  }
+
   async function postPackages(packages, successKey) {
     if (levelSaving || packageSaving) return false;
     if (!challengeConfig) {
@@ -14538,6 +16104,17 @@ let presetBank = { bankId: "", total: 0, available: 0 };
         return false;
       }
       if (!challengeConfig) return false;
+    }
+    const payloads = packages.map(packageDraftPayload);
+    if (payloads.some((payload) => payload === null)) {
+      const message = t("levelSourceUnknown");
+      $("levelError").textContent = message;
+      if ($("packageEditorError")) {
+        $("packageEditorError").classList.remove("ok");
+        $("packageEditorError").classList.add("error");
+        $("packageEditorError").textContent = message;
+      }
+      return false;
     }
     levelSaving = true;
     packageSaving = true;
@@ -14554,7 +16131,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
         admin: true,
         body: {
           config: readSettingsConfig(),
-          levelPackages: packages.map(packageDraftPayload),
+          levelPackages: payloads,
         },
       });
       challengeConfig = normalizeConfig(data.config || currentConfig());
@@ -14797,7 +16374,10 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   // sample requirement block. Keep the format spec and heading, drop the
   // sample so the copied text contains only the live generation settings.
   function generationFormatPromptSpec() {
-    const full = t("importGeneratePrompt");
+    // Use the same assembled prompt as the import page: the type list now
+    // mentions read-aloud/dictation and refers to the reading section, so the
+    // copied spec must actually carry it.
+    const full = importPromptText("generate");
     const heading = t("importGeneratePromptHeading");
     const at = full.lastIndexOf(heading);
     return at >= 0 ? full.slice(0, at + heading.length) : full;
@@ -14812,15 +16392,29 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     const difficulty = genDifficultyValue
       ? `${generationDifficultyText()} (${genDifficultyValue})`
       : generationDifficultyText();
-    return [
-      generationFormatPromptSpec(),
+    const readAloud = genQuestionTypeValue === "read_aloud";
+    const dictation = genQuestionTypeValue === "dictation";
+    // The shared format spec describes choice questions only; read-aloud and
+    // dictation use their own shapes, so the copy carries their full format
+    // spec (including the mandatory phonetic) instead of the scope hint.
+    const formatSpec = readAloud
+      ? t("genReadAloudFormatPrompt")
+      : dictation
+        ? t("genDictationFormatPrompt")
+        : generationFormatPromptSpec();
+    const lines = [
+      formatSpec,
       prompt,
       `${t("genQuestionType")}${separator}${questionType}`,
       `${t("genCount")}${separator}${targetCount}`,
       `${t("genDifficulty")}${separator}${difficulty}`,
-      `${t("genOptions")}${separator}${genOptionsValue}`,
-      `${t("languageLabel")}${separator}${LANGUAGE_LABELS[lang] || lang}`,
-    ].join("\n");
+    ];
+    // Reading items have no choices, so the option count would be noise.
+    if (!generationReadingType(genQuestionTypeValue)) {
+      lines.push(`${t("genOptions")}${separator}${genOptionsValue}`);
+    }
+    lines.push(`${t("languageLabel")}${separator}${LANGUAGE_LABELS[lang] || lang}`);
+    return lines.join("\n");
   }
 
   let generationCopyTimer = 0;
@@ -14955,12 +16549,19 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   }
 
   function validateGenerationPayload(payload) {
+    const readingType = generationReadingType(payload.questionType);
     return TARGET_COUNTS.includes(payload.targetCount) &&
       [4, 6].includes(payload.options) &&
       LANGS.includes(payload.language) &&
       payload.prompt.length > 0 && payload.prompt.length <= 400 &&
       ["", "easy", "medium", "hard"].includes(payload.difficulty) &&
-      GEN_QUESTION_TYPE_VALUES.includes(payload.questionType);
+      GEN_QUESTION_TYPE_VALUES.includes(payload.questionType) &&
+      // Both reading flows follow any English scope; the phone-only
+      // read-aloud runtime gate is enforced when the level is saved/drawn.
+      // Fail next to the form instead of after the round trip.
+      (!readingType ||
+        (payload.subjectId === "english" &&
+          ["easy", "medium", "hard"].includes(payload.difficulty)));
   }
 
   async function startGeneration() {
@@ -15050,7 +16651,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     genState.customTopic = genRequirementValue !== generationTopicText()
       ? genRequirementValue
       : "";
-    genState.autoAdd = genAutoAddValue;
+    // Auto-add is always on; the hidden switch is not a parent choice.
+    genState.autoAdd = true;
     genState.stopped = false;
     renderGenerate();
     try {
@@ -15477,7 +17079,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       configFeedbackHold(base),
     );
     const scoring = readScoringPatch();
-    return Object.assign({}, base, {
+    const settings = Object.assign({}, base, {
       defaultTimeLimitSec: time,
       pullCount: pull,
       // Legacy single-rate fields stay for cloud compatibility; local v5
@@ -15499,6 +17101,15 @@ let presetBank = { bankId: "", total: 0, available: 0 };
         ? $("extraPracticeEnabled").checked
         : base.extraPracticeEnabled === true,
     }, scoring);
+    // Tri-state: only a grade that shows the switch owns the value. A member
+    // outside grades 1-2, or an older cached page, must leave the saved choice
+    // untouched instead of stamping the legacy default onto the document.
+    if (showPinyinAvailable() && $("showPinyin")) {
+      settings.showPinyin = $("showPinyin").checked;
+    } else {
+      delete settings.showPinyin;
+    }
+    return settings;
   }
 
   // Levels save themselves immediately; the Save button only persists the
@@ -15596,6 +17207,23 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     $("baseUrl").addEventListener("input", updateProviderModelHint);
     $("meSpeech").addEventListener("click", openSpeechPage);
     $("backFromSpeech").addEventListener("click", closeSpeechPage);
+    $("backFromReadAloudKey").addEventListener("click", closeReadAloudKeyPage);
+    $("saveReadAloudKey").addEventListener("click", saveReadAloudKey);
+    $("testReadAloudKey").addEventListener("click", testReadAloudKey);
+    $("clearReadAloudKey").addEventListener("click", clearReadAloudKey);
+    for (const id of ["readAloudAppId", "readAloudSecretId", "readAloudSecretKey"]) {
+      $(id).addEventListener("input", () => {
+        // Typing is enough to enable "Test key"; nothing is saved by it. A
+        // previous save/test result no longer describes these values.
+        if ($("readAloudKeyOk")) $("readAloudKeyOk").textContent = "";
+        if ($("readAloudKeyError")) $("readAloudKeyError").textContent = "";
+        renderReadAloudKeyCard();
+      });
+    }
+    $("readAloudConsent").addEventListener("change", () => {
+      readAloudConsentTouched = true;
+      renderReadAloudKeyCard();
+    });
     for (const button of document.querySelectorAll("[data-speech-source]")) {
       button.addEventListener("click", () => {
         if (button.dataset.speechSource === "deepseek" && !speechDeepSeekAvailable) {
@@ -15712,14 +17340,12 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     $("genRequirement").addEventListener("input", () => {
       setRequirement($("genRequirement").value, { keepInput: true });
     });
-    $("genAutoAdd").addEventListener("change", () => {
-      genAutoAddValue = Boolean($("genAutoAdd").checked);
-      renderHome();
-      saveGeneratePrefs();
-    });
+    // Auto-add is not configurable: the control is hidden and disabled, and
+    // both the generation state and saved preferences stay pinned to true.
     $("genDifficultyChips").addEventListener("click", (event) => {
       const chip = event.target.closest("[data-difficulty]");
       if (!chip) return;
+      if (!generationDifficultyValues().includes(chip.dataset.difficulty)) return;
       genDifficultyValue = chip.dataset.difficulty;
       genPromptDirty = false;
       renderGenConfig(true);
@@ -15733,8 +17359,13 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     $("genQuestionTypeChips").addEventListener("click", (event) => {
       const chip = event.target.closest("[data-question-type]");
       if (!chip) return;
-      if (!GEN_QUESTION_TYPE_VALUES.includes(chip.dataset.questionType)) return;
+      if (!generationQuestionTypeValues().includes(chip.dataset.questionType)) return;
       genQuestionTypeValue = chip.dataset.questionType;
+      // Read-aloud and dictation need an explicit word/phrase/sentence
+      // difficulty; start on the word pool when none is picked yet.
+      if (generationReadingType(genQuestionTypeValue) && !generationExplicitDifficulty()) {
+        genDifficultyValue = "easy";
+      }
       genPromptDirty = false;
       renderGenConfig(true);
       saveGeneratePrefs();
@@ -15753,6 +17384,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       setAnswerTab(button.dataset.answerTab);
     });
     $("addLevel").addEventListener("click", () => openPackageEditor(null));
+    $("addReadAloudTemplate").addEventListener("click", addReadAloudTemplate);
     $("backFromLevel").addEventListener("click", backFromLevelEditor);
     $("levelList").addEventListener("click", (event) => {
       const edit = event.target.closest("[data-package-edit]");
@@ -15789,6 +17421,16 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       const chip = event.target.closest("[data-scope-step]");
       if (!chip) return;
       selectScopeValue(chip.dataset.scopeStep, chip.dataset.scopeValue);
+    });
+    $("readAloudPassScore").addEventListener("input", () => {
+      const raw = String($("readAloudPassScore").value || "").trim();
+      const score = Number(raw);
+      // Keep the last valid score for chip re-renders; an invalid value stays
+      // in the input and saveLevelDraft rejects it with a named message.
+      if (/^[0-9]+$/.test(raw) && score >= READ_ALOUD_SCORE_MIN &&
+          score <= READ_ALOUD_SCORE_MAX) {
+        courseSourceReadAloudPassScore = score;
+      }
     });
     $("levelEmptyGen").addEventListener("click", () => {
       discardPackageDraft();
@@ -15874,6 +17516,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     ]) {
       $(id).addEventListener("input", () => updateRuleConfig(readScoringPatch()));
     }
+    for (const button of document.querySelectorAll("[data-scoring-unit]")) {
+      button.addEventListener("click", () => setScoringUnit(button.dataset.scoringUnit));
+    }
     bindStepper(
       "unlock",
       0, UNLOCK_MAX_MINUTES, UNLOCK_STEP_MINUTES,
@@ -15884,6 +17529,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     $("resetScoring").addEventListener("click", resetScoringDefaults);
     $("extraPracticeEnabled").addEventListener("change", () => {
       updateRuleConfig({ extraPracticeEnabled: $("extraPracticeEnabled").checked });
+    });
+    $("showPinyin").addEventListener("change", () => {
+      updateRuleConfig({ showPinyin: $("showPinyin").checked });
     });
 
     $("refreshBank").addEventListener("click", () => loadBank(true));

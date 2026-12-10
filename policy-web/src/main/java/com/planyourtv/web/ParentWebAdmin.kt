@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.planyourtv.policy.MemberStatus
 import com.planyourtv.runtime.FamilyHub
-import com.planyourtv.runtime.LocalPolicyRuntime
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
@@ -31,6 +30,8 @@ object ParentWebAdmin {
     private const val QUIZ_HEADER = "x-quiz-admin-token"
     private const val TAKEOVER_HEADER = "x-parent-takeover"
     private const val SENSITIVE_HEADER = "x-parent-sensitive-token"
+    /** The member the parent page is editing; absent means the TV's active member. */
+    private const val SUBJECT_HEADER = "x-parent-subject"
     private const val INTRO_VIDEO_PATH = "/api/parent/intro-video"
     private const val AUDIO_UPLOAD_PATH = "/api/parent/audio"
     private const val SUBJECT_AVATAR_PATH = "/api/parent/subjects/avatar"
@@ -227,20 +228,18 @@ object ParentWebAdmin {
                         session,
                         sensitiveScope = ParentSensitiveAuth.Scope.FAMILY_EDIT,
                     ) { ParentCenterActions.deleteMember(it) }
-                // Remote member switching shares the TV's lock-screen/busy gate; the parent
-                // center login plus editor lease is the authentication on this side.
-                session.method == Method.POST && path == "/api/parent/subjects/activate" ->
-                    write(context, session) { ParentCenterActions.activateSubject(it) }
                 // V59: user-configuration and fruit-ledger edits share one USER_EDIT proof.
                 // The V47 switch decides whether that proof is asked for at all; when it is
                 // on, one PIN per visit covers every save inside the page. System routes
                 // below keep their scope unconditionally.
+                // The page edits one member at a time; the subject travels in a header so a
+                // sibling's config never falls back to the TV's active member.
                 session.method == Method.POST && path == "/api/parent/rules" ->
                     write(
                         context,
                         session,
                         sensitiveScope = userEditSensitiveScope(),
-                    ) { ParentCenterActions.setRules(it) }
+                    ) { ParentCenterActions.setRules(it, subjectHeader(session)) }
                 // V58 fruit bookkeeping is user configuration too, so it follows the same
                 // switch instead of keeping a separate always-on PIN. Every route below also
                 // refuses a non-LOCAL data source.
@@ -451,7 +450,10 @@ object ParentWebAdmin {
                 .put("mode", ui.mode.name)
                 .put("sessionState", ui.sessionState.name)
                 .put("guardState", ui.guardState.name)
-                .put("rulesRevision", LocalPolicyRuntime.rulesEpoch)
+                .put(
+                    "rulesRevision",
+                    ParentCenterActions.rulesRevisionFor(subjectHeader(session)),
+                )
                 .put("modeRevision", ParentCenterActions.modeRevision())
                 .put("control", ParentControlActions.statusJson()),
         )
@@ -593,17 +595,33 @@ object ParentWebAdmin {
         return json(Response.Status.OK, response)
     }
 
+    private fun subjectHeader(session: IHTTPSession): String? =
+        session.headers[SUBJECT_HEADER]?.trim()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Snapshot for the member the page is editing. Older pages omit the subject header and
+     * keep reading the active member; an unknown subject or a missing/corrupt config document
+     * is explicit, never silently replaced by the active member.
+     */
+    private fun snapshotFor(context: Context, session: IHTTPSession): JSONObject =
+        ParentCenterActions.snapshot(context, subjectHeader(session))
+
     private fun snapshot(context: Context, session: IHTTPSession): Response {
         val check = editorCheck(session)
         val result = check.second
         if (result is ParentWebAccess.EditorCheck.Failed) return editorError(result.code)
+        val subject = subjectHeader(session)
+        val selection = ParentCenterActions.resolveSubject(subject)
+        if (selection is ParentCenterActions.SubjectSelection.Invalid) {
+            return jsonError(Response.Status.BAD_REQUEST, selection.code)
+        }
         val remaining = (result as ParentWebAccess.EditorCheck.Ok).remainingMs
         return json(
             Response.Status.OK,
             JSONObject()
                 .put("ok", true)
                 .put("editorRemainingMs", remaining)
-                .put("snapshot", ParentCenterActions.snapshot(context)),
+                .put("snapshot", ParentCenterActions.snapshot(context, subject)),
         )
     }
 
@@ -811,7 +829,7 @@ object ParentWebAdmin {
                 val body = JSONObject()
                     .put("ok", true)
                     .put("uploadedId", result.id)
-                    .put("snapshot", ParentCenterActions.snapshot(context))
+                    .put("snapshot", snapshotFor(context, session))
                 result.kindWire?.let { body.put("kind", it) }
                 json(Response.Status.OK, body)
             }
@@ -862,7 +880,7 @@ object ParentWebAdmin {
                     JSONObject()
                         .put("ok", true)
                         .put("uploadedId", result.id)
-                        .put("snapshot", ParentCenterActions.snapshot(context)),
+                        .put("snapshot", snapshotFor(context, session)),
                 )
             }
             is RawMediaReceive.Rejected -> {
@@ -1016,7 +1034,7 @@ object ParentWebAdmin {
                             .firstOrNull { it.userId == member.userId }
                             ?.avatarRevision ?: 0L,
                     )
-                    .put("snapshot", ParentCenterActions.snapshot(context)),
+                    .put("snapshot", snapshotFor(context, session)),
             )
             is MemberAvatarReceive.Rejected -> {
                 Log.i(TAG, "member avatar rejected: ${result.code}")
@@ -1097,14 +1115,14 @@ object ParentWebAdmin {
             if (outcome.retryAfterSeconds > 0) {
                 response.put("retryAfterSeconds", outcome.retryAfterSeconds)
             }
-            runCatching { response.put("snapshot", ParentCenterActions.snapshot(context)) }
+            runCatching { response.put("snapshot", snapshotFor(context, session)) }
             return json(outcomeStatus(outcome.code), response)
         }
         val response = JSONObject()
             .put("ok", true)
             .put("code", outcome.code)
             .put("messageKey", outcome.messageKey)
-            .put("snapshot", ParentCenterActions.snapshot(context))
+            .put("snapshot", snapshotFor(context, session))
         outcome.recoveryCode?.let { response.put("recoveryCode", it) }
         return json(Response.Status.OK, response)
     }

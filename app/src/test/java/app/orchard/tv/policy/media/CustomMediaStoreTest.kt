@@ -162,7 +162,12 @@ class CustomMediaStoreTest {
 
     @Test
     fun anEntryReadAsTheWrongKindIsRejected() {
-        writeEntry(kind = CustomMediaKind.VIDEO, ext = "mp4", width = 1920, height = 1080)
+        writeEntry(
+            kind = CustomMediaKind.VIDEO,
+            ext = "mp4",
+            width = PolicyMediaProfile.imageWidth,
+            height = PolicyMediaProfile.imageHeight,
+        )
         assertNull(CustomMediaStore.read(context, CustomMediaKind.IMAGE, 55L))
         assertNotNull(CustomMediaStore.read(context, CustomMediaKind.VIDEO, 55L))
     }
@@ -199,13 +204,23 @@ class CustomMediaStoreTest {
 
     @Test
     fun aVideoWithANonStandardAspectRatioIsAccepted() {
-        writeEntry(kind = CustomMediaKind.VIDEO, ext = "mp4", width = 1920, height = 1000)
+        writeEntry(
+            kind = CustomMediaKind.VIDEO,
+            ext = "mp4",
+            width = PolicyMediaProfile.imageWidth,
+            height = PolicyMediaProfile.imageHeight * 9 / 10,
+        )
         assertNotNull(CustomMediaStore.read(context, CustomMediaKind.VIDEO, 55L))
     }
 
     @Test
     fun aVideoLargerThanFullHdIsRejected() {
-        writeEntry(kind = CustomMediaKind.VIDEO, ext = "mp4", width = 3840, height = 1080)
+        writeEntry(
+            kind = CustomMediaKind.VIDEO,
+            ext = "mp4",
+            width = PolicyMediaProfile.maxVideoWidth * 2,
+            height = PolicyMediaProfile.maxVideoHeight,
+        )
         assertNull(CustomMediaStore.read(context, CustomMediaKind.VIDEO, 55L))
     }
 

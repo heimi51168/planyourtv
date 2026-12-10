@@ -1,10 +1,10 @@
 package app.orchard.tv.policy.media
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import app.orchard.tv.quiz.QuizIntroVideo
 import app.orchard.tv.quiz.QuizIntroVideoEntry
-import com.planyourtv.log.TvLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -53,6 +53,54 @@ data class PolicyQuizIntro(
 }
 
 /**
+ * The owner of the child-mode media selections.
+ *
+ * LOCAL/NONE keeps using the local family roster id exactly as before. CLOUD uses a separate
+ * `cloud:<memberId>` namespace, so neither mode can read or overwrite the other's selections.
+ * [DeviceLegacy] is the pre-V41 device-wide slot; it survives only for the one-shot local
+ * migration and unit tests. [Unavailable] is an explicit "no subject" answer when the active
+ * mode has no identity yet (for example a cloud session whose member has not loaded): reads
+ * show the bundled defaults and writes fail instead of borrowing another namespace.
+ */
+sealed class PolicyMediaSubject {
+    abstract val storageKey: String?
+
+    data class Local(val userId: String) : PolicyMediaSubject() {
+        init {
+            require(userId.isNotBlank()) { "local media subject needs a user id" }
+        }
+
+        override val storageKey: String get() = userId
+    }
+
+    data class Cloud(val memberId: Long) : PolicyMediaSubject() {
+        init {
+            require(memberId > 0L) { "cloud media subject needs a member id" }
+        }
+
+        override val storageKey: String get() = "cloud:$memberId"
+    }
+
+    data object DeviceLegacy : PolicyMediaSubject() {
+        override val storageKey: String? get() = null
+    }
+
+    data object Unavailable : PolicyMediaSubject() {
+        override val storageKey: String? get() = null
+    }
+
+    companion object {
+        fun local(userId: String?): PolicyMediaSubject {
+            val id = userId?.trim().orEmpty()
+            return if (id.isEmpty()) Unavailable else Local(id)
+        }
+
+        fun cloud(memberId: Long?): PolicyMediaSubject =
+            memberId?.takeIf { it > 0L }?.let(::Cloud) ?: Unavailable
+    }
+}
+
+/**
  * The one read/write surface for policy films: official downloads, local
  * uploads and the two role slots.
  *
@@ -63,7 +111,7 @@ data class PolicyQuizIntro(
  * to the Aerial default wallpaper at the call site.
  *
  * The two role slots and the wallpaper sound belong to the active child-mode
- * member: the parent mode and child mode are already separate Aerial surfaces,
+ * subject: the parent mode and child mode are already separate Aerial surfaces,
  * and two children must not inherit each other's wallpaper or quiz intro. The
  * library of files itself stays shared; only the selections are scoped.
  */
@@ -89,20 +137,66 @@ object PolicyVideoLibrary {
     private val officialIdPattern = Regex("official:[a-z0-9-]{1,48}")
 
     /**
-     * The active child member. The product wiring installs this after FamilyHub initializes;
-     * until then (or in unit tests) selections keep using the legacy device-wide keys.
+     * The active child-mode subject. The product wiring installs this after the local roster
+     * and the cloud runtime exist; until then (or in unit tests) selections keep using the
+     * legacy device-wide keys. Production never selects [PolicyMediaSubject.DeviceLegacy].
      */
     @Volatile
-    private var memberScope: () -> String? = { null }
+    private var subjectScope: () -> PolicyMediaSubject = { PolicyMediaSubject.DeviceLegacy }
 
-    internal fun installMemberScope(provider: () -> String?) {
-        memberScope = provider
+    internal fun installSubjectScope(provider: () -> PolicyMediaSubject) {
+        subjectScope = provider
     }
 
-    private fun activeMemberId(): String? =
-        memberScope()?.trim()?.takeIf { it.isNotEmpty() }
+    /** Test/setup compatibility: a null id keeps the pre-V41 device-wide slot. */
+    internal fun installMemberScope(provider: () -> String?) {
+        subjectScope = {
+            val id = provider()?.trim().orEmpty()
+            if (id.isEmpty()) PolicyMediaSubject.DeviceLegacy else PolicyMediaSubject.Local(id)
+        }
+    }
 
-    /** The preference key for one member; the unsuffixed key is the pre-V41 device scope. */
+    internal fun currentSubject(): PolicyMediaSubject = subjectScope()
+
+    /**
+     * Resolves the active subject for a read. Only the local subject runs the one-shot member
+     * migration; a cloud subject must never inherit the local roster's pre-V41 selection.
+     */
+    private fun readSubject(context: Context): PolicyMediaSubject {
+        val subject = subjectScope()
+        if (subject is PolicyMediaSubject.Local) ensureMemberMigrated(context, subject)
+        return subject
+    }
+
+    /**
+     * Readies an explicitly resolved subject before a caller uses the key-based internal API
+     * (the kids-wallpaper service does this). Local subjects run the one-shot migration; a
+     * cloud subject never reads the local roster's keys.
+     */
+    internal fun prepareSubject(context: Context, subject: PolicyMediaSubject) {
+        if (subject is PolicyMediaSubject.Unavailable) return
+        ensureMigrated(context)
+        if (subject is PolicyMediaSubject.Local) ensureMemberMigrated(context, subject)
+    }
+
+    /** A write can only proceed with an explicit subject namespace. */
+    private sealed class WriteSubject {
+        data class Ready(val id: String?) : WriteSubject()
+        data object Unavailable : WriteSubject()
+    }
+
+    private fun writeSubject(context: Context): WriteSubject =
+        when (val subject = subjectScope()) {
+            PolicyMediaSubject.Unavailable -> WriteSubject.Unavailable
+            is PolicyMediaSubject.Local -> {
+                ensureMemberMigrated(context, subject)
+                WriteSubject.Ready(subject.userId)
+            }
+            is PolicyMediaSubject.Cloud -> WriteSubject.Ready(subject.storageKey)
+            PolicyMediaSubject.DeviceLegacy -> WriteSubject.Ready(null)
+        }
+
+    /** The preference key for one subject; the unsuffixed key is the pre-V41 device scope. */
     private fun memberKey(base: String, memberId: String?): String =
         if (memberId.isNullOrEmpty()) base else "$base:$memberId"
 
@@ -149,6 +243,8 @@ object PolicyVideoLibrary {
         data object PlaylistTooLong : EditResult()
         data object PlaylistInvalid : EditResult()
         data object DeleteFailed : EditResult()
+        /** The active mode has no identity yet; nothing was written. */
+        data object SubjectUnavailable : EditResult()
     }
 
     data class LibraryItem(
@@ -204,10 +300,13 @@ object PolicyVideoLibrary {
      * then the legacy keys stay authoritative and nothing is lost.
      */
     @Synchronized
-    private fun ensureMemberMigrated(context: Context) {
+    private fun ensureMemberMigrated(context: Context, subject: PolicyMediaSubject) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getInt(MEMBER_SCHEMA_KEY, 0) >= MEMBER_SCHEMA) return
-        migrateMemberPreferences(context, activeMemberId())
+        // A cloud subject must never inherit the local roster's pre-V41 keys. Leave the marker
+        // untouched until a local subject exists, so the one-shot migration still happens then.
+        if (subject !is PolicyMediaSubject.Local) return
+        migrateMemberPreferences(context, subject.userId)
     }
 
     @Synchronized
@@ -241,36 +340,18 @@ object PolicyVideoLibrary {
         editor.commit()
     }
 
-    private fun memberScopeId(context: Context): String? {
-        ensureMemberMigrated(context)
-        return activeMemberId()
-    }
-
     /**
-     * In CLOUD the execution path reads the hosted snapshot only. Local edits still succeed
-     * (the parent page must not error against a stale tab), but they are not what the child
-     * sees; say so once per write instead of silently pretending the change took effect.
+     * The quiz backdrop for the active child. A cloud subject resolves from its own
+     * `cloud:<memberId>` keys; when the cloud has no active member yet the bundled default is
+     * shown instead of borrowing the local roster's selection.
      */
-    private fun warnLocalWriteInCloud(operation: String) {
-        if (HostedMediaRoute.isCloud()) {
-            TvLog.w("CloudMedia", "local media write in CLOUD op=$operation; execution keeps hosted cache")
+    fun quizIntro(context: Context): PolicyQuizIntro {
+        val subject = readSubject(context)
+        if (subject is PolicyMediaSubject.Unavailable) {
+            return PolicyQuizIntro(visual = null)
         }
+        return quizIntroFor(context, subject.storageKey)
     }
-
-    /**
-     * The quiz backdrop for the active child. In CLOUD the hosted snapshot is the only source:
-     * it carries the visual plus the optional V56 quiz-intro audio, so the local member's custom
-     * audio is never mixed into a hosted plan.
-     */
-    fun quizIntro(context: Context): PolicyQuizIntro =
-        if (HostedMediaRoute.isCloud()) {
-            val snapshot = HostedMediaRoute.snapshot()
-            val audio = snapshot?.quizAudio
-            val enabled = snapshot?.quizAudioEnabled == true && audio != null
-            PolicyQuizIntro(visual = snapshot?.quizSource, audio = audio, audioEnabled = enabled)
-        } else {
-            quizIntroFor(context, memberScopeId(context))
-        }
 
     /** The visual alone, kept for callers that only need the URI/kind. */
     fun quizSource(context: Context): PolicyVideoSource? = quizIntro(context).visual
@@ -298,17 +379,16 @@ object PolicyVideoLibrary {
      * items.
      */
     fun lockSelection(context: Context): PolicyWallpaperSelection {
-        val cloud = HostedMediaRoute.isCloud()
-        val selection = if (cloud) {
-            HostedMediaRoute.snapshot()?.selection
-                ?: PolicyWallpaperSelection(emptyList(), HOSTED_WALLPAPER_INTERVAL_MS)
+        val subject = readSubject(context)
+        val selection = if (subject is PolicyMediaSubject.Unavailable) {
+            PolicyWallpaperSelection(emptyList(), WALLPAPER_DEFAULT_INTERVAL_MS)
         } else {
-            lockSelectionFor(context, memberScopeId(context))
+            lockSelectionFor(context, subject.storageKey)
         }
         if (PolicyFlowTrace.enabled()) {
             PolicyFlowTrace.event(
                 "wallpaper.ui.read",
-                "cloud" to cloud,
+                "cloud" to (subject is PolicyMediaSubject.Cloud),
                 "items" to selection.items.size,
                 "ids" to selection.items.joinToString(",") { it.id },
             )
@@ -344,23 +424,17 @@ object PolicyVideoLibrary {
      * this to decide whether they own the wallpaper; the picture then falls back to Aerial's
      * default rather than to the owner's Home wallpaper.
      */
-    internal fun lockRoleId(context: Context): String? =
-        if (HostedMediaRoute.isCloud()) {
-            HostedMediaRoute.snapshot()?.lockRoleId ?: HostedMediaRoute.NONE_ID
-        } else {
-            lockPlaylistIdsFor(context, memberScopeId(context)).firstOrNull()
-        }
+    internal fun lockRoleId(context: Context): String? {
+        val subject = readSubject(context)
+        if (subject is PolicyMediaSubject.Unavailable) return null
+        return lockPlaylistIdsFor(context, subject.storageKey).firstOrNull()
+    }
 
-    fun source(context: Context, role: PolicyVideoRole): PolicyVideoSource? =
-        if (HostedMediaRoute.isCloud()) {
-            if (role == PolicyVideoRole.LOCK_WALLPAPER) {
-                lockSelection(context).items.firstOrNull()?.source
-            } else {
-                quizSource(context)
-            }
-        } else {
-            sourceFor(context, role, memberScopeId(context))
-        }
+    fun source(context: Context, role: PolicyVideoRole): PolicyVideoSource? {
+        val subject = readSubject(context)
+        if (subject is PolicyMediaSubject.Unavailable) return null
+        return sourceFor(context, role, subject.storageKey)
+    }
 
     private fun sourceFor(
         context: Context,
@@ -412,8 +486,11 @@ object PolicyVideoLibrary {
      * Selecting a single lock item replaces any rotation: the old page's picker and the TV's
      * quick choice both mean "show this one wallpaper".
      */
-    fun select(context: Context, roles: Set<PolicyVideoRole>, id: String?): EditResult =
-        selectFor(context, roles, id, memberScopeId(context))
+    fun select(context: Context, roles: Set<PolicyVideoRole>, id: String?): EditResult {
+        val subject = writeSubject(context)
+        if (subject !is WriteSubject.Ready) return EditResult.SubjectUnavailable
+        return selectFor(context, roles, id, subject.id)
+    }
 
     internal fun selectFor(
         context: Context,
@@ -422,7 +499,6 @@ object PolicyVideoLibrary {
         memberId: String?,
     ): EditResult {
         if (roles.isEmpty()) return EditResult.RoleInvalid
-        warnLocalWriteInCloud("select")
         ensureMigrated(context)
         val target = id?.trim().orEmpty()
         if (target.isEmpty()) {
@@ -458,8 +534,11 @@ object PolicyVideoLibrary {
      * an empty [ids] clears it back to the bundled default. The first item also becomes the
      * legacy `lock_id`, so builds from before the rotation still show one of the chosen pictures.
      */
-    fun saveLockPlaylist(context: Context, ids: List<String>, intervalMs: Long): EditResult =
-        saveLockPlaylistFor(context, ids, intervalMs, memberScopeId(context))
+    fun saveLockPlaylist(context: Context, ids: List<String>, intervalMs: Long): EditResult {
+        val subject = writeSubject(context)
+        if (subject !is WriteSubject.Ready) return EditResult.SubjectUnavailable
+        return saveLockPlaylistFor(context, ids, intervalMs, subject.id)
+    }
 
     internal fun saveLockPlaylistFor(
         context: Context,
@@ -467,7 +546,6 @@ object PolicyVideoLibrary {
         intervalMs: Long,
         memberId: String?,
     ): EditResult {
-        warnLocalWriteInCloud("saveLockPlaylist")
         ensureMigrated(context)
         val normalized = ids.map { it.trim() }
         if (normalized.size > WALLPAPER_MAX_ITEMS) return EditResult.PlaylistTooLong
@@ -509,14 +587,11 @@ object PolicyVideoLibrary {
         intervalMs: Long,
         sound: Boolean,
         audioId: String?,
-    ): EditResult = saveLockConfigFor(
-        context,
-        ids,
-        intervalMs,
-        sound,
-        audioId,
-        memberScopeId(context),
-    )
+    ): EditResult {
+        val subject = writeSubject(context)
+        if (subject !is WriteSubject.Ready) return EditResult.SubjectUnavailable
+        return saveLockConfigFor(context, ids, intervalMs, sound, audioId, subject.id)
+    }
 
     internal fun saveLockConfigFor(
         context: Context,
@@ -526,7 +601,6 @@ object PolicyVideoLibrary {
         audioId: String?,
         memberId: String?,
     ): EditResult {
-        warnLocalWriteInCloud("saveLockConfig")
         ensureMigrated(context)
         val normalized = ids.map { it.trim() }
         if (normalized.size > WALLPAPER_MAX_ITEMS) return EditResult.PlaylistTooLong
@@ -585,7 +659,11 @@ object PolicyVideoLibrary {
         id: String?,
         audioEnabled: Boolean,
         audioId: String?,
-    ): EditResult = saveQuizIntroFor(context, id, audioEnabled, audioId, memberScopeId(context))
+    ): EditResult {
+        val subject = writeSubject(context)
+        if (subject !is WriteSubject.Ready) return EditResult.SubjectUnavailable
+        return saveQuizIntroFor(context, id, audioEnabled, audioId, subject.id)
+    }
 
     internal fun saveQuizIntroFor(
         context: Context,
@@ -594,7 +672,6 @@ object PolicyVideoLibrary {
         audioId: String?,
         memberId: String?,
     ): EditResult {
-        warnLocalWriteInCloud("saveQuizIntro")
         ensureMigrated(context)
         val visualId = id?.trim().orEmpty()
         if (visualId.isNotEmpty()) {
@@ -672,7 +749,6 @@ object PolicyVideoLibrary {
 
     /** Deletes a local copy/upload and clears every role that pointed at it, for every member. */
     fun delete(context: Context, id: String): EditResult {
-        warnLocalWriteInCloud("deleteLocal")
         if (!officialIdPattern.matches(id) && !localIdPattern.matches(id)) {
             return EditResult.NotFound
         }
@@ -728,63 +804,148 @@ object PolicyVideoLibrary {
             else -> QuizIntroVideo.delete(context, id)
         }
         if (!deleted) {
-            val restore = prefs.edit()
-            before.forEach { (key, value) ->
-                when (value) {
-                    null -> restore.remove(key)
-                    is String -> restore.putString(key, value)
-                    is Boolean -> restore.putBoolean(key, value)
-                    is Int -> restore.putInt(key, value)
-                    is Long -> restore.putLong(key, value)
-                    is Float -> restore.putFloat(key, value)
-                    is Set<*> -> restore.putStringSet(
-                        key,
-                        value.filterIsInstance<String>().toSet(),
-                    )
-                    else -> Unit
-                }
-            }
-            restore.commit()
+            restorePreferences(prefs, before)
             return EditResult.DeleteFailed
         }
         OfficialMediaDownloader.forget(id)
         return EditResult.Ok
     }
 
+    private fun restorePreferences(prefs: SharedPreferences, before: Map<String, Any?>) {
+        val restore = prefs.edit()
+        before.forEach { (key, value) ->
+            when (value) {
+                null -> restore.remove(key)
+                is String -> restore.putString(key, value)
+                is Boolean -> restore.putBoolean(key, value)
+                is Int -> restore.putInt(key, value)
+                is Long -> restore.putLong(key, value)
+                is Float -> restore.putFloat(key, value)
+                is Set<*> -> restore.putStringSet(
+                    key,
+                    value.filterIsInstance<String>().toSet(),
+                )
+                else -> Unit
+            }
+        }
+        restore.commit()
+    }
+
     /**
-     * A downloaded official picture is a complete local file, so local mode can use it in
-     * either role: the manifest offers cloud pictures as wallpapers only, but the quiz intro
-     * renders a still locally. Hosted plans remain video-only and never read this capability.
+     * Deletes [id] for one subject only. Every role and rotation entry that belongs to
+     * [subject] is cleared; other subjects keep their selections. The shared file is removed
+     * only when no other subject still points at it, so deleting one child's wallpaper cannot
+     * break a sibling's rotation or intro.
+     *
+     * The kids-wallpaper service must use this instead of [delete], which is the parent
+     * center's device-wide operation.
      */
-    private fun downloadedCapabilityRoles(local: OfficialMediaLocal): Set<PolicyVideoRole> =
-        when {
-            local.item.kind == PolicyMediaKind.IMAGE -> PolicyVideoRole.entries.toSet()
-            local.item.roles.isNotEmpty() -> local.item.roles
-            else -> PolicyVideoRole.entries.toSet()
+    internal fun deleteForSubject(
+        context: Context,
+        subject: PolicyMediaSubject,
+        id: String,
+    ): EditResult {
+        if (subject is PolicyMediaSubject.Unavailable) return EditResult.SubjectUnavailable
+        if (!officialIdPattern.matches(id) && !localIdPattern.matches(id)) {
+            return EditResult.NotFound
+        }
+        val active = OfficialMediaDownloader.progress(id)
+        if (active?.state == OfficialMediaDownloader.STATE_DOWNLOADING ||
+            active?.state == OfficialMediaDownloader.STATE_VERIFYING
+        ) {
+            return EditResult.Busy
+        }
+        prepareSubject(context, subject)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = subject.storageKey
+        val ownKeys = HashSet<String>()
+        PolicyVideoRole.entries.forEach { ownKeys += memberKey(it.prefKey, key) }
+        ownKeys += memberKey(LOCK_PLAYLIST_KEY, key)
+
+        val before = mutableMapOf<String, Any?>()
+        val editor = prefs.edit()
+        PolicyVideoRole.entries.forEach { role ->
+            val roleKey = memberKey(role.prefKey, key)
+            val value = prefs.getString(roleKey, null)
+            if (value == id) {
+                before[roleKey] = value
+                editor.remove(roleKey)
+            }
+        }
+        val playlistKey = memberKey(LOCK_PLAYLIST_KEY, key)
+        val rawPlaylist = prefs.getString(playlistKey, null)
+        val stored = readPlaylist(rawPlaylist)
+        if (stored != null && id in stored.ids) {
+            before[playlistKey] = rawPlaylist
+            val remaining = stored.ids.filterNot { it == id }
+            val lockKey = memberKey(PolicyVideoRole.LOCK_WALLPAPER.prefKey, key)
+            if (remaining.isEmpty()) {
+                editor.remove(playlistKey)
+                if (prefs.getString(lockKey, null) == id) {
+                    before[lockKey] = prefs.getString(lockKey, null)
+                    editor.remove(lockKey)
+                }
+            } else {
+                editor.putString(playlistKey, encodePlaylist(remaining, stored.intervalMs))
+                before.putIfAbsent(lockKey, prefs.getString(lockKey, null))
+                editor.putString(lockKey, remaining.first())
+            }
         }
 
+        val playable = isPlayable(context, id)
+        if (before.isEmpty() && !playable) return EditResult.NotFound
+        if (!editor.commit()) return EditResult.DeleteFailed
+        if (fileReferencedByOtherSubject(prefs, id, ownKeys)) return EditResult.Ok
+        if (!playable) {
+            OfficialMediaDownloader.forget(id)
+            return EditResult.Ok
+        }
+        val deleted = when {
+            officialIdPattern.matches(id) -> OfficialMediaStore.delete(context, id)
+            else -> QuizIntroVideo.delete(context, id)
+        }
+        if (!deleted) {
+            restorePreferences(prefs, before)
+            return EditResult.DeleteFailed
+        }
+        OfficialMediaDownloader.forget(id)
+        return EditResult.Ok
+    }
+
+    /** A role or rotation in a namespace other than [ownKeys] still points at [id]. */
+    private fun fileReferencedByOtherSubject(
+        prefs: SharedPreferences,
+        id: String,
+        ownKeys: Set<String>,
+    ): Boolean = prefs.all.any { (key, value) ->
+        if (key in ownKeys) return@any false
+        when {
+            PolicyVideoRole.entries.any { isRoleKey(key, it) } -> value == id
+            isLockPlaylistKey(key) ->
+                value is String && readPlaylist(value)?.ids?.contains(id) == true
+            else -> false
+        }
+    }
+
+    /**
+     * Every material the library knows can fill either role: the quiz intro and the wallpaper
+     * accept the same films and pictures (2026-12-10 product decision; there is no length or
+     * byte cap beyond the wallpaper's own). Local uploads passed this device's decoder checks
+     * and official media passed the catalogue's publish checks, so the catalogue's `roles`
+     * field stays a catalogue fact and no longer gates the slots on this device.
+     */
     fun capabilityRoles(context: Context, id: String): Set<PolicyVideoRole> = when {
         localIdPattern.matches(id) -> {
             val upload = QuizIntroVideo.all(context).firstOrNull { it.id == id }
-            // Every locally stored item can fill either role: the upload path already checked
-            // it against this TV's decoders, and the quiz player renders both films and the
-            // still picture. Hosted/cloud media keeps its own video-only contract.
             when (upload?.kind) {
                 PolicyMediaKind.IMAGE, PolicyMediaKind.VIDEO -> PolicyVideoRole.entries.toSet()
                 null -> emptySet()
             }
         }
         officialIdPattern.matches(id) -> {
-            val catalog = OfficialMediaCatalog.find(context, id)
-            val installed = OfficialMediaStore.read(context, id)
-            when {
-                // Check the downloaded file first: the manifest's image roles are lock-only.
-                installed?.item?.kind == PolicyMediaKind.IMAGE ->
-                    downloadedCapabilityRoles(installed)
-                catalog != null -> catalog.roles
-                installed != null -> downloadedCapabilityRoles(installed)
-                else -> emptySet()
-            }
+            val known = OfficialMediaCatalog.find(context, id) != null ||
+                OfficialMediaStore.read(context, id) != null
+            if (known) PolicyVideoRole.entries.toSet() else emptySet()
         }
         else -> emptySet()
     }
@@ -797,9 +958,29 @@ object PolicyVideoLibrary {
         // request. Music is fetched only when the BGM picker asks, so merely opening the
         // parent center never contacts the audio host.
         autoRefreshAudioCatalog: Boolean = false,
+    ): JSONObject = snapshotFor(
+        context,
+        readSubject(context),
+        autoRefreshCatalog,
+        autoRefreshAudioCatalog,
+    )
+
+    /**
+     * Snapshot for one explicit subject. The kids-wallpaper service resolves its own subject
+     * and must use this overload; [PolicyMediaSubject.Unavailable] is rejected instead of
+     * silently reading the legacy device-wide keys.
+     */
+    internal fun snapshotFor(
+        context: Context,
+        subject: PolicyMediaSubject,
+        autoRefreshCatalog: Boolean = true,
+        autoRefreshAudioCatalog: Boolean = false,
     ): JSONObject {
-        ensureMigrated(context)
-        val memberId = memberScopeId(context)
+        require(subject !is PolicyMediaSubject.Unavailable) {
+            "media subject unavailable"
+        }
+        prepareSubject(context, subject)
+        val memberId = subject.storageKey
         val lockIds = lockPlaylistIdsFor(context, memberId)
         val roles = PolicyVideoRole.entries.associateWith { role ->
             if (role == PolicyVideoRole.LOCK_WALLPAPER) lockIds.firstOrNull()
@@ -843,13 +1024,8 @@ object PolicyVideoLibrary {
                 catalog = item,
                 local = local,
                 upload = null,
-                // The catalogue's still pictures are cloud wallpapers only. Once downloaded,
-                // the local file can also open the quiz, so tell the parent page that.
-                capabilityRoles = if (local != null && local.item.kind == PolicyMediaKind.IMAGE) {
-                    downloadedCapabilityRoles(local)
-                } else {
-                    item.roles
-                },
+                // Either role accepts the same material; the page shows no per-role gate.
+                capabilityRoles = PolicyVideoRole.entries.toSet(),
                 hasAudio = item.hasAudio,
             )
         }
@@ -879,7 +1055,7 @@ object PolicyVideoLibrary {
                     catalog = null,
                     local = local,
                     upload = null,
-                    capabilityRoles = downloadedCapabilityRoles(local),
+                    capabilityRoles = PolicyVideoRole.entries.toSet(),
                     hasAudio = local.item.hasAudio,
                 )
             }
@@ -1082,22 +1258,18 @@ object PolicyVideoLibrary {
 
     /** Whether video sound is enabled and some item in the active member's rotation can supply it. */
     fun lockSound(context: Context): Boolean {
-        if (HostedMediaRoute.isCloud()) {
-            val snapshot = HostedMediaRoute.snapshot() ?: return false
-            return snapshot.sound && snapshot.selection.items.any { it.source.hasAudio }
-        }
-        val memberId = memberScopeId(context)
-        return lockSoundPreference(context, memberId) &&
-            lockSelectionFor(context, memberId).items.any { it.source.hasAudio }
+        val subject = readSubject(context)
+        if (subject is PolicyMediaSubject.Unavailable) return false
+        return lockSoundPreference(context, subject.storageKey) &&
+            lockSelectionFor(context, subject.storageKey).items.any { it.source.hasAudio }
     }
 
     /** The member's stored switch, independent of whether the current item has audio. */
-    fun lockSoundPreference(context: Context): Boolean =
-        if (HostedMediaRoute.isCloud()) {
-            HostedMediaRoute.snapshot()?.sound ?: false
-        } else {
-            lockSoundPreference(context, memberScopeId(context))
-        }
+    fun lockSoundPreference(context: Context): Boolean {
+        val subject = readSubject(context)
+        if (subject is PolicyMediaSubject.Unavailable) return false
+        return lockSoundPreference(context, subject.storageKey)
+    }
 
     internal fun lockSoundPreference(context: Context, memberId: String?): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -1109,11 +1281,13 @@ object PolicyVideoLibrary {
      * a decodable audio track or a selected background track; the caller maps `false` to
      * `MEDIA_SOUND_UNAVAILABLE`.
      */
-    fun setLockSound(context: Context, enabled: Boolean): Boolean =
-        setLockSound(context, enabled, memberScopeId(context))
+    fun setLockSound(context: Context, enabled: Boolean): Boolean {
+        val subject = writeSubject(context)
+        if (subject !is WriteSubject.Ready) return false
+        return setLockSound(context, enabled, subject.id)
+    }
 
     internal fun setLockSound(context: Context, enabled: Boolean, memberId: String?): Boolean {
-        warnLocalWriteInCloud("setLockSound")
         if (enabled &&
             lockSelectionFor(context, memberId).items.none { it.source.hasAudio } &&
             lockAudioFor(context, memberId) == null
@@ -1132,19 +1306,9 @@ object PolicyVideoLibrary {
      * soundtrack's own availability.
      */
     fun lockAudio(context: Context): PolicyAudioEntry? {
-        if (!HostedMediaRoute.isCloud()) return lockAudioFor(context, memberScopeId(context))
-        // V54: the cloud selection is part of the hosted manifest. A missing or truncated
-        // file is reported and produces no music; it is never replaced by a local track.
-        val audio = HostedMediaRoute.snapshot()?.audio ?: return null
-        if (!audio.file.isFile || audio.file.length() <= 0L) {
-            TvLog.e("CloudMedia", "background music file missing id=${audio.id}")
-            return null
-        }
-        if (audio.sizeBytes > 0L && audio.file.length() != audio.sizeBytes) {
-            TvLog.e("CloudMedia", "background music size mismatch id=${audio.id}")
-            return null
-        }
-        return audio
+        val subject = readSubject(context)
+        if (subject is PolicyMediaSubject.Unavailable) return null
+        return lockAudioFor(context, subject.storageKey)
     }
 
     internal fun lockAudioFor(context: Context, memberId: String?): PolicyAudioEntry? {
@@ -1157,15 +1321,17 @@ object PolicyVideoLibrary {
     }
 
     /** Selects one local track for the active member; an empty id removes the background music. */
-    fun selectLockAudio(context: Context, id: String?): EditResult =
-        selectLockAudioFor(context, id, memberScopeId(context))
+    fun selectLockAudio(context: Context, id: String?): EditResult {
+        val subject = writeSubject(context)
+        if (subject !is WriteSubject.Ready) return EditResult.SubjectUnavailable
+        return selectLockAudioFor(context, id, subject.id)
+    }
 
     internal fun selectLockAudioFor(
         context: Context,
         id: String?,
         memberId: String?,
     ): EditResult {
-        warnLocalWriteInCloud("selectLockAudio")
         val target = id?.trim().orEmpty()
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         val key = memberKey(LOCK_AUDIO_KEY, memberId)
@@ -1228,6 +1394,76 @@ object PolicyVideoLibrary {
             return EditResult.DeleteFailed
         }
         return EditResult.Ok
+    }
+
+    /**
+     * Deletes a track for one subject only. The subject's background-music and quiz-audio
+     * selections are cleared; other subjects keep theirs. The shared file is removed only
+     * when no other subject still selects it.
+     */
+    internal fun deleteAudioForSubject(
+        context: Context,
+        subject: PolicyMediaSubject,
+        id: String,
+    ): EditResult {
+        if (subject is PolicyMediaSubject.Unavailable) return EditResult.SubjectUnavailable
+        val target = id.trim()
+        if (!PolicyAudioLibrary.isAudioId(target)) return EditResult.NotFound
+        prepareSubject(context, subject)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = subject.storageKey
+        val backgroundKey = memberKey(LOCK_AUDIO_KEY, key)
+        val quizKey = memberKey(QUIZ_AUDIO_KEY, key)
+        val quizEnabledKey = memberKey(QUIZ_AUDIO_ENABLED_KEY, key)
+        val ownKeys = setOf(backgroundKey, quizKey, quizEnabledKey)
+
+        val selected = mutableMapOf<String, String>()
+        val quizAudioEnabled = mutableMapOf<String, Boolean>()
+        val editor = prefs.edit()
+        if (prefs.getString(backgroundKey, null) == target) {
+            selected[backgroundKey] = target
+            editor.remove(backgroundKey)
+        }
+        if (prefs.getString(quizKey, null) == target) {
+            selected[quizKey] = target
+            editor.remove(quizKey)
+            // A quiz intro whose custom audio was deleted must come back with the switch off;
+            // the visual then falls back to its own soundtrack or silence.
+            if (prefs.contains(quizEnabledKey)) {
+                quizAudioEnabled[quizEnabledKey] = prefs.getBoolean(quizEnabledKey, false)
+            }
+            editor.remove(quizEnabledKey)
+        }
+        val exists = PolicyAudioLibrary.entry(context, target) != null
+        if (!exists && selected.isEmpty()) return EditResult.NotFound
+        if (!editor.commit()) return EditResult.DeleteFailed
+        if (audioReferencedByOtherSubject(prefs, target, ownKeys)) return EditResult.Ok
+        val deleted = if (!exists) {
+            true
+        } else if (PolicyAudioLibrary.isOfficialId(target)) {
+            // Delete only the downloaded copy; the cloud catalogue is read-only and stays
+            // available to another member or a later re-download.
+            OfficialAudioDownloader.forget(target)
+            OfficialAudioStore.delete(context, target)
+        } else {
+            PolicyAudioLibrary.delete(context, target)
+        }
+        if (!deleted) {
+            val restore = prefs.edit()
+            selected.forEach { (selectionKey, value) -> restore.putString(selectionKey, value) }
+            quizAudioEnabled.forEach { (enabledKey, value) -> restore.putBoolean(enabledKey, value) }
+            restore.commit()
+            return EditResult.DeleteFailed
+        }
+        return EditResult.Ok
+    }
+
+    private fun audioReferencedByOtherSubject(
+        prefs: SharedPreferences,
+        id: String,
+        ownKeys: Set<String>,
+    ): Boolean = prefs.all.any { (key, value) ->
+        key !in ownKeys && isAudioSelectionKey(key) && value == id
     }
 
     /** The picker's cloud rows, with the same download/verification state as a wallpaper. */
@@ -1322,7 +1558,7 @@ object PolicyVideoLibrary {
             localIdPattern.matches(id) -> QuizIntroVideo.posterOf(context, id)
             else -> null
         } ?: return null
-        // A picture is its own cover, so this route serves 1920x1080 JPEGs as well as the much
+        // A picture is its own cover, so this route serves full-frame JPEGs as well as the much
         // smaller video poster. The page still fetches it with the editor header and blobs it.
         if (file.length() !in 1..PolicyImageValidation.MAX_STORED_BYTES) return null
         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null

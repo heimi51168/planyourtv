@@ -17,6 +17,9 @@ import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
+import app.orchard.tv.BuildConfig
+import com.planyourtv.web.KidsWallAdmin
+import com.planyourtv.web.TvDisplayName
 import com.planyourtv.web.ParentWebAdmin
 import com.planyourtv.web.QuizWebAdmin
 import app.orchard.tv.settings.AerialSettings
@@ -77,6 +80,10 @@ class PhoneServer private constructor(
         if (isTrackedParentPath(path) && !isLoopbackHost(session.remoteIpAddress)) {
             lastParentAccessAt = System.currentTimeMillis()
         }
+        // The children wallpaper service is deliberately independent of the parent center: it
+        // has its own per-scan session and no parent PIN, so it must be dispatched before the
+        // parent pages and before the kids-mode PIN gate below.
+        KidsWallAdmin.handle(context, session, path)?.let { return it }
         // The quiz page has its own one-time pairing secret and parent PIN; it is
         // not the general wallpaper page and cannot change any other setting.
         ParentWebAdmin.handle(context, session, path)?.let { return it }
@@ -112,6 +119,10 @@ class PhoneServer private constructor(
                     json(state().put("saved", can))
                 }
                 path == "/api/state" -> json(state())
+                // What the parent shell may know about this TV after the QR is gone. Read-only
+                // and free of any setting; a TV built before this route answers 404 and the
+                // shell keeps its own default name.
+                session.method == Method.GET && path == "/api/tv-info" -> json(tvInfo())
                 path == "/api/diagnostics" -> text(Response.Status.OK, Diagnostics.report(context))
                 path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
                 session.method == Method.POST && path == "/api/wallpaper" -> {
@@ -192,20 +203,31 @@ class PhoneServer private constructor(
                 session.method == Method.POST && path == "/api/source/pin" -> {
                     val f = form(session)
                     val id = f["id"].orEmpty()
-                    val pin = AppCatalog.pinSource
-                    val known = AppCatalog.sources.any { it.id == id }
-                    if (known && pin != null) runBlocking(Dispatchers.Main) { pin(id, f["pinned"] == "1") }
-                    json(state().put("saved", known && pin != null))
+                    val pinned = f["pinned"] == "1"
+                    // Read the known source and apply the move in one main-thread step: a member
+                    // switch must not leave the validation on the outgoing layout.
+                    val saved = runBlocking(Dispatchers.Main) {
+                        val pin = AppCatalog.pinSource ?: return@runBlocking false
+                        if (AppCatalog.sources.none { it.id == id }) return@runBlocking false
+                        pin(id, pinned)
+                        true
+                    }
+                    json(state().put("saved", saved))
                 }
                 session.method == Method.POST && path == "/api/folder/name" -> {
                     val f = form(session)
                     val id = f["id"].orEmpty()
                     val name = f["name"].orEmpty().trim().take(FOLDER_NAME_MAX)
-                    val rename = AppCatalog.renameFolder
-                    val known = AppCatalog.folders.any { it.folder?.id == id }
-                    // On the main thread before answering, so the state sent back has the new name.
-                    if (known && name.isNotEmpty() && rename != null) runBlocking(Dispatchers.Main) { rename(id, name) }
-                    json(state().put("saved", known && name.isNotEmpty() && rename != null))
+                    // Folder ids repeat in each member's store; validate and rename atomically
+                    // against the layout that is active now, not the one the page was drawn on.
+                    val saved = runBlocking(Dispatchers.Main) {
+                        val rename = AppCatalog.renameFolder ?: return@runBlocking false
+                        val known = AppCatalog.folders.any { it.folder?.id == id }
+                        if (!known || name.isEmpty()) return@runBlocking false
+                        rename(id, name)
+                        true
+                    }
+                    json(state().put("saved", saved))
                 }
                 path == "/api/library/all" -> json(libraryCatalog())
                 session.method == Method.POST && path == "/api/icon/pick" -> {
@@ -266,8 +288,9 @@ class PhoneServer private constructor(
     /**
      * The TV's own check that the parent route answers. A raw socket is deliberate: targetSdk 34
      * blocks cleartext HTTP for java.net.HttpURLConnection except for configured domains, and
-     * adding a loopback exception to the network security config would weaken the whole app for
-     * this one probe. The Host header is required by ParentWebAdmin's same-origin check.
+     * the TV build has no loopback exception (only the phone flavor does, for its in-app
+     * wallpaper WebView); a one-shot GET needs none of HttpURLConnection's machinery anyway.
+     * The Host header is required by ParentWebAdmin's same-origin check.
      */
     internal fun probeParentWeb(): Boolean = runCatching {
         val port = listeningPort
@@ -289,6 +312,13 @@ class PhoneServer private constructor(
 
     private fun page(): String = context.assets.open("web/index.html").bufferedReader().use { it.readText() }
         .replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
+
+    /** The TV's name for the parent shell, plus plain device facts; never any setting. */
+    private fun tvInfo(): JSONObject = JSONObject()
+        .put("name", TvDisplayName.of(context))
+        .put("manufacturer", Build.MANUFACTURER?.trim().orEmpty())
+        .put("model", Build.MODEL?.trim().orEmpty())
+        .put("appVersion", BuildConfig.VERSION_NAME)
 
     /** The page behind Status Check's QR: the standard install command and an AI-agent prompt. */
     private fun setupPage(): String = context.assets.open("web/setup.html").bufferedReader().use { it.readText() }
@@ -398,23 +428,36 @@ class PhoneServer private constructor(
      * answering, so the state sent back shows it.
      */
     private fun layout(f: Map<String, String>): Response {
-        val ops = AppCatalog.layout ?: return json(state().put("saved", false))
         val key = f["key"].orEmpty()
         val target = f["target"].orEmpty()
         val folder = f["folder"].orEmpty()
-        val known = (AppCatalog.home + AppCatalog.folderApps.values.flatten() + AppCatalog.hiddenApps).map { it.key }.toSet()
-        val step: (() -> Unit)? = when (f["op"]) {
-            "move" -> if (key in known && target in known) ({ ops.move(key, target) }) else null
-            "movein" -> if (key in known && target in known) ({ ops.moveInFolder(key, target) }) else null
-            "hide" -> if (key in known) ({ ops.hide(key) }) else null
-            "unhide" -> if (key in known && !AerialSettings.locked) ({ ops.unhide(key) }) else null
-            "folder" -> if (key in known && !key.startsWith(FOLDER_KEY_PREFIX)) ({ ops.toFolder(key, folder.ifEmpty { null }) }) else null
-            "unfolder" -> if (key in known) ({ ops.outOfFolder(key) }) else null
-            "ungroup" -> if (folder in AppCatalog.folderApps) ({ ops.ungroup(folder) }) else null
-            else -> null
+        // Validate and apply in one main-thread step. The phone page follows the TV's current
+        // environment, and the layout scope changes only while Home arranges on this thread;
+        // splitting the two would let a page drawn on the old member write the new member's
+        // store when a switch lands in between.
+        val saved = runBlocking(Dispatchers.Main) {
+            val ops = AppCatalog.layout ?: return@runBlocking false
+            val known = (AppCatalog.home + AppCatalog.folderApps.values.flatten() + AppCatalog.hiddenApps)
+                .map { it.key }
+                .toSet()
+            val step: (() -> Unit)? = when (f["op"]) {
+                "move" -> if (key in known && target in known) ({ ops.move(key, target) }) else null
+                "movein" -> if (key in known && target in known) ({ ops.moveInFolder(key, target) }) else null
+                "hide" -> if (key in known) ({ ops.hide(key) }) else null
+                "unhide" -> if (key in known && !AerialSettings.locked) ({ ops.unhide(key) }) else null
+                "folder" -> if (key in known && !key.startsWith(FOLDER_KEY_PREFIX)) ({ ops.toFolder(key, folder.ifEmpty { null }) }) else null
+                "unfolder" -> if (key in known) ({ ops.outOfFolder(key) }) else null
+                "ungroup" -> if (folder in AppCatalog.folderApps) ({ ops.ungroup(folder) }) else null
+                else -> null
+            }
+            if (step != null) {
+                step()
+                true
+            } else {
+                false
+            }
         }
-        if (step != null) runBlocking(Dispatchers.Main) { step() }
-        return json(state().put("saved", step != null))
+        return json(state().put("saved", saved))
     }
 
     /** An app on the TV or a pinned input: the only tiles a picture may be sent for. */
@@ -648,6 +691,8 @@ class PhoneServer private constructor(
         private const val PREFS = "phone_page"
         private const val PORT_KEY = "port"
         private const val LOOPBACK = "127.0.0.1"
+        /** Marks the page as embedded in the phone app's WebView (no browser back button). */
+        private const val EMBED_FRAGMENT = "#embed=phone"
         private const val PROBE_TIMEOUT_MS = 1_200
         /** Enough for a batch of phone photos at full size. */
         private const val MAX_UPLOAD = 200L * 1024 * 1024
@@ -703,6 +748,49 @@ class PhoneServer private constructor(
             val port = server.listeningPort
             if (port !in 1..65535) return null
             return "http://$ip:$port/${server.token}/"
+        }
+
+        /** Why the kids wallpaper page could or could not be opened from the TV. */
+        sealed class KidsWallLink {
+            data class Ready(val url: String) : KidsWallLink()
+            data object NoSubject : KidsWallLink()
+            data object NoNetwork : KidsWallLink()
+            data object ServerUnavailable : KidsWallLink()
+        }
+
+        /**
+         * Opens a fresh session for the TV's current child and returns the QR link to it.
+         *
+         * Call from an IO thread: it may bind the phone-page port and reach the network state.
+         * The session binds to that child for its whole life, so switching users on the TV does
+         * not retarget a page a phone already has open; scanning again opens another session.
+         */
+        fun kidsWallLink(context: Context): KidsWallLink {
+            val app = context.applicationContext
+            val ip = lanAddress(app) ?: return KidsWallLink.NoNetwork
+            return kidsWallLinkAt(app, ip)
+        }
+
+        /**
+         * The same page over loopback, for the phone app's own WebView. It is the device itself
+         * asking, so no LAN address is needed; the phone flavor's network security config allows
+         * cleartext to 127.0.0.1. The fragment marks the page as embedded so its bar draws a
+         * back button that asks the activity to close. Call from an IO thread, as for
+         * [kidsWallLink].
+         */
+        fun kidsWallLoopbackLink(context: Context): KidsWallLink =
+            kidsWallLinkAt(context.applicationContext, LOOPBACK, EMBED_FRAGMENT)
+
+        private fun kidsWallLinkAt(app: Context, host: String, fragment: String = ""): KidsWallLink {
+            val server = listen(app) ?: return KidsWallLink.ServerUnavailable
+            val port = server.listeningPort
+            if (port !in 1..65535) return KidsWallLink.ServerUnavailable
+            return when (val created = KidsWallAdmin.createSession()) {
+                is KidsWallAdmin.CreateResult.Ok ->
+                    KidsWallLink.Ready("http://$host:$port/${server.token}/kidswall/${created.sessionId}/$fragment")
+                KidsWallAdmin.CreateResult.Unsupported -> KidsWallLink.ServerUnavailable
+                KidsWallAdmin.CreateResult.NoSubject -> KidsWallLink.NoSubject
+            }
         }
 
         /**

@@ -2,6 +2,8 @@ package app.orchard.tv.ui.policy
 
 import com.planyourtv.quiz.*
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,35 +11,55 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
 import com.planyourtv.quiz.QuizRuntime
 import app.orchard.tv.system.Sounds
+import app.orchard.tv.ui.theme.Glyph
+import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -45,6 +67,8 @@ import com.planyourtv.policy.quiz.QuizAnswerScope
 import com.planyourtv.policy.quiz.QuizCurriculum
 import com.planyourtv.policy.quiz.QuizUnitCatalog
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * The scope preview shown on the round-start film. It repeats the parent's
@@ -114,6 +138,11 @@ internal fun QuizLevelWheel(
     onStart: (() -> Unit)? = null,
     /** Shows the preparing state in the hint while a touch start is in flight. */
     busy: Boolean = false,
+    /**
+     * Capability note above the level header (cloud TV): read-aloud levels are
+     * withheld by QB, so the child never sees them. Null hides the row entirely.
+     */
+    notice: String? = null,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val selected = levels.getOrNull(selectedIndex)
@@ -124,6 +153,22 @@ internal fun QuizLevelWheel(
             .background(Palette.Fill)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
+        if (notice != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlyphIcon(Glyph.Info, Palette.SecondaryLabel, 13.dp)
+                Spacer(Modifier.width(6.dp))
+                BasicText(
+                    notice,
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -336,6 +381,423 @@ private val QuizLevelRowHeight = 30.dp
 private val QuizLevelWheelHeight = QuizLevelRowHeight * 3
 private val QuizLevelPillHeight = 30.dp
 
+/**
+ * PHONE-SEAM: the touch replacement for [QuizLevelWheel]. The 30dp TV rows are below the
+ * Android touch-target minimum, and selection and start shared the same tiny centre row, so
+ * a child aiming at a level could start the wrong one. This shows three full-width cards
+ * (the selected one centred), moves them continuously under a finger and snaps on release,
+ * and separates the two actions: tapping a side card centres it, tapping the centred card
+ * starts the round. TV never composes this.
+ *
+ * A level shorter than [requiredCount] is drawn as a warning badge. When [shortBlocks] is
+ * true (local bank) a tap on it is passed to [onStart] so the caller shows the existing
+ * reason instead of starting; when false (cloud rounds use the available count) the badge
+ * is not a blocker and the caller only shows an explanatory line.
+ */
+@Composable
+internal fun QuizLevelCards(
+    levels: List<QuizRuntime.LevelState>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onStart: (() -> Unit)?,
+    busy: Boolean,
+    cardHeight: Dp,
+    gap: Dp = 10.dp,
+    /**
+     * How many cards the viewport shows at once, centered on the cursor. The phone two-pane
+     * start face drops to two on a short landscape window so the cards stay thumb-sized, and
+     * the portrait single sheet uses two so its QR footer stays above the fold; the TV face and
+     * a portrait tablet keep three.
+     */
+    visibleSlots: Int = 3,
+    requiredCount: (QuizRuntime.LevelState) -> Int,
+    shortBlocks: Boolean = true,
+    sourceLine: String? = null,
+    status: String? = null,
+    statusColor: Color = Palette.Orange,
+    statusOffsetPx: Float = 0f,
+    showHint: Boolean = true,
+    headerTrailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val reduced = LocalReducedMotion.current
+    val density = LocalDensity.current
+    val slots = visibleSlots.coerceAtLeast(1)
+    val stepPx = with(density) { (cardHeight + gap).toPx() }
+    val wheelHeight = cardHeight * slots + gap * (slots - 1)
+    val lastIndex = levels.lastIndex
+    val initialCursor = selectedIndex.coerceIn(0, lastIndex.coerceAtLeast(0))
+    var cursor by remember { mutableIntStateOf(initialCursor) }
+    // Distance from the resting position, in px. The cards are laid out from it directly, so a
+    // finger moves the whole wheel continuously; only the selection re-anchors by one step.
+    var offsetPx by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf(false) }
+    // Bumped to start a snap; reset to 0 to cancel one when a new drag starts.
+    var snapRequest by remember { mutableIntStateOf(0) }
+    val latestLevels by rememberUpdatedState(levels)
+    val latestStepPx by rememberUpdatedState(stepPx)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+
+    // The parent remains the source of truth (its three-second refresh can replace the list).
+    // Sync only at rest so a refresh can never yank the wheel out from under a finger.
+    LaunchedEffect(selectedIndex, dragging, settling, levels.size) {
+        if (dragging || settling) return@LaunchedEffect
+        val count = levels.size
+        if (count == 0) {
+            cursor = 0
+            offsetPx = 0f
+            return@LaunchedEffect
+        }
+        val target = selectedIndex.coerceIn(0, count - 1)
+        if (target != cursor) {
+            cursor = target
+            offsetPx = 0f
+        }
+    }
+
+    LaunchedEffect(snapRequest) {
+        if (snapRequest == 0) return@LaunchedEffect
+        settling = true
+        try {
+            if (reduced) {
+                offsetPx = 0f
+            } else {
+                animate(
+                    initialValue = offsetPx,
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 620f),
+                ) { value, _ -> offsetPx = value }
+            }
+        } finally {
+            settling = false
+        }
+    }
+
+    val dragState = rememberDraggableState { delta ->
+        val count = latestLevels.size
+        if (count <= 1) return@rememberDraggableState
+        offsetPx += delta
+        var changed = false
+        // Cross the halfway line instead of one whole card: the wheel follows the finger, and
+        // the selected card changes exactly when the new one is visually closest to centre.
+        while (offsetPx <= -latestStepPx / 2f && cursor < count - 1) {
+            offsetPx += latestStepPx
+            cursor += 1
+            changed = true
+        }
+        while (offsetPx >= latestStepPx / 2f && cursor > 0) {
+            offsetPx -= latestStepPx
+            cursor -= 1
+            changed = true
+        }
+        // No rubber band at the ends: the first/last card simply stops at centre.
+        if (cursor == 0 && offsetPx > 0f) offsetPx = 0f
+        if (cursor == count - 1 && offsetPx < 0f) offsetPx = 0f
+        if (changed) {
+            Sounds.select()
+            latestOnSelect(cursor)
+        }
+    }
+
+    fun onCardTap(index: Int) {
+        if (busy || dragging || settling) return
+        if (index == cursor) {
+            onStart?.let {
+                Sounds.select()
+                it()
+            }
+            return
+        }
+        // Keep the tapped card under the finger, then let the snap carry it to centre.
+        offsetPx += (index - cursor) * latestStepPx
+        cursor = index
+        Sounds.select()
+        latestOnSelect(index)
+        settling = true
+        snapRequest += 1
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                stringResource(R.string.policy_quiz_scope_label),
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+            )
+            Spacer(Modifier.weight(1f))
+            if (levels.isNotEmpty()) {
+                BasicText(
+                    stringResource(
+                        R.string.policy_quiz_level_position,
+                        selectedIndex.coerceIn(0, lastIndex) + 1,
+                        levels.size,
+                    ),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                )
+            }
+            if (headerTrailing != null) {
+                Spacer(Modifier.width(10.dp))
+                headerTrailing()
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        if (levels.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(wheelHeight)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Palette.Fill.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    stringResource(R.string.policy_quiz_reason_no_levels),
+                    style = Type.Callout.copy(color = Palette.SecondaryLabel),
+                )
+            }
+        } else {
+            val centerYPx = with(density) { ((wheelHeight - cardHeight) / 2).toPx() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(wheelHeight)
+                    .clipToBounds()
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        enabled = levels.size > 1 && !busy,
+                        onDragStarted = { _ ->
+                            // A new touch during a snap takes over from where the wheel is now.
+                            snapRequest = 0
+                            dragging = true
+                            settling = false
+                        },
+                        onDragStopped = { velocity ->
+                            dragging = false
+                            val count = latestLevels.size
+                            if (count > 1) {
+                                // A flick is worth at most two levels; a full-range fling on a
+                                // 20-level list would skip most of the parent's order.
+                                val steps = (-velocity / latestStepPx / 3f)
+                                    .roundToInt()
+                                    .coerceIn(-2, 2)
+                                if (steps != 0) {
+                                    val target = (cursor + steps).coerceIn(0, count - 1)
+                                    if (target != cursor) {
+                                        offsetPx += (target - cursor) * latestStepPx
+                                        cursor = target
+                                        Sounds.select()
+                                        latestOnSelect(target)
+                                    }
+                                }
+                            }
+                            if (offsetPx != 0f) {
+                                settling = true
+                                snapRequest += 1
+                            } else {
+                                settling = false
+                            }
+                        },
+                    ),
+            ) {
+                levels.forEachIndexed { index, level ->
+                    val isCenter = index == cursor
+                    val dense = cardHeight < 78.dp
+                    val shape = RoundedCornerShape(if (dense) 14.dp else 18.dp)
+                    val required = requiredCount(level)
+                    val short = level.available < required
+                    val shortBlocked = short && shortBlocks
+                    val stockText = if (shortBlocked) {
+                        stringResource(R.string.policy_quiz_level_short_badge)
+                    } else {
+                        stringResource(
+                            R.string.policy_quiz_level_stock_compact,
+                            level.available,
+                        )
+                    }
+                    val enabled = !busy && !dragging && !settling
+                    val nameStyle = when {
+                        dense -> Type.Headline.copy(fontSize = 14.sp)
+                        cardHeight >= 100.dp -> Type.Title.copy(fontSize = 18.sp)
+                        else -> Type.Headline.copy(fontSize = 16.sp)
+                    }
+                    val secondary = if (isCenter) {
+                        Palette.OnFocus.copy(alpha = 0.62f)
+                    } else {
+                        Palette.SecondaryLabel
+                    }
+                    val stockColor = when {
+                        shortBlocked -> if (isCenter) {
+                            Palette.OnFocus.copy(alpha = 0.78f)
+                        } else {
+                            Palette.Orange
+                        }
+                        else -> secondary
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(cardHeight)
+                            .offset {
+                                IntOffset(
+                                    x = 0,
+                                    y = (
+                                        centerYPx +
+                                            (index - cursor) * latestStepPx +
+                                            offsetPx
+                                        ).roundToInt(),
+                                )
+                            }
+                            .graphicsLayer {
+                                val distance = abs(
+                                    (index - cursor) * latestStepPx + offsetPx,
+                                ) / latestStepPx
+                                // Cards in the centre are fully lit; a half-card away dims a
+                                // little and the next card a little more, without ever hiding
+                                // the level the child is aiming at.
+                                alpha = (1f - (distance.coerceIn(0f, 1.6f) / 1.6f) * 0.42f)
+                                    .coerceIn(0.55f, 1f)
+                            }
+                            .clip(shape)
+                            .background(
+                                if (isCenter) Palette.Focus else Palette.FillStrong.copy(alpha = 0.92f),
+                            )
+                            .then(
+                                if (isCenter) {
+                                    Modifier
+                                } else {
+                                    Modifier.border(1.dp, Palette.Hairline, shape)
+                                },
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                enabled = enabled,
+                                onClick = { onCardTap(index) },
+                            )
+                            .padding(
+                                horizontal = if (dense) 10.dp else 14.dp,
+                                vertical = if (dense) 8.dp else 10.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (dense) 32.dp else 40.dp)
+                                .clip(RoundedCornerShape(if (dense) 10.dp else 12.dp))
+                                .background(
+                                    if (isCenter) {
+                                        Palette.OnFocus.copy(alpha = 0.10f)
+                                    } else {
+                                        Palette.Fill
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                (index + 1).toString().padStart(2, '0'),
+                                style = (if (dense) Type.Caption else Type.Callout).copy(
+                                    color = if (isCenter) Palette.OnFocus else Palette.SecondaryLabel,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
+                        Spacer(Modifier.width(if (dense) 10.dp else 14.dp))
+                        Column(Modifier.weight(1f)) {
+                            BasicText(
+                                levelWheelLabel(level),
+                                style = nameStyle.copy(
+                                    color = if (isCenter) Palette.OnFocus else Palette.Label,
+                                ),
+                                maxLines = if (dense) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!dense) {
+                                Spacer(Modifier.height(2.dp))
+                                BasicText(
+                                    levelSummary(level),
+                                    style = Type.Caption.copy(color = secondary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            BasicText(
+                                stockText,
+                                style = Type.Caption.copy(
+                                    color = stockColor,
+                                    fontWeight = if (shortBlocked) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Medium
+                                    },
+                                ),
+                                maxLines = 1,
+                            )
+                            if (isCenter && onStart != null && !shortBlocked) {
+                                Spacer(Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    GlyphIcon(Glyph.Play, Palette.OnFocus, 13.dp)
+                                    if (!dense) {
+                                        Spacer(Modifier.width(4.dp))
+                                        BasicText(
+                                            stringResource(R.string.policy_quiz_level_start_cue),
+                                            style = Type.Caption.copy(
+                                                color = Palette.OnFocus.copy(alpha = 0.78f),
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (sourceLine != null && levels.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            BasicText(
+                sourceLine,
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (status != null) {
+            Spacer(Modifier.height(4.dp))
+            BasicText(
+                text = status,
+                style = Type.Caption.copy(color = statusColor),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.offset {
+                    IntOffset(statusOffsetPx.roundToInt(), 0)
+                },
+            )
+        }
+        if (showHint && levels.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            BasicText(
+                stringResource(
+                    if (busy) {
+                        R.string.policy_quiz_preparing
+                    } else {
+                        R.string.policy_quiz_level_tap_hint
+                    },
+                ),
+                style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 private fun levelWheelLabel(level: QuizRuntime.LevelState): String =
     level.name.ifBlank { levelSummary(level) }
@@ -349,7 +811,10 @@ private fun levelSummary(level: QuizRuntime.LevelState?): String =
     when {
         level == null -> scopeSummary(null)
         // A cloud level has no local curriculum scope: the question bank owns it.
-        level.isCloud -> stringResource(R.string.policy_quiz_scope_cloud_level)
+        // 年级紧随题库名称展示，家长切换年级后可直接核对题库实际使用的年级。
+        level.isCloud -> gradeLabel(level.grade)?.let { grade ->
+            stringResource(R.string.policy_quiz_scope_cloud_level_grade, grade)
+        } ?: stringResource(R.string.policy_quiz_scope_cloud_level)
         level.packageSourceCount > 1 ->
             stringResource(R.string.policy_quiz_scope_mixed_level, level.packageSourceCount)
         level.wrongReview -> stringResource(R.string.policy_quiz_scope_wrong_review)
@@ -357,6 +822,19 @@ private fun levelSummary(level: QuizRuntime.LevelState?): String =
         level.isCustom -> stringResource(R.string.policy_quiz_scope_custom_tag, level.tagName)
         else -> scopeSummary(level.scope)
     }
+
+/**
+ * The grade label the question bank runs with, named by the bundled curriculum
+ * so the TV and phone page use the same wording. Null = the source reported no
+ * grade (old question-bank service / no scope); the UI then omits it entirely
+ * instead of inventing a placeholder.
+ */
+internal fun gradeLabel(no: Int?): String? {
+    if (no == null) return null
+    val labels = QuizCurriculum.current()?.grade(no)?.labels
+    val language = Locale.getDefault().language
+    return labels?.let { it[language] ?: it["en"] ?: it["zh"] } ?: no.toString()
+}
 
 @Composable
 internal fun scopeSummary(scope: QuizAnswerScope?): String {

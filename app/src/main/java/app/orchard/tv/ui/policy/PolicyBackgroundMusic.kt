@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,8 +23,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.planyourtv.runtime.FamilyHub
-import app.orchard.tv.policy.media.HostedMediaRoute
 import app.orchard.tv.policy.media.PolicyAudioEntry
 import app.orchard.tv.policy.media.PolicyVideoLibrary
 import app.orchard.tv.ui.theme.Motion
@@ -40,10 +37,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun rememberPolicyBackgroundAudio(): PolicyAudioEntry? {
     val context = LocalContext.current.applicationContext
-    val family by FamilyHub.state.collectAsState()
-    // V50: the hosted route disables the local track in CLOUD and restores it on the way back,
-    // neither of which touches a preference key. Re-read when the route revision changes.
-    val hostedRevision by HostedMediaRoute.revision.collectAsState()
+    // The cloud member and the local roster id use disjoint key namespaces; re-read when the
+    // active subject changes even though no preference key was touched.
+    val subjectKey = rememberPolicyMediaSubjectKey()
     var revision by remember(context) { mutableIntStateOf(0) }
     DisposableEffect(context) {
         val prefs = context.getSharedPreferences("quiz-intro", Context.MODE_PRIVATE)
@@ -53,10 +49,10 @@ internal fun rememberPolicyBackgroundAudio(): PolicyAudioEntry? {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var entry by remember(context, family.activeUserId) {
+    var entry by remember(context, subjectKey) {
         mutableStateOf<PolicyAudioEntry?>(null)
     }
-    LaunchedEffect(context, family.activeUserId, revision, hostedRevision) {
+    LaunchedEffect(context, subjectKey, revision) {
         entry = withContext(Dispatchers.IO) {
             runCatching { PolicyVideoLibrary.lockAudio(context) }.getOrNull()
         }

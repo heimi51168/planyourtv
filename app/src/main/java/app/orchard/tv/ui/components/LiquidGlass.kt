@@ -62,12 +62,15 @@ import kotlin.math.roundToInt
  * over a film without frames (Wallpapers.filmGlassless) is then see-through like the plate.
  * [litRim] false for a surface that is the whole screen: its lit outline would read as a frame
  * around the picture; the sheen inside its top stays.
+ * [light] a light surface for the phone's search field: white glass over whatever lies behind
+ * it, with dark content. TV panels keep the dark glass.
  */
 fun Modifier.liquidGlass(
     corner: Dp,
     bottomCorners: Boolean = true,
     seeThroughFilm: Boolean = false,
     litRim: Boolean = true,
+    light: Boolean = false,
 ): Modifier = composed {
     // The glass a panel opened with stays while it is open, unless the wallpaper itself changes
     // (chosen in Personalize). A moving film that stops as a panel opens gets its glass made again
@@ -119,7 +122,13 @@ fun Modifier.liquidGlass(
             var drawnRoot = IntSize.Zero
             var drawnT = -1f
             onDrawBehind {
-                if (solid) {
+                if (light) {
+                    // PHONE-SEAM: a launcher's search field is light: white glass over whatever
+                    // lies behind it, with the same rim as the dark panels. At 88% the wallpaper
+                    // still tints the surface, as a frosted field would, on any picture.
+                    drawImage(flat, dstSize = IntSize(w, h), colorFilter = ColorFilter.tint(LightGlass))
+                    drawGlassEdge(size, radius, bottomCorners, litRim)
+                } else if (solid) {
                     drawImage(flat, dstSize = IntSize(w, h), colorFilter = ColorFilter.tint(if (seeThroughFilm) FilmGlass else FilmPanel))
                     if (seeThroughFilm) drawImage(filmSheen, dstSize = IntSize(w, h), filterQuality = FilterQuality.Low)
                     drawGlassEdge(size, radius, bottomCorners, litRim)
@@ -277,6 +286,12 @@ private val liteColors = java.util.WeakHashMap<ImageBitmap, Color>()
  * MT5879, 2026-11-01).
  */
 private val FilmPanel = Color(0xFF4A4B51)
+
+/**
+ * PHONE-SEAM: the phone search field's light glass: white at 88%, so the wallpaper behind it
+ * still tints the surface a little, as a launcher's search field does.
+ */
+private val LightGlass = Color(0xE0FFFFFF)
 
 /**
  * The same see-through, over the film and Control Center's dimming (28% black): a smoke dense

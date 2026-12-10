@@ -30,6 +30,7 @@ import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.PolicySource
 import com.planyourtv.policy.RemoteHandoffState
 import com.planyourtv.policy.SessionState
+import com.planyourtv.policy.SubjectConfigDocument
 import com.planyourtv.policy.SwitchPinExempt
 import com.planyourtv.policy.SwitchProtection
 import com.planyourtv.policy.SwitchResult
@@ -96,7 +97,46 @@ object ParentCenterActions {
 
     // ---------------------------------------------------------------- snapshot
 
-    fun snapshot(context: Context): JSONObject {
+    /**
+     * The member the Web page is reading/writing, resolved independently of the TV's active
+     * pointer. [Active] keeps the running runtime as the source; [Sibling] reads the member's
+     * stored document; [Invalid] is an explicit error the HTTP layer turns into a human message
+     * instead of silently editing the active member.
+     */
+    sealed class SubjectSelection {
+        data class Active(val userId: String) : SubjectSelection()
+        data class Sibling(
+            val userId: String,
+            val config: SubjectConfigDocument,
+        ) : SubjectSelection()
+
+        data class Invalid(val code: String) : SubjectSelection()
+    }
+
+    fun resolveSubject(subjectUserId: String?): SubjectSelection {
+        val family = FamilyHub.state.value
+        if (!family.ready) return SubjectSelection.Invalid("NOT_READY")
+        val requested = subjectUserId?.trim().orEmpty()
+        if (requested.isEmpty() || requested == family.activeUserId) {
+            return SubjectSelection.Active(family.activeUserId)
+        }
+        val member = family.members.firstOrNull {
+            it.userId == requested && it.status == MemberStatus.ACTIVE
+        } ?: return SubjectSelection.Invalid("SUBJECT_NOT_FOUND")
+        val config = FamilyHub.configOf(member.userId)
+            ?: return SubjectSelection.Invalid("SUBJECT_CONFIG_UNAVAILABLE")
+        return SubjectSelection.Sibling(member.userId, config)
+    }
+
+    /** The revision the page's write must match for the member it is editing. */
+    fun rulesRevisionFor(subjectUserId: String?): Long =
+        when (val selection = resolveSubject(subjectUserId)) {
+            is SubjectSelection.Active -> LocalPolicyRuntime.rulesEpoch
+            is SubjectSelection.Sibling -> selection.config.revision
+            is SubjectSelection.Invalid -> -1L
+        }
+
+    fun snapshot(context: Context, subjectUserId: String? = null): JSONObject {
         val ui = host.uiState()
         val cloud = PolicyRuntime.state.value
         val remote = PolicyRuntime.remotePolicy.value
@@ -106,9 +146,26 @@ object ParentCenterActions {
         val childOn = ui.mode != PolicyMode.NONE
         val localSessionActive =
             ui.mode == PolicyMode.LOCAL && ui.sessionState == SessionState.ACTIVE
-        val rules = LocalPolicyRuntime.currentRules ?: LocalRules.DEFAULTS
-        val ruleSets = LocalPolicyRuntime.currentRuleSets
         val family = FamilyHub.state.value
+        val selection = resolveSubject(subjectUserId)
+        val editingActive = selection is SubjectSelection.Active
+        val rules = when (selection) {
+            is SubjectSelection.Active -> LocalPolicyRuntime.currentRules ?: LocalRules.DEFAULTS
+            is SubjectSelection.Sibling -> selection.config.rules
+            is SubjectSelection.Invalid -> LocalPolicyRuntime.currentRules ?: LocalRules.DEFAULTS
+        }
+        val rulesRevision = when (selection) {
+            is SubjectSelection.Active -> LocalPolicyRuntime.rulesEpoch
+            is SubjectSelection.Sibling -> selection.config.revision
+            is SubjectSelection.Invalid -> -1L
+        }
+        val editingSubjectId = when (selection) {
+            is SubjectSelection.Active -> selection.userId
+            is SubjectSelection.Sibling -> selection.userId
+            is SubjectSelection.Invalid -> null
+        }
+        val editingSubjectError = (selection as? SubjectSelection.Invalid)?.code
+        val ruleSets = if (editingActive) LocalPolicyRuntime.currentRuleSets else null
         // TV-only surfaces (update, intro film, media library). A shell without them returns an
         // empty object and the page simply has nothing to render for those rows.
         val extras = host.centerExtras(context)
@@ -131,7 +188,15 @@ object ParentCenterActions {
                 "parentUnlockRemainingSeconds",
                 host.parentProofRemainingMs() / 1000,
             )
-            .put("rulesRevision", LocalPolicyRuntime.rulesEpoch)
+            .put("rulesRevision", rulesRevision)
+            // The member this page is editing. It can differ from the TV's active member; the
+            // page must never treat the active pointer as the edit target.
+            .put("editingSubjectId", editingSubjectId ?: JSONObject.NULL)
+            .put("editingSubjectActive", editingActive)
+            .put(
+                "editingSubjectError",
+                editingSubjectError ?: JSONObject.NULL,
+            )
             .put("modeRevision", modeRevision())
             .put("autoUpdate", extras.optBoolean("autoUpdate", false))
             .put("update", extras.opt("update") ?: JSONObject.NULL)
@@ -224,14 +289,8 @@ object ParentCenterActions {
                         "canAddMember",
                         family.canAddMember && ui.mode == PolicyMode.LOCAL && !readOnlyLocal,
                     )
-                    // Remote switching shares SubjectSwitcher's lock-screen/busy gate with the
-                    // TV; a shell without the TV desktop surfaces has no switch entry.
-                    .put(
-                        "canSwitchSubject",
-                        family.ready && family.canSwitchMember &&
-                            ui.mode == PolicyMode.LOCAL && !readOnlyLocal &&
-                            host.tvDesktopSurfacesSupported(),
-                    )
+                    // Current-user switching is deliberately absent: the TV/phone device owns
+                    // its active member, and this page only edits the selected member's config.
                     .put("cloudEnabled", host.cloudEnabled()),
             )
             .put(
@@ -507,17 +566,29 @@ object ParentCenterActions {
 
     // ------------------------------------------------------------------- writes
 
-    fun setRules(body: JSONObject): Outcome {
+    fun setRules(body: JSONObject, subjectUserId: String? = null): Outcome {
         val ui = host.uiState()
         if (ui.mode != PolicyMode.LOCAL) return error("LOCAL_ONLY")
         if (host.cloudEnabled() && PolicyRuntime.state.value.bound) {
             return error("READ_ONLY")
         }
+        val selection = resolveSubject(subjectUserId)
+        if (selection is SubjectSelection.Invalid) return error(selection.code)
+        var appliedToActive = selection is SubjectSelection.Active
+        val before = when (selection) {
+            is SubjectSelection.Active -> LocalPolicyRuntime.currentRules
+            is SubjectSelection.Sibling -> selection.config.rules
+            is SubjectSelection.Invalid -> null
+        }
+        val currentRevision = when (selection) {
+            is SubjectSelection.Active -> LocalPolicyRuntime.rulesEpoch
+            is SubjectSelection.Sibling -> selection.config.revision
+            is SubjectSelection.Invalid -> -1L
+        }
         val expected = body.optLong("expectedRulesRevision", -1L)
-        if (expected < 0L || expected != LocalPolicyRuntime.rulesEpoch) {
+        if (expected < 0L || expected != currentRevision) {
             return conflict("STATE_CHANGED")
         }
-        val before = LocalPolicyRuntime.currentRules
         val rulesBody = body.optJSONObject("rules") ?: return error("RULES_INVALID")
         // V42 has no compatibility path for the schedule: a page that cannot express groups must
         // reload rather than have its flat weekday/weekend projection silently merged into the
@@ -550,7 +621,32 @@ object ParentCenterActions {
             }
             return error(code)
         }
-        if (!LocalPolicyRuntime.setRules(next)) return error("RULES_INVALID")
+        if (selection is SubjectSelection.Sibling) {
+            when (FamilyHub.saveSubjectRules(selection.userId, next, currentRevision)) {
+                FamilyHub.SubjectConfigResult.OK -> Unit
+                FamilyHub.SubjectConfigResult.ACTIVE_SUBJECT -> {
+                    // The TV switched to this member while the request was in flight. Apply
+                    // through the runtime so app-scope changes stay live for that member.
+                    if (!LocalPolicyRuntime.setRules(next)) return error("RULES_INVALID")
+                    appliedToActive = true
+                }
+                FamilyHub.SubjectConfigResult.STATE_CHANGED ->
+                    return conflict("STATE_CHANGED")
+                FamilyHub.SubjectConfigResult.UNKNOWN_MEMBER ->
+                    return error("SUBJECT_NOT_FOUND")
+                FamilyHub.SubjectConfigResult.CONFIG_UNAVAILABLE ->
+                    return error("SUBJECT_CONFIG_UNAVAILABLE")
+                FamilyHub.SubjectConfigResult.INVALID_RULES ->
+                    return error("RULES_INVALID")
+                FamilyHub.SubjectConfigResult.NOT_READY -> return error("NOT_READY")
+                FamilyHub.SubjectConfigResult.FAILED -> return error("SAVE_FAILED")
+            }
+        } else if (!LocalPolicyRuntime.setRules(next)) {
+            return error("RULES_INVALID")
+        }
+        // A sibling's rules take effect when the TV switches to that member; the active member
+        // keeps the existing live/next-session wording.
+        if (!appliedToActive) return ok("SAVED_FOR_MEMBER")
         val scopeChanged = before == null ||
             before.effectiveAllowedPackages != next.effectiveAllowedPackages ||
             before.effectiveStudyPackages != next.effectiveStudyPackages ||
@@ -1237,37 +1333,6 @@ object ParentCenterActions {
             parsed.add(value)
         }
         return SwitchPinExempt.normalizeDays(parsed)
-    }
-
-    /**
-     * Moves the TV's active member from the Web. Authentication is the parent-center login; the
-     * move itself uses the same [SubjectSwitcher] gate as the TV, so a running timer, quiz,
-     * study round, temporary unlock or non-lock-screen state refuses with [TV_BUSY].
-     */
-    fun activateSubject(body: JSONObject): Outcome {
-        if (!canEditFamily()) {
-            return error(
-                if (!FamilyHub.isReady) "FAMILY_NOT_READY" else "READ_ONLY",
-            )
-        }
-        val userId = body.optString("userId", "").trim()
-        if (userId.isEmpty()) return error("SUBJECT_REQUIRED")
-        val family = FamilyHub.state.value
-        val member = family.members.firstOrNull {
-            it.userId == userId && it.status == MemberStatus.ACTIVE
-        } ?: return error("SUBJECT_NOT_FOUND")
-        if (member.userId == family.activeUserId) return ok("SUBJECT_SWITCHED")
-        val expected = body.optLong("expectedActiveEpoch", -1L).takeIf { it >= 0L }
-        return when (host.switchSubject(member.userId, expected)) {
-            SubjectSwitchOutcome.OK -> ok("SUBJECT_SWITCHED")
-            SubjectSwitchOutcome.STATE_CHANGED -> conflict("STATE_CHANGED")
-            SubjectSwitchOutcome.BUSY,
-            SubjectSwitchOutcome.NOT_LOCKED -> error("TV_BUSY")
-            SubjectSwitchOutcome.CLOUD_MODE -> error("READ_ONLY")
-            SubjectSwitchOutcome.UNKNOWN_MEMBER -> error("SUBJECT_NOT_FOUND")
-            SubjectSwitchOutcome.NOT_READY -> error("FAMILY_NOT_READY")
-            SubjectSwitchOutcome.FAILED -> error("SAVE_FAILED")
-        }
     }
 
     /**

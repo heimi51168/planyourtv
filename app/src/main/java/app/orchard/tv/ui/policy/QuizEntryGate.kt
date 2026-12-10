@@ -25,6 +25,13 @@ internal sealed interface QuizEntryIssue {
     /** Every configured level has zero usable questions right now. */
     data object NoQuestions : QuizEntryIssue
 
+    /**
+     * Every configured level contains read-aloud, which this TV cannot answer. QB
+     * withheld them, so the list is empty but "a parent has not configured a level"
+     * would be false.
+     */
+    data class ReadAloudOnly(val count: Int) : QuizEntryIssue
+
     /** The bound TV is fetching its cloud quiz document; the empty level list is temporary. */
     data object Syncing : QuizEntryIssue
 }
@@ -40,6 +47,7 @@ private val RESUMABLE_SESSION_STATES =
 internal fun quizEntryIssue(state: QuizRuntime.UiState): QuizEntryIssue? {
     if (state.sessionState in RESUMABLE_SESSION_STATES) return null
     val planError = state.cloudPlanError
+    val excluded = state.cloudExcludedLevelCount
     return when {
         // A first binding clears the active document before the async sync finishes.
         // Until it has levels, report progress instead of "not configured".
@@ -47,6 +55,8 @@ internal fun quizEntryIssue(state: QuizRuntime.UiState): QuizEntryIssue? {
         planError != null -> QuizEntryIssue.PlanError(planError)
         state.cloudCheckinBlocked -> QuizEntryIssue.CheckinBlocked(state.cloudCheckinMessage)
         !state.enabled -> QuizEntryIssue.Disabled
+        state.answerLevels.isEmpty() && excluded != null && excluded > 0 ->
+            QuizEntryIssue.ReadAloudOnly(excluded)
         state.answerLevels.isEmpty() -> QuizEntryIssue.NoLevels
         state.answerLevels.none { it.available > 0 } -> QuizEntryIssue.NoQuestions
         else -> null
@@ -62,6 +72,8 @@ internal fun quizEntryIssueText(issue: QuizEntryIssue): String = when (issue) {
 
     QuizEntryIssue.Disabled -> stringResource(R.string.policy_quiz_cloud_disabled)
     QuizEntryIssue.NoLevels -> stringResource(R.string.policy_quiz_cloud_no_levels)
+    is QuizEntryIssue.ReadAloudOnly ->
+        stringResource(R.string.policy_quiz_cloud_read_aloud_only, issue.count)
     QuizEntryIssue.NoQuestions -> stringResource(R.string.policy_route_quiz_unavailable)
     QuizEntryIssue.Syncing -> stringResource(R.string.policy_route_quiz_syncing)
 }

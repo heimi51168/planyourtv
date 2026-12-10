@@ -2,6 +2,9 @@ package com.planyourtv.web
 
 import android.content.Context
 import com.planyourtv.quiz.QuizSpeechSource
+import com.planyourtv.quiz.ReadAloudScoreRequest
+import com.planyourtv.quiz.ReadAloudScoreResult
+import com.planyourtv.quiz.ReadAloudScoringStore
 
 /**
  * Shell hooks for the quiz configuration page.
@@ -43,4 +46,21 @@ interface WebQuizHost {
 
     /** Plays one preview utterance through the shell's audio pipeline. */
     fun previewQuizSpeech(context: Context, source: QuizSpeechSource, voiceId: String)
+
+    /**
+     * Whether this shell hosts the Tencent SOE scorer. Only the phone shell
+     * records and scores read-aloud, so TV shells keep the default refusal.
+     */
+    fun readAloudScorerAvailable(): Boolean = false
+
+    /**
+     * Scores the built-in sample with [credentials] or, when null, the saved
+     * key. Blocks for the network round trip; the caller is a NanoHTTPD worker
+     * thread. Never called when [readAloudScorerAvailable] is false.
+     */
+    fun scoreReadAloudSample(
+        request: ReadAloudScoreRequest,
+        credentials: ReadAloudScoringStore.Credentials? = null,
+    ): ReadAloudScoreResult =
+        throw UnsupportedOperationException("read-aloud scoring is not hosted here")
 }

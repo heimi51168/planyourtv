@@ -2,6 +2,7 @@ package com.planyourtv.policy.quiz
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -23,6 +24,62 @@ data class QuizLevelPackage(
      */
     val enabled: Boolean = true,
 ) {
+    /** Read-aloud source positions, in declared order. */
+    fun readAloudSourceIndexes(): List<Int> = sources.mapIndexedNotNull { index, source ->
+        if (source is QuizPackageSource.Course &&
+            source.answerKind == QuizTypeFilter.READ_ALOUD
+        ) {
+            index
+        } else {
+            null
+        }
+    }
+
+    fun hasReadAloudSources(): Boolean = readAloudSourceIndexes().isNotEmpty()
+
+    /**
+     * Returns a copy with the read-aloud course sources removed, or null when
+     * none of the other sources remain. Since 2026-12-10 every answer kind
+     * (read-aloud and dictation included) is part of the extra-practice pool,
+     * so the group-end flow no longer calls this; it stays as a package helper.
+     */
+    fun withoutReadAloud(): QuizLevelPackage? {
+        if (!hasReadAloudSources()) return this
+        val kept = sources.filterNot { source ->
+            source is QuizPackageSource.Course &&
+                source.answerKind == QuizTypeFilter.READ_ALOUD
+        }
+        return if (kept.isEmpty()) null else copy(sources = kept)
+    }
+
+    /** Dictation source positions, in declared order. */
+    fun dictationSourceIndexes(): List<Int> = sources.mapIndexedNotNull { index, source ->
+        if (source is QuizPackageSource.Course &&
+            source.answerKind == QuizTypeFilter.DICTATION
+        ) {
+            index
+        } else {
+            null
+        }
+    }
+
+    fun hasDictationSources(): Boolean = dictationSourceIndexes().isNotEmpty()
+
+    /**
+     * Returns a copy with the dictation course sources removed, or null when
+     * none of the other sources remain. Since 2026-12-10 every answer kind is
+     * part of the extra-practice pool, so the group-end flow no longer calls
+     * this; it stays as a package helper.
+     */
+    fun withoutDictation(): QuizLevelPackage? {
+        if (!hasDictationSources()) return this
+        val kept = sources.filterNot { source ->
+            source is QuizPackageSource.Course &&
+                source.answerKind == QuizTypeFilter.DICTATION
+        }
+        return if (kept.isEmpty()) null else copy(sources = kept)
+    }
+
     fun encode(): JSONObject {
         val array = JSONArray()
         sources.forEach { array.put(encodeSource(it)) }
@@ -127,6 +184,12 @@ data class QuizLevelPackage(
             sources.forEach { source ->
                 when (source) {
                     is QuizPackageSource.Course -> {
+                        if (!readAloudSourceValid(source)) {
+                            return SourceIssue.INVALID_READ_ALOUD
+                        }
+                        if (!dictationSourceValid(source)) {
+                            return SourceIssue.INVALID_DICTATION
+                        }
                         if (!courses.add(courseKey(source))) return SourceIssue.DUPLICATE_COURSE
                     }
                     is QuizPackageSource.Collection -> {
@@ -149,8 +212,79 @@ data class QuizLevelPackage(
             return null
         }
 
-        fun courseKey(source: QuizPackageSource.Course): String =
-            source.scope.signature() + "|" + source.answerKind.wire + "|" + source.origin.wire
+        /**
+         * Read-aloud sources follow any English stage/unit (phone-only at
+         * runtime). New sources use the ordinary difficulty filter and keep
+         * the category at ANY; legacy sources (category word/phrase/sentence)
+         * keep an empty difficulty so the old pool width remains readable.
+         * Every origin is allowed: the preset bank ships words and phrases,
+         * while AI generation adds words, phrases and sentences. Non-read-aloud
+         * sources must keep the read-aloud fields at their defaults so they
+         * cannot silently carry a stale configuration.
+         */
+        private fun readAloudSourceValid(source: QuizPackageSource.Course): Boolean {
+            if (source.answerKind != QuizTypeFilter.READ_ALOUD) {
+                // Dictation keeps the same defaults, but its own validator owns
+                // the error code so the web can point at the right field.
+                if (source.answerKind == QuizTypeFilter.DICTATION) return true
+                return source.readAloudCategory == ReadAloudCategory.ANY &&
+                    source.readAloudPassScore == QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE
+            }
+            val scope = source.scope
+            val curriculum = QuizCurriculum.current() ?: return false
+            val legacyCategory = source.readAloudCategory != ReadAloudCategory.ANY
+            return scope.subject.trim().uppercase(Locale.ROOT) == "ENGLISH" &&
+                curriculum.isTextbookSupported(scope.grade, "ENGLISH", scope.textbook) &&
+                (scope.difficulty == null ||
+                    QuizAnswerScope.isSupportedDifficulty(scope.difficulty)) &&
+                (!legacyCategory || scope.difficulty == null) &&
+                source.dictationCategory == ReadAloudCategory.ANY &&
+                source.readAloudPassScore in
+                QUIZ_MIN_READ_ALOUD_PASS_SCORE..QUIZ_MAX_READ_ALOUD_PASS_SCORE
+        }
+
+        /**
+         * Dictation follows the English subject at any stage or unit: a level
+         * may draw per-lesson AI/imported rows as well as the whole-book
+         * review. New sources use the ordinary difficulty filter and keep the
+         * category at ANY; legacy sources (category word/phrase/sentence) keep
+         * an empty difficulty so the old pool width remains readable. There is
+         * no scoring threshold.
+         */
+        private fun dictationSourceValid(source: QuizPackageSource.Course): Boolean {
+            if (source.answerKind != QuizTypeFilter.DICTATION) {
+                return source.dictationCategory == ReadAloudCategory.ANY
+            }
+            val scope = source.scope
+            val curriculum = QuizCurriculum.current() ?: return false
+            val legacyCategory = source.dictationCategory != ReadAloudCategory.ANY
+            return scope.subject.trim().uppercase(Locale.ROOT) == "ENGLISH" &&
+                curriculum.isTextbookSupported(scope.grade, "ENGLISH", scope.textbook) &&
+                (scope.difficulty == null ||
+                    QuizAnswerScope.isSupportedDifficulty(scope.difficulty)) &&
+                (!legacyCategory || scope.difficulty == null) &&
+                source.readAloudCategory == ReadAloudCategory.ANY &&
+                source.readAloudPassScore == QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE
+        }
+
+        private fun integralInt(value: Any?): Int? {
+            if (value !is Number) return null
+            val double = value.toDouble()
+            if (double != value.toLong().toDouble()) return null
+            return value.toInt()
+        }
+
+        fun courseKey(source: QuizPackageSource.Course): String {
+            val base =
+                source.scope.signature() + "|" + source.answerKind.wire + "|" + source.origin.wire
+            // The pass score is deliberately excluded: two sources that differ
+            // only by threshold are duplicates of the same pool.
+            return when (source.answerKind) {
+                QuizTypeFilter.READ_ALOUD -> base + "|" + source.readAloudCategory.wire
+                QuizTypeFilter.DICTATION -> base + "|" + source.dictationCategory.wire
+                else -> base
+            }
+        }
 
         private fun encodeSource(source: QuizPackageSource): JSONObject = when (source) {
             is QuizPackageSource.Course -> JSONObject()
@@ -161,6 +295,17 @@ data class QuizLevelPackage(
                 // behavior; only explicit new sources need the extra field.
                 .apply {
                     if (source.origin != CourseOrigin.ALL) put("origin", source.origin.wire)
+                }
+                .apply {
+                    if (source.answerKind == QuizTypeFilter.READ_ALOUD) {
+                        put("readAloudCategory", source.readAloudCategory.wire)
+                        put("readAloudPassScore", source.readAloudPassScore)
+                    }
+                }
+                .apply {
+                    if (source.answerKind == QuizTypeFilter.DICTATION) {
+                        put("dictationCategory", source.dictationCategory.wire)
+                    }
                 }
 
             is QuizPackageSource.Collection -> JSONObject()
@@ -190,7 +335,54 @@ data class QuizLevelPackage(
                     } else {
                         CourseOrigin.ALL
                     }
-                    QuizPackageSource.Course(scope, kind, origin)
+                    val category = if (json.has("readAloudCategory") &&
+                        !json.isNull("readAloudCategory")
+                    ) {
+                        val raw = json.opt("readAloudCategory") as? String ?: return null
+                        ReadAloudCategory.fromWire(raw) ?: return null
+                    } else {
+                        ReadAloudCategory.ANY
+                    }
+                    val passScore = if (json.has("readAloudPassScore") &&
+                        !json.isNull("readAloudPassScore")
+                    ) {
+                        val value = integralInt(json.opt("readAloudPassScore")) ?: return null
+                        if (value !in QUIZ_MIN_READ_ALOUD_PASS_SCORE..
+                            QUIZ_MAX_READ_ALOUD_PASS_SCORE
+                        ) {
+                            return null
+                        }
+                        value
+                    } else {
+                        QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE
+                    }
+                    if (kind != QuizTypeFilter.READ_ALOUD &&
+                        (category != ReadAloudCategory.ANY ||
+                            passScore != QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE)
+                    ) {
+                        return null
+                    }
+                    val dictationCategory = if (json.has("dictationCategory") &&
+                        !json.isNull("dictationCategory")
+                    ) {
+                        val raw = json.opt("dictationCategory") as? String ?: return null
+                        ReadAloudCategory.fromWire(raw) ?: return null
+                    } else {
+                        ReadAloudCategory.ANY
+                    }
+                    if (kind != QuizTypeFilter.DICTATION &&
+                        dictationCategory != ReadAloudCategory.ANY
+                    ) {
+                        return null
+                    }
+                    QuizPackageSource.Course(
+                        scope,
+                        kind,
+                        origin,
+                        category,
+                        passScore,
+                        dictationCategory,
+                    )
                 }
                 "collection" -> {
                     val collectionId = json.optString("collectionId", "").trim()
@@ -214,10 +406,30 @@ enum class QuizTypeFilter(val wire: String) {
     ANY("any"),
     SINGLE("single"),
     MULTIPLE("multiple"),
+    READ_ALOUD("read_aloud"),
+    DICTATION("dictation"),
     ;
 
     companion object {
         fun fromWire(value: String): QuizTypeFilter? =
+            entries.firstOrNull { it.wire == value.trim().lowercase() }
+    }
+}
+
+/**
+ * Read-aloud pool width. It maps onto the cached rows' difficulty column
+ * (word = EASY, phrase = MEDIUM, sentence = HARD) so no schema change is
+ * needed.
+ */
+enum class ReadAloudCategory(val wire: String) {
+    ANY("any"),
+    WORD("word"),
+    PHRASE("phrase"),
+    SENTENCE("sentence"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): ReadAloudCategory? =
             entries.firstOrNull { it.wire == value.trim().lowercase() }
     }
 }
@@ -259,7 +471,39 @@ sealed interface QuizPackageSource {
         val scope: QuizAnswerScope,
         val answerKind: QuizTypeFilter = QuizTypeFilter.ANY,
         val origin: CourseOrigin = CourseOrigin.ALL,
-    ) : QuizPackageSource
+        /** Only meaningful when [answerKind] is READ_ALOUD. */
+        val readAloudCategory: ReadAloudCategory = ReadAloudCategory.ANY,
+        /** Only meaningful when [answerKind] is READ_ALOUD; 50..100. */
+        val readAloudPassScore: Int = QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE,
+        /** Only meaningful when [answerKind] is DICTATION; same pool widths. */
+        val dictationCategory: ReadAloudCategory = ReadAloudCategory.ANY,
+    ) : QuizPackageSource {
+        /**
+         * The scope actually queried. Legacy reading sources stored the pool
+         * width in the category and left the scope difficulty empty; new
+         * sources use the ordinary difficulty filter and keep the category at
+         * ANY. The word/phrase/sentence mapping stays in the AI prompt only.
+         */
+        val queryScope: QuizAnswerScope
+            get() {
+                val reading = answerKind == QuizTypeFilter.READ_ALOUD ||
+                    answerKind == QuizTypeFilter.DICTATION
+                if (!reading) return scope
+                val category = if (answerKind == QuizTypeFilter.READ_ALOUD) {
+                    readAloudCategory
+                } else {
+                    dictationCategory
+                }
+                return scope.copy(
+                    difficulty = when (category) {
+                        ReadAloudCategory.WORD -> "EASY"
+                        ReadAloudCategory.PHRASE -> "MEDIUM"
+                        ReadAloudCategory.SENTENCE -> "HARD"
+                        ReadAloudCategory.ANY -> scope.difficulty
+                    },
+                )
+            }
+    }
 
     data class Collection(val collectionId: String) : QuizPackageSource
 
@@ -278,4 +522,6 @@ enum class SourceIssue {
     DUPLICATE_PRESET,
     DUPLICATE_WRONG,
     INVALID_COLLECTION,
+    INVALID_READ_ALOUD,
+    INVALID_DICTATION,
 }

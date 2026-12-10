@@ -215,6 +215,70 @@ class QuizSessionCodecTest {
     }
 
     @Test
+    fun showPinyinIsOptionalAndOnlyEncodedWhenOn() {
+        val on = QuizSessionCodec.encodeConfig(QuizConfig(showPinyin = true))
+        assertTrue(on.getBoolean("showPinyin"))
+        assertTrue(QuizSessionCodec.decodeConfig(on)!!.showPinyin)
+
+        // Off is the historical default: omitting it keeps the content hash of
+        // every pre-pinyin session unchanged.
+        val off = QuizSessionCodec.encodeConfig(QuizConfig())
+        assertTrue(!off.has("showPinyin"))
+        assertTrue(!QuizSessionCodec.decodeConfig(off)!!.showPinyin)
+    }
+
+    @Test
+    fun roundTripsPinyinAnnotationsWithoutChangingThePlainTextWire() {
+        val plain = QuizSessionCodec.encodeItem(item)
+        assertTrue(!plain.has("promptPinyin"))
+        assertTrue(!plain.has("optionPinyin"))
+        assertTrue(!plain.has("explanationPinyin"))
+        assertTrue(!plain.has("listenTextPinyin"))
+
+        val annotated = item.copy(
+            prompt = "一年级",
+            options = listOf("三", "五", "八", "九"),
+            promptPinyin = listOf(
+                PinyinSpan(0, "yī"),
+                PinyinSpan(1, "nián"),
+                PinyinSpan(2, "jí"),
+            ),
+            optionPinyin = listOf(
+                listOf(PinyinSpan(0, "sān")),
+                emptyList(),
+                listOf(PinyinSpan(0, "bā")),
+                listOf(PinyinSpan(0, "jiǔ")),
+            ),
+            explanationPinyin = listOf(PinyinSpan(2, "néng")),
+        )
+        val wire = QuizSessionCodec.encodeItem(annotated)
+        assertEquals(3, wire.getJSONArray("promptPinyin").length())
+        assertEquals(4, wire.getJSONArray("optionPinyin").length())
+        assertEquals(annotated, QuizSessionCodec.decodeItem(wire.toString()))
+    }
+
+    @Test
+    fun malformedPinyinDropsTheAnnotationButKeepsTheQuestion() {
+        val wire = QuizSessionCodec.encodeItem(item).apply {
+            // A whitespace syllable invalidates the whole prompt annotation.
+            put(
+                "promptPinyin",
+                JSONArray().put(JSONArray().put(0).put(" ")),
+            )
+            // optionPinyin must stay aligned with every option; a short array
+            // is dropped instead of shifting the remaining annotations.
+            put(
+                "optionPinyin",
+                JSONArray().put(JSONArray().put(JSONArray().put(0).put("sān"))),
+            )
+        }
+        val decoded = requireNotNull(QuizSessionCodec.decodeItem(wire.toString()))
+        assertEquals(item.prompt, decoded.prompt)
+        assertTrue(decoded.promptPinyin.isEmpty())
+        assertTrue(decoded.optionPinyin.isEmpty())
+    }
+
+    @Test
     fun extraPracticeDefaultsOnAndOnlyTheOptOutIsEncoded() {
         val on = QuizSessionCodec.encodeConfig(QuizConfig())
         assertTrue(!on.has("extraPracticeEnabled"))
@@ -706,6 +770,379 @@ class QuizSessionCodecTest {
         assertEquals(4, restored.minutesPerPoint)
         assertEquals(1, restored.pointsPerQuestion)
         assertEquals(45, restored.maxEarnedMinutes)
+    }
+
+    private fun readAloudItem(
+        spec: QuizReadAloudSpec = QuizReadAloudSpec(
+            phonetic = "/ˈæpəl/",
+            meaning = "苹果",
+            passScore = 90,
+            maxRecordSec = 12,
+        ),
+    ) = QuizItem(
+        questionId = "q_read_aloud",
+        prompt = "apple",
+        options = emptyList(),
+        answerIndex = -1,
+        explanation = "",
+        subject = "english",
+        grade = "g4",
+        difficulty = "easy",
+        timeLimitSec = 20,
+        recommendedTimeSec = 14,
+        answerKind = QuizAnswerKind.READ_ALOUD,
+        presentation = QuizPresentation.READ_ALOUD,
+        readAloud = spec,
+    )
+
+    @Test
+    fun readAloudItemUsesItsOwnWireShapeWithoutChoiceAnswers() {
+        val source = readAloudItem()
+        val wire = QuizSessionCodec.encodeItem(source)
+        assertEquals("read_aloud", wire.getString("type"))
+        assertEquals("read_aloud", wire.getString("presentation"))
+        assertEquals(0, wire.getJSONArray("options").length())
+        assertTrue(!wire.has("answerIndex"))
+        val spec = wire.getJSONObject("readAloud")
+        assertEquals(90, spec.getInt("passScore"))
+        assertEquals(12, spec.getInt("maxRecordSec"))
+        assertEquals(source, QuizSessionCodec.decodeItem(wire.toString()))
+    }
+
+    @Test
+    fun readAloudSentenceDifficultyRoundTripsAndUnknownDifficultyIsRejected() {
+        val sentence = readAloudItem(
+            spec = QuizReadAloudSpec(
+                phonetic = "",
+                meaning = "我坐公交车去上学。",
+                passScore = 80,
+                maxRecordSec = 20,
+            ),
+        ).copy(
+            prompt = "I go to school by bus",
+            difficulty = "hard",
+            timeLimitSec = 30,
+            recommendedTimeSec = 27,
+        )
+        val wire = QuizSessionCodec.encodeItem(sentence)
+        assertEquals("hard", wire.getString("difficulty"))
+        assertEquals(sentence, QuizSessionCodec.decodeItem(wire.toString()))
+        wire.put("difficulty", "extreme")
+        assertNull(QuizSessionCodec.decodeItem(wire.toString()))
+    }
+
+    @Test
+    fun readAloudSubmissionCarriesAScoreInsteadOfSelectedOptions() {
+        val readAloud = readAloudItem()
+        val run = QuizRun(
+            startedAt = now,
+            startedDate = "2025-10-09",
+            index = 1,
+            correctCount = 0,
+            earnedPoints = 0,
+            deadlineAt = now + 20_000,
+            submissions = listOf(
+                QuizSubmission(
+                    questionId = readAloud.questionId,
+                    selectedIndex = null,
+                    correct = false,
+                    timedOut = false,
+                    answeredAt = now + 1_000,
+                    score = 61,
+                ),
+            ),
+        )
+        val source = session(
+            status = QuizSessionStatus.RUNNING,
+            items = listOf(readAloud),
+            run = run,
+        )
+        val encoded = QuizSessionCodec.encode(source)
+        val submission = JSONObject(encoded)
+            .getJSONObject("run")
+            .getJSONArray("submissions")
+            .getJSONObject(0)
+        assertEquals(61, submission.getInt("score"))
+        val decoded = QuizSessionCodec.decode(encoded)
+        assertTrue(decoded is QuizDecodeResult.Success)
+        assertEquals(source, (decoded as QuizDecodeResult.Success).session)
+    }
+
+    @Test
+    fun readAloudWithoutItsSpecIsRejected() {
+        val wire = JSONObject(
+            """
+            {
+              "questionId":"q_broken",
+              "prompt":"apple",
+              "options":[],
+              "answerIndex":-1,
+              "type":"read_aloud",
+              "presentation":"read_aloud",
+              "timeLimitSec":20,
+              "recommendedTimeSec":14
+            }
+            """.trimIndent(),
+        )
+        assertNull(QuizSessionCodec.decodeItem(wire.toString()))
+    }
+
+    @Test
+    fun readAloudSubmissionScoreMustMatchItsThreshold() {
+        val readAloud = readAloudItem()
+        val wrongMarking = QuizRun(
+            startedAt = now,
+            startedDate = "2025-10-09",
+            index = 1,
+            correctCount = 1,
+            earnedPoints = 1,
+            deadlineAt = now + 20_000,
+            submissions = listOf(
+                QuizSubmission(
+                    questionId = readAloud.questionId,
+                    selectedIndex = null,
+                    correct = true,
+                    timedOut = false,
+                    answeredAt = now + 1_000,
+                    score = 61,
+                ),
+            ),
+        )
+        val decoded = QuizSessionCodec.decode(
+            QuizSessionCodec.encode(
+                session(
+                    status = QuizSessionStatus.RUNNING,
+                    items = listOf(readAloud),
+                    run = wrongMarking,
+                ),
+            ),
+        )
+        assertTrue(decoded is QuizDecodeResult.Failure)
+    }
+
+    private fun dictationItem(
+        spec: QuizDictationSpec = QuizDictationSpec(
+            phonetic = "/tiː ʃɜːt/",
+            meaning = "T恤衫",
+            wordPhonetics = listOf("/tiː ʃɜːt/"),
+        ),
+    ) = QuizItem(
+        questionId = "q_dictation1",
+        prompt = "T-shirt",
+        options = emptyList(),
+        answerIndex = -1,
+        explanation = "",
+        subject = "english",
+        grade = "g4",
+        difficulty = "medium",
+        timeLimitSec = QuizDictationTiming.MEDIUM_SEC,
+        recommendedTimeSec = QuizDictationTiming.MEDIUM_SEC,
+        answerKind = QuizAnswerKind.DICTATION,
+        presentation = QuizPresentation.DICTATION,
+        dictation = spec,
+    )
+
+    @Test
+    fun dictationItemUsesItsOwnWireShapeWithoutChoiceAnswers() {
+        val source = dictationItem()
+        val wire = QuizSessionCodec.encodeItem(source)
+        assertEquals("dictation", wire.getString("type"))
+        assertEquals("dictation", wire.getString("presentation"))
+        assertEquals(0, wire.getJSONArray("options").length())
+        assertTrue(!wire.has("answerIndex"))
+        assertTrue(!wire.has("readAloud"))
+        assertEquals("/tiː ʃɜːt/", wire.getJSONObject("dictation").getString("phonetic"))
+        assertEquals(
+            listOf("/tiː ʃɜːt/"),
+            wire.getJSONObject("dictation").getJSONArray("wordPhonetics").let { array ->
+                (0 until array.length()).map { array.getString(it) }
+            },
+        )
+        assertEquals(source, QuizSessionCodec.decodeItem(wire.toString()))
+    }
+
+    @Test
+    fun remoteDictationWithholdsTheSpellingUntilTheServerJudges() {
+        val remote = dictationItem().copy(
+            prompt = "",
+            answerKnown = false,
+            serverJudged = true,
+        )
+        val wire = QuizSessionCodec.encodeItem(remote)
+        assertEquals("", wire.getString("prompt"))
+        assertEquals("dictation", wire.getString("type"))
+        assertEquals("dictation", wire.getString("presentation"))
+        assertEquals(false, wire.getBoolean("answerKnown"))
+        assertTrue(wire.getBoolean("serverJudged"))
+        assertTrue(!wire.has("answerIndex"))
+        assertTrue(!wire.has("readAloud"))
+        assertEquals("/tiː ʃɜːt/", wire.getJSONObject("dictation").getString("phonetic"))
+        assertEquals(remote, QuizSessionCodec.decodeItem(wire.toString()))
+
+        // A revealed dictation must carry the spelling again.
+        val revealed = JSONObject(wire.toString()).apply { put("answerKnown", true) }
+        assertNull(QuizSessionCodec.decodeItem(revealed.toString()))
+
+        // Withholding the answer requires the server to own the verdict.
+        val unjudged = JSONObject(wire.toString()).apply { put("serverJudged", false) }
+        assertNull(QuizSessionCodec.decodeItem(unjudged.toString()))
+    }
+
+    @Test
+    fun remoteDictationRequiresItsCloudRunAndRoundTripsInsideIt() {
+        val remote = dictationItem().copy(
+            prompt = "",
+            answerKnown = false,
+            serverJudged = true,
+        )
+        val local = session(items = listOf(remote))
+        assertTrue(QuizSessionCodec.decode(QuizSessionCodec.encode(local)) is QuizDecodeResult.Failure)
+
+        val source = local.copy(
+            cloudRunUid = "run_abc12345",
+            cloudRunToken = "token_abc123",
+            cloudRunTokenExpiresAt = now + 600_000,
+            cloudRunRequest = JSONObject().put("levelId", "cloud:11"),
+        )
+        val decoded = QuizSessionCodec.decode(QuizSessionCodec.encode(source))
+        assertTrue(decoded is QuizDecodeResult.Success)
+        val restored = (decoded as QuizDecodeResult.Success).session
+        assertEquals("run_abc12345", restored.cloudRunUid)
+        assertEquals(listOf(remote), restored.items)
+    }
+
+    @Test
+    fun dictationRejectsMissingSpecBadPromptAndEmptyMeaning() {
+        val noSpec = JSONObject(QuizSessionCodec.encodeItem(dictationItem()).toString())
+            .apply { remove("dictation") }
+        assertNull(QuizSessionCodec.decodeItem(noSpec.toString()))
+
+        val badPrompt = JSONObject(QuizSessionCodec.encodeItem(dictationItem()).toString())
+            .apply { put("prompt", "苹果") }
+        assertNull(QuizSessionCodec.decodeItem(badPrompt.toString()))
+
+        val noMeaning = JSONObject(QuizSessionCodec.encodeItem(dictationItem()).toString())
+            .apply { getJSONObject("dictation").remove("meaning") }
+        assertNull(QuizSessionCodec.decodeItem(noMeaning.toString()))
+
+        val wrongLanguage = JSONObject(QuizSessionCodec.encodeItem(dictationItem()).toString())
+            .apply { getJSONObject("dictation").put("language", "zh") }
+        assertNull(QuizSessionCodec.decodeItem(wrongLanguage.toString()))
+
+        // Per-word hints are optional, but present data must be non-blank
+        // strings aligned with the words that own letter slots.
+        val blankHint = JSONObject(QuizSessionCodec.encodeItem(dictationItem()).toString())
+            .apply { getJSONObject("dictation").put("wordPhonetics", JSONArray().put(" ")) }
+        assertNull(QuizSessionCodec.decodeItem(blankHint.toString()))
+
+        val shiftedHints = JSONObject(QuizSessionCodec.encodeItem(dictationItem()).toString())
+            .apply {
+                getJSONObject("dictation").put(
+                    "wordPhonetics",
+                    JSONArray().put("/a/").put("/b/"),
+                )
+            }
+        assertNull(QuizSessionCodec.decodeItem(shiftedHints.toString()))
+    }
+
+    @Test
+    fun dictationSubmissionRoundTripsItsTypedLetters() {
+        val dictation = dictationItem()
+        val run = QuizRun(
+            startedAt = now,
+            startedDate = "2025-10-09",
+            index = 1,
+            correctCount = 1,
+            earnedPoints = 1,
+            deadlineAt = now + 20_000,
+            submissions = listOf(
+                QuizSubmission(
+                    questionId = dictation.questionId,
+                    selectedIndex = null,
+                    correct = true,
+                    timedOut = false,
+                    answeredAt = now + 1_000,
+                    textAnswer = "tshirt",
+                ),
+            ),
+        )
+        val source = session(
+            status = QuizSessionStatus.RUNNING,
+            items = listOf(dictation),
+            run = run,
+        )
+        val encoded = QuizSessionCodec.encode(source)
+        val submission = JSONObject(encoded)
+            .getJSONObject("run")
+            .getJSONArray("submissions")
+            .getJSONObject(0)
+        assertEquals("tshirt", submission.getString("textAnswer"))
+        val decoded = QuizSessionCodec.decode(encoded)
+        assertTrue(decoded is QuizDecodeResult.Success)
+        assertEquals(source, (decoded as QuizDecodeResult.Success).session)
+    }
+
+    @Test
+    fun dictationSubmissionMustMatchItsSpellingAndTimeoutMustBeWrong() {
+        val dictation = dictationItem()
+        fun run(
+            correct: Boolean,
+            timedOut: Boolean,
+            textAnswer: String,
+        ) = QuizRun(
+            startedAt = now,
+            startedDate = "2025-10-09",
+            index = 1,
+            correctCount = if (correct) 1 else 0,
+            earnedPoints = if (correct) 1 else 0,
+            deadlineAt = now + 20_000,
+            submissions = listOf(
+                QuizSubmission(
+                    questionId = dictation.questionId,
+                    selectedIndex = null,
+                    correct = correct,
+                    timedOut = timedOut,
+                    answeredAt = now + 1_000,
+                    textAnswer = textAnswer,
+                ),
+            ),
+        )
+        val wrongMarking = session(
+            status = QuizSessionStatus.RUNNING,
+            items = listOf(dictation),
+            run = run(correct = true, timedOut = false, textAnswer = "tshrit"),
+        )
+        assertTrue(QuizSessionCodec.decode(QuizSessionCodec.encode(wrongMarking)) is QuizDecodeResult.Failure)
+        val timedOutCorrect = session(
+            status = QuizSessionStatus.RUNNING,
+            items = listOf(dictation),
+            run = run(correct = true, timedOut = true, textAnswer = "tshirt"),
+        )
+        assertTrue(QuizSessionCodec.decode(QuizSessionCodec.encode(timedOutCorrect)) is QuizDecodeResult.Failure)
+    }
+
+    @Test
+    fun choiceSubmissionRejectsTextAnswer() {
+        val run = QuizRun(
+            startedAt = now,
+            startedDate = "2025-10-09",
+            index = 1,
+            correctCount = 1,
+            earnedPoints = 1,
+            deadlineAt = now + 20_000,
+            submissions = listOf(
+                QuizSubmission(
+                    questionId = item.questionId,
+                    selectedIndex = item.answerIndex,
+                    correct = true,
+                    timedOut = false,
+                    answeredAt = now + 1_000,
+                    textAnswer = "eight",
+                ),
+            ),
+        )
+        val source = session(status = QuizSessionStatus.RUNNING, run = run)
+        assertTrue(QuizSessionCodec.decode(QuizSessionCodec.encode(source)) is QuizDecodeResult.Failure)
     }
 
     @Test

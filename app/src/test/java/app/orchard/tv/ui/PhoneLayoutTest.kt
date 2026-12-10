@@ -33,8 +33,8 @@ class PhoneLayoutTest {
             val width = dp.dp
             val columns = PhoneLayout.homeColumns(width)
             val margin = PhoneLayout.gridMargin(width)
-            val icon = PhoneLayout.iconSize(width, columns)
-            val gap = PhoneLayout.iconGap(width, columns)
+            val icon = PhoneLayout.iconSize(width, width, columns)
+            val gap = PhoneLayout.iconGap(width, width, columns)
             assertTrue("icon at ${dp}dp", icon > 0.dp)
             assertTrue("gap at ${dp}dp", gap >= 0.dp)
             val row = margin * 2 + icon * columns + gap * (columns - 1)
@@ -59,16 +59,35 @@ class PhoneLayoutTest {
                 dp >= 340 -> 56.dp
                 else -> 52.dp // very narrow phones get the smallest base icon
             }
-            val icon = PhoneLayout.iconSize(width, PhoneLayout.homeColumns(width))
+            val icon = PhoneLayout.iconSize(width, width, PhoneLayout.homeColumns(width))
             assertEquals("icon at ${dp}dp", base.value, icon.value, 0.01f)
         }
+    }
+
+    @Test
+    fun iconsKeepTheirSizeWhenTheWindowRotates() {
+        // The base size follows the shorter side: a rotated phone or tablet keeps the icons of
+        // its portrait and landscape windows the same size.
+        assertEquals(56.dp, PhoneLayout.iconSize(360.dp, 800.dp, 4))
+        assertEquals(56.dp, PhoneLayout.iconSize(722.dp, 360.dp, 5))
+        assertEquals(68.dp, PhoneLayout.iconSize(800.dp, 1280.dp, 5))
+        assertEquals(68.dp, PhoneLayout.iconSize(1280.dp, 800.dp, 6))
+    }
+
+    @Test
+    fun aShortLandscapeDockTucksCloserToTheEdge() {
+        // A landscape phone keeps no navigation bar under it, so its dock sits 18dp from the
+        // edge instead of 30dp; portrait and tablets keep the reference margin.
+        assertEquals(18.dp, PhoneLayout.dockMarginBottom(722.dp, 360.dp))
+        assertEquals(30.dp, PhoneLayout.dockMarginBottom(360.dp, 800.dp))
+        assertEquals(30.dp, PhoneLayout.dockMarginBottom(1280.dp, 800.dp))
     }
 
     @Test
     fun rowPitchLeavesRoomForTheName() {
         for (dp in widths) {
             val width = dp.dp
-            val icon = PhoneLayout.iconSize(width, PhoneLayout.homeColumns(width))
+            val icon = PhoneLayout.iconSize(width, width, PhoneLayout.homeColumns(width))
             val pitch = PhoneLayout.rowPitch(icon, width)
             assertEquals(
                 "pitch at ${dp}dp",
@@ -82,14 +101,14 @@ class PhoneLayoutTest {
 
     @Test
     fun aSingleColumnHasNoGutter() {
-        assertEquals(0.dp, PhoneLayout.iconGap(360.dp, 1))
+        assertEquals(0.dp, PhoneLayout.iconGap(360.dp, 360.dp, 1))
     }
 
     @Test
     fun aFingerOnATileCountsItsNameToo() {
-        // The drop target is the tile under the finger (AOSP Launcher3 Workspace.onDrop), and a
-        // tile is the icon plus the name under it. A grab near the dragged icon's edge groups
-        // just like one in the middle: the finger, not the lifted icon's centre, decides.
+        // The return-to-folder check hits the tile under the finger or the lifted icon, and a
+        // tile is the icon plus the name under it: an app dragged back over its own folder's
+        // name also returns rather than dropping next to it.
         val tile = 100f
         val cell = 150f // icon + name room
         val slop = 10f
@@ -114,7 +133,7 @@ class PhoneLayoutTest {
         // so a release between two rows is still a move rather than a folder.
         for (dp in widths) {
             val width = dp.dp
-            val icon = PhoneLayout.iconSize(width, PhoneLayout.homeColumns(width))
+            val icon = PhoneLayout.iconSize(width, width, PhoneLayout.homeColumns(width))
             val cell = icon + PhoneLayout.nameRoom
             val gapToNextRow = PhoneLayout.rowPitch(icon, width) - cell
             assertTrue("row gap at ${dp}dp", gapToNextRow > PhoneLayout.mergeSlop * 2)
@@ -128,7 +147,7 @@ class PhoneLayoutTest {
         for (dp in widths) {
             val width = dp.dp
             val columns = PhoneLayout.homeColumns(width)
-            val icon = PhoneLayout.iconSize(width, columns)
+            val icon = PhoneLayout.iconSize(width, width, columns)
             val card = minOf(PhoneLayout.dialogMaxWidth, width - PhoneLayout.overlayMargin * 2)
             val content = card - 20.dp * 2 // the card's own side padding
             val gap = PhoneLayout.folderGap(content, icon, columns)
@@ -141,12 +160,162 @@ class PhoneLayoutTest {
 
     @Test
     fun theGutterBetweenMergeAreasKeepsAReorderBand() {
-        // Two neighbours' drop areas must not meet: the gutter is always wider than twice the
-        // slop, so a release between two icons stays a move rather than a folder.
+        // Two neighbours' finger hit areas must not meet: the gutter is always wider than twice
+        // the slop, so a return-to-folder hit never straddles two tiles.
         for (dp in widths) {
             val width = dp.dp
-            val gap = PhoneLayout.iconGap(width, PhoneLayout.homeColumns(width))
+            val gap = PhoneLayout.iconGap(width, width, PhoneLayout.homeColumns(width))
             assertTrue("gap at ${dp}dp", gap > PhoneLayout.mergeSlop * 2)
         }
+    }
+
+    @Test
+    fun aFolderDragStartsWhenTheIconCoversHalfTheTarget() {
+        // A drag out of a folder, and the lock desktop, judge the fragment on the base tile: a
+        // release folds the two once the icon covers half of the target (owner's vivo rule,
+        // 2026-12-06). The Home drag judges the drawn icon instead — see
+        // theHomeFoldJudgesTheDrawnIcon. A release on the name under the icon or a loose drop
+        // is still a plain move.
+        val tile = 100f
+        val threshold = PhoneLayout.mergeOverlapFraction
+        assertEquals(1f, PhoneLayout.iconOverlapFraction(Offset.Zero, Offset.Zero, tile, tile), 0.0001f)
+        // The helper is the covered share: a tenth of the edge off along one axis covers 90%.
+        assertEquals(0.9f, PhoneLayout.iconOverlapFraction(Offset(10f, 0f), Offset.Zero, tile, tile), 0.0001f)
+        // The boundary: half the edge off along one axis is exactly half the icon and folds;
+        // a hair more moves.
+        assertTrue(
+            PhoneLayout.iconOverlapFraction(Offset(tile / 2, 0f), Offset.Zero, tile, tile) >= threshold,
+        )
+        assertFalse(
+            PhoneLayout.iconOverlapFraction(Offset(tile / 2 + 0.01f, 0f), Offset.Zero, tile, tile) >= threshold,
+        )
+        // A diagonal drop is tighter than a single-axis one: a quarter off both folds (0.5625),
+        // 30% off both moves (0.49).
+        assertTrue(
+            PhoneLayout.iconOverlapFraction(Offset(25f, 25f), Offset.Zero, tile, tile) >= threshold,
+        )
+        assertFalse(
+            PhoneLayout.iconOverlapFraction(Offset(30f, 30f), Offset.Zero, tile, tile) >= threshold,
+        )
+        // The name sits under the icon: with the lifted icon over the name it covers none of
+        // the icon, so landing on the name is a move, not a folder.
+        assertFalse(
+            PhoneLayout.iconOverlapFraction(Offset(0f, tile), Offset.Zero, tile, tile) >= threshold,
+        )
+        // Icons that do not overlap at all cover nothing of each other.
+        assertEquals(0f, PhoneLayout.iconOverlapFraction(Offset(tile, 0f), Offset.Zero, tile, tile), 0.0001f)
+        assertEquals(0f, PhoneLayout.iconOverlapFraction(Offset(200f, 200f), Offset.Zero, tile, tile), 0.0001f)
+    }
+
+    @Test
+    fun aReleaseBetweenTwoIconsIsAMove() {
+        // Halfway to the neighbour's slot the lifted icon covers none of the neighbour icon, so
+        // dragging an app out of a folder and letting go in the gap moves it instead of folding
+        // it into whatever tile happens to be nearest.
+        for (dp in widths) {
+            val width = dp.dp
+            val columns = PhoneLayout.homeColumns(width)
+            val icon = PhoneLayout.iconSize(width, width, columns)
+            val gap = PhoneLayout.iconGap(width, width, columns)
+            val halfway = ((icon + gap) / 2).value
+            assertFalse(
+                "halfway at ${dp}dp",
+                PhoneLayout.iconOverlapFraction(Offset(halfway, 0f), Offset.Zero, icon.value, icon.value) >=
+                    PhoneLayout.mergeOverlapFraction,
+            )
+        }
+    }
+
+    @Test
+    fun theHomeFoldJudgesTheDrawnIcon() {
+        // The picked-up icon is drawn 1.08x on the phone home, and a fingertip aims the icon it
+        // sees. The owner's own merge landing covered 0.4996 of the target as drawn (measured
+        // on the OnePlus 9) but only about 0.46 on the 56dp base tile — under the shared half
+        // rule, which is why horizontal folds almost never armed (owner report, 2026-12-06).
+        val tile = 100f
+        val scale = PhoneLayout.dragLiftScale
+        val grow = tile * (scale - 1f) / 2f
+        assertEquals(
+            1f,
+            PhoneLayout.iconOverlapFraction(Offset.Zero, Offset.Zero, tile, tile, scale),
+            0.0001f,
+        )
+        // Grown about its centre: shifted by the overhang it still covers the whole target.
+        assertEquals(
+            1f,
+            PhoneLayout.iconOverlapFraction(Offset(grow, 0f), Offset.Zero, tile, tile, scale),
+            0.0001f,
+        )
+        // Half the drawn icon past the target's left edge covers exactly half the target.
+        val halfOff = tile / 2f + grow
+        assertEquals(
+            0.5f,
+            PhoneLayout.iconOverlapFraction(Offset(halfOff, 0f), Offset.Zero, tile, tile, scale),
+            0.0001f,
+        )
+        assertTrue(
+            PhoneLayout.iconOverlapFraction(Offset(halfOff, 0f), Offset.Zero, tile, tile, scale) >=
+                PhoneLayout.homeMergeEntryFraction,
+        )
+        // The base tile at the same pose is short of the shared half rule, which is the Home
+        // bug this scale fixes.
+        assertEquals(
+            0.5f - grow / tile,
+            PhoneLayout.iconOverlapFraction(Offset(halfOff, 0f), Offset.Zero, tile, tile),
+            0.0001f,
+        )
+        assertFalse(
+            PhoneLayout.iconOverlapFraction(Offset(halfOff, 0f), Offset.Zero, tile, tile) >=
+                PhoneLayout.mergeOverlapFraction,
+        )
+    }
+
+    @Test
+    fun theHomeFoldBandsStayClearOfEveryGutter() {
+        // Aiming into a gutter is a move: at its centre the drawn icon covers less than any of
+        // the fold bands on every phone width, so a release there never arms and an armed fold
+        // disarms before the finger gets there. The tightest is a 340dp four-column window,
+        // whose 17.3dp gutter puts the drawn icon at about 0.385 of the target.
+        assertTrue(PhoneLayout.homeMergeReleaseFraction < PhoneLayout.homeMergeHoverFraction)
+        assertTrue(PhoneLayout.homeMergeHoverFraction < PhoneLayout.homeMergeEntryFraction)
+        for (dp in widths) {
+            val width = dp.dp
+            val columns = PhoneLayout.homeColumns(width)
+            val icon = PhoneLayout.iconSize(width, width, columns)
+            val gap = PhoneLayout.iconGap(width, width, columns)
+            val halfway = ((icon + gap) / 2).value
+            val overlap = PhoneLayout.iconOverlapFraction(
+                Offset(halfway, 0f), Offset.Zero, icon.value, icon.value, PhoneLayout.dragLiftScale,
+            )
+            assertTrue("hold at the ${dp}dp gutter", overlap < PhoneLayout.homeMergeReleaseFraction)
+            assertTrue("hover at the ${dp}dp gutter", overlap < PhoneLayout.homeMergeHoverFraction)
+            assertTrue("entry at the ${dp}dp gutter", overlap < PhoneLayout.homeMergeEntryFraction)
+        }
+    }
+
+    @Test
+    fun anArmedHomeFoldHoldsUntilTheDrawnIconSlipsOff() {
+        // Once armed, a fingertip's small drift keeps the fold: it disarms once the drawn icon
+        // covers less than homeMergeReleaseFraction of the target. Just inside the hold still
+        // folds; a hair below it is a move again.
+        val tile = 100f
+        val scale = PhoneLayout.dragLiftScale
+        val grow = tile * (scale - 1f) / 2f
+        val holdOffset = tile + grow - PhoneLayout.homeMergeReleaseFraction * tile
+        assertTrue(
+            PhoneLayout.iconOverlapFraction(Offset(holdOffset, 0f), Offset.Zero, tile, tile, scale) >=
+                PhoneLayout.homeMergeReleaseFraction,
+        )
+        assertFalse(
+            PhoneLayout.iconOverlapFraction(Offset(holdOffset + 0.01f, 0f), Offset.Zero, tile, tile, scale) >=
+                PhoneLayout.homeMergeReleaseFraction,
+        )
+        // The instant aim is well inside the hold band, so an armed fold never drops out on the
+        // way to its own entry.
+        val entryOffset = tile + grow - PhoneLayout.homeMergeEntryFraction * tile
+        assertTrue(
+            PhoneLayout.iconOverlapFraction(Offset(entryOffset, 0f), Offset.Zero, tile, tile, scale) >=
+                PhoneLayout.homeMergeReleaseFraction,
+        )
     }
 }

@@ -64,7 +64,7 @@ internal sealed interface LockDockItem {
 
     /**
      * A folder tile. [folder] carries only the children this learner can see, so the tile and the
-     * overlay it opens agree; the store keeps the hidden ones for when they return.
+     * overlay it opens agree; Home keeps the rest for when a parent lists them again.
      */
     data class FolderItem(
         val folder: Folder,
@@ -78,8 +78,19 @@ internal sealed interface LockDockItem {
 }
 
 /**
- * The key [LockDockLayoutStore] knows this tile by: the package name for an app, the folder key
- * for a folder tile. Fixed action cards are drawn but never laid out, so they have none.
+ * One tile the child desktop can draw, after Home's arrangement is filtered to the policy:
+ * [folder] is null for an app; a folder carries the children this member can see.
+ */
+internal data class VisibleLockSlot(
+    val key: String,
+    val folder: Folder?,
+    val visibleChildren: List<String>,
+)
+
+/**
+ * The key the shared Home arrangement knows this tile by: the package name for an app, the
+ * folder key for a folder tile. Fixed action cards are drawn but never laid out, so they have
+ * none.
  */
 internal val LockDockItem.storeKey: String?
     get() = when (this) {
@@ -89,13 +100,12 @@ internal val LockDockItem.storeKey: String?
     }
 
 /**
- * The configured apps by package name, plus the package order the lock desktop has always drawn:
- * the gateway apps, then the study apps, then the unlimited apps. The layout store seeds from
- * [seed], so a child desktop with no saved arrangement looks exactly as it did before folders.
+ * The configured apps by package name: the gateway apps, the study apps and the unlimited apps
+ * the parent configured on the web. Home decides their order and folders; this catalog only
+ * decides what a tile does when opened and whether it is enabled.
  */
 internal data class LockDockCatalog(
     val apps: Map<String, LockDockApp>,
-    val seed: List<String>,
 )
 
 internal fun buildLockDockCatalog(
@@ -106,7 +116,7 @@ internal fun buildLockDockCatalog(
 ): LockDockCatalog {
     val apps = LinkedHashMap<String, LockDockApp>()
     // Study first, then unlimited, then gateway: an app the policy lists twice keeps the entry
-    // that bypasses fewer rules. The visual order stays the one the dock always had.
+    // that bypasses fewer rules.
     studyApps.forEach { apps[it.packageName] = LockDockApp(it, LockDockCategory.STUDY) }
     unlimitedApps.forEach {
         if (it.packageName !in apps) {
@@ -118,17 +128,40 @@ internal fun buildLockDockCatalog(
             apps[it.packageName] = LockDockApp(it, LockDockCategory.GATEWAY, gatewayEnabled)
         }
     }
-    val seed = (gatewayApps.asSequence().map { it.packageName } +
-        studyApps.asSequence().map { it.packageName } +
-        unlimitedApps.asSequence().map { it.packageName })
-        .distinct()
-        .filter { it in apps }
-        .toList()
-    return LockDockCatalog(apps, seed)
+    return LockDockCatalog(apps)
 }
 
 /**
- * The tiles to draw: the fixed actions first, then the saved arrangement filtered to [visible].
+ * The tiles the child desktop draws for [visibleKeys], in Home's order: an app is drawn only
+ * when it is one of the policy's visible keys, and a folder only when at least one of its
+ * children is. A folder carries just the children this member can see, so neither its tile nor
+ * the overlay it opens can reveal an app the parent did not configure; the folder's other
+ * children stay untouched in Home's arrangement.
+ */
+internal fun visibleLockSlots(
+    home: List<AppEntry>,
+    folderApps: Map<String, List<AppEntry>>,
+    visibleKeys: Set<String>,
+): List<VisibleLockSlot> = home.mapNotNull { entry ->
+    val folder = entry.folder
+    if (folder != null) {
+        val children = folderApps[folder.id].orEmpty().filter { it.key in visibleKeys }
+        if (children.isEmpty()) {
+            null
+        } else {
+            VisibleLockSlot(
+                key = entry.key,
+                folder = folder.copy(apps = children.map { it.key }),
+                visibleChildren = children.map { it.key },
+            )
+        }
+    } else {
+        entry.key.takeIf { it in visibleKeys }?.let { VisibleLockSlot(it, null, emptyList()) }
+    }
+}
+
+/**
+ * The tiles to draw: the fixed actions first, then Home's arrangement filtered to [visible].
  * [folderApp] builds the folder tile's artwork; it is a parameter so the catalog and the item
  * mapping stay free of Android graphics and can be tested on their own.
  */
@@ -167,30 +200,29 @@ internal fun lockDockFolderEntry(folder: Folder, children: List<LockDockApp>): A
     )
 
 /**
- * What a drop means: the tile it landed on, whether the arrangement changed, and the folder a
- * merge made (null when no folder was created).
+ * What a drop means: the tile it landed on, whether the arrangement changed, and the key of the
+ * folder a merge made (null when no folder was created).
  */
 internal class LockDockDrop(
     val targetKey: String,
     val changed: Boolean,
-    val madeFolderId: String?,
+    val madeFolderKey: String?,
 )
 
 /**
- * The store call a drop means, shared by the TV's move mode ([moving] dropped with a short and a
- * held OK) and the phone's finger drag, so both arrange the desktop exactly alike.
+ * The Home arrangement call a drop means, shared by the TV's move mode ([moving] dropped with a
+ * short and a held OK) and the phone's finger drag, so both arrange the desktop exactly alike.
  *
  * [source] is the dropped app's package name or folder key; [fromFolder] is the folder it came
  * out of, if any. A drop back on the icon itself or on the folder it came from means nothing and
  * returns null. Folders never nest: a folder tile only ever moves, and a drop on a folder tile
- * puts the dragged app into it. [newName] names a folder the drop creates.
+ * puts the dragged app into it.
  */
-internal fun LockDockLayoutStore.applyDrop(
+internal fun ChildDesktopLayout.applyDrop(
     source: String,
     fromFolder: String?,
     target: LockDockItem,
     merge: Boolean,
-    newName: (AppEntry) -> String,
 ): LockDockDrop? {
     val targetKey = target.storeKey ?: return null
     if (targetKey == source || targetKey == fromFolder) return null
@@ -199,22 +231,24 @@ internal fun LockDockLayoutStore.applyDrop(
     if (fromFolder != null) {
         if (target is LockDockItem.FolderItem) {
             // Another folder is only ever a place to move into, never a second one inside.
-            changed = mergeOutOfFolder(source, targetKey, newName(target.app)) != null
+            mergeOutOfFolder(source, targetKey)
+            changed = true
         } else if (merge) {
-            made = mergeOutOfFolder(source, targetKey, newName(target.app))
+            made = mergeOutOfFolder(source, targetKey)
             changed = made != null
         } else {
-            changed = moveOutOfFolder(source, targetKey)
+            moveOutOfFolder(source, targetKey)
+            changed = true
         }
     } else if (source.startsWith(FOLDER_KEY_PREFIX)) {
         // A folder tile takes the target's slot; folders never nest.
         move(source, targetKey)
         changed = true
     } else if (target is LockDockItem.FolderItem) {
-        putInFolder(source, target.folder.id, newName(target.app))
+        putInFolder(source, target.folder.id)
         changed = true
     } else if (merge) {
-        made = mergeInto(source, targetKey, newName(target.app))
+        made = mergeInto(source, targetKey)
         changed = made != null
     } else {
         move(source, targetKey)
