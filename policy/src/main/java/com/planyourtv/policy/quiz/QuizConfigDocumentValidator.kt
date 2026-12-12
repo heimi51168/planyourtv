@@ -66,6 +66,11 @@ object QuizConfigDocumentValidator {
         if (rules.timeLimitSec !in QUIZ_DOC_MIN_TIME_LIMIT_SEC..QUIZ_DOC_MAX_TIME_LIMIT_SEC) {
             issues.issue("rules.timeLimitSec", "OUT_OF_RANGE")
         }
+        if (rules.dictationHintLetters !in
+            QUIZ_DICTATION_HINT_MIN_LETTERS..QUIZ_DICTATION_HINT_MAX_LETTERS
+        ) {
+            issues.issue("rules.dictationHintLetters", "OUT_OF_RANGE")
+        }
         if (rules.feedback.extraHoldSec !in 0..QUIZ_DOC_MAX_EXTRA_HOLD_SEC) {
             issues.issue("rules.feedback.extraHoldSec", "OUT_OF_RANGE")
         }

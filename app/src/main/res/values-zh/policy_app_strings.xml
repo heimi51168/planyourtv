@@ -602,7 +602,9 @@
     <string name="policy_quiz_dictation_timeout">时间到</string>
     <string name="policy_quiz_dictation_backspace">退格</string>
     <string name="policy_quiz_dictation_space">空格</string>
+    <string name="policy_quiz_dictation_cursor_left">光标左移</string>
+    <string name="policy_quiz_dictation_cursor_right">光标右移</string>
     <string name="policy_quiz_dictation_keyboard_show">键盘</string>
-    <string name="policy_quiz_dictation_keyboard_hide">收起键盘</string>
+    <string name="policy_quiz_dictation_keyboard_hide">隐藏</string>
     <string name="policy_quiz_dictation_physical_hint">可用实体键盘直接输入，按 Enter 确认。</string>
 </resources>

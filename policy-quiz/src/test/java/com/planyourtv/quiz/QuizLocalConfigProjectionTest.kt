@@ -161,6 +161,23 @@ class QuizLocalConfigProjectionTest {
     }
 
     @Test
+    fun dictationHintCountProjectsBetweenDocumentAndLegacyConfig() {
+        // Old documents without the field project the product default.
+        assertEquals(3, requireNotNull(document().toLegacyConfig()).dictationHintLetters)
+
+        val created = QuizLocalConfigDocument.create(
+            installId = "test-install",
+            nowMs = now,
+            config = QuizConfig(dictationHintLetters = 5),
+            legacyAnswerDisplaySec = 30,
+            levels = emptyList(),
+            migrated = false,
+        )
+        assertEquals(5, created.rules.dictationHintLetters)
+        assertEquals(5, requireNotNull(created.toLegacyConfig()).dictationHintLetters)
+    }
+
+    @Test
     fun engineProjectionMatchesTheLegacyConfigItDerivesFrom() {
         val config = requireNotNull(document().toLegacyConfig())
         val engine = QuizEngineConfig.from(config)

@@ -265,9 +265,9 @@ class QuizSeedBankTest {
                 nowMs = now,
             ),
         )
-        // ANY keeps its choice-only meaning, so the mixed count excludes the
-        // read-aloud row while the typed count sees it.
-        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now))
+        // Mixed means every drawable kind, so the count includes the read-aloud
+        // row just like the typed count does.
+        assertEquals(2, QuizQuestionCache.availableCount(nowMs = now))
         assertEquals(
             1,
             QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
@@ -282,7 +282,7 @@ class QuizSeedBankTest {
                 nowMs = now,
             ),
         )
-        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now))
+        assertEquals(2, QuizQuestionCache.availableCount(nowMs = now))
         assertEquals(
             1,
             QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
@@ -334,8 +334,9 @@ class QuizSeedBankTest {
         assertEquals(30, dictation.question.recommendedTimeSec)
         assertTrue(dictation.sourceRef.orEmpty().startsWith("local:preset-dict-v1:"))
 
-        // Neither non-choice chain is counted as a selectable question.
-        assertEquals(0, QuizQuestionCache.availableCount(nowMs = now))
+        // Mixed counts every drawable kind: the read-aloud row plus its
+        // derived dictation row.
+        assertEquals(2, QuizQuestionCache.availableCount(nowMs = now))
         assertEquals(
             1,
             QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),
@@ -410,8 +411,9 @@ class QuizSeedBankTest {
             QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.DICTATION),
         )
         // A shell that never ran installReadAloud imports no read-aloud rows,
-        // even though the asset they derive from is the same file.
-        assertEquals(0, QuizQuestionCache.availableCount(nowMs = now))
+        // even though the asset they derive from is the same file. The
+        // mixed count still sees every derived dictation row.
+        assertEquals(expected, QuizQuestionCache.availableCount(nowMs = now))
         assertEquals(
             0,
             QuizQuestionCache.availableCount(nowMs = now, answerKind = QuizTypeFilter.READ_ALOUD),

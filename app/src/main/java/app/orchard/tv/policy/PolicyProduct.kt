@@ -120,6 +120,10 @@ object PolicyProduct {
         // The quiz engine reads only this cache. A failure here is logged by the
         // caller at first use (CACHE_UNAVAILABLE); it is never silently replaced.
         QuizQuestionCache.init(context.applicationContext)
+        // Mixed sources include every drawable question kind. Read-aloud is
+        // phone-only, so the TV shell excludes it from counts and draws while
+        // every other (including future) kind stays in the mixed pool.
+        QuizQuestionCache.setReadAloudDrawable(ProductTraits.isPhone)
         // Durable result outbox: finished rounds upload from SQLite in the background,
         // so a network drop only delays the record and never blocks local play.
         QuizResultReporter.start(context)

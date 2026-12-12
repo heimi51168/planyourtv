@@ -125,6 +125,7 @@ import app.orchard.tv.quiz.QuizSpeechPlayer
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.components.CjkBoldText
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
@@ -2903,6 +2904,7 @@ private fun QuizRoundScreen(
             rewardSeconds = rewardSeconds,
             penaltySeconds = penaltySeconds,
             cloudAudio = session.cloudRunUid != null,
+            hintLetterCount = session.config.dictationHintLetters,
             onExit = onExit,
         )
         return
@@ -5308,7 +5310,10 @@ private fun QuizFeedbackPage(
                             stringResource(R.string.policy_quiz_read_meaning),
                             labelStyle = dictationLabelStyle,
                         ) {
-                            BasicText(
+                            // The TV's CJK fallback has no bold face;
+                            // the faux-bold pass keeps the translation
+                            // legible against the word above it.
+                            CjkBoldText(
                                 dictationSpec.meaning,
                                 style = Type.Body.copy(
                                     color = Palette.SecondaryLabel,
@@ -5345,7 +5350,10 @@ private fun QuizFeedbackPage(
                     val meaning = readAloudSpec?.meaning.orEmpty()
                     if (meaning.isNotBlank()) {
                         FeedbackSection(stringResource(R.string.policy_quiz_read_meaning)) {
-                            BasicText(
+                            // The TV's CJK fallback has no bold face;
+                            // the faux-bold pass keeps the translation
+                            // legible against the word above it.
+                            CjkBoldText(
                                 meaning,
                                 style = Type.Body.copy(color = Palette.SecondaryLabel),
                             )

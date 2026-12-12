@@ -231,10 +231,13 @@ data class QuizLevelPackage(
                     source.readAloudPassScore == QUIZ_DEFAULT_READ_ALOUD_PASS_SCORE
             }
             val scope = source.scope
-            val curriculum = QuizCurriculum.current() ?: return false
             val legacyCategory = source.readAloudCategory != ReadAloudCategory.ANY
             return scope.subject.trim().uppercase(Locale.ROOT) == "ENGLISH" &&
-                curriculum.isTextbookSupported(scope.grade, "ENGLISH", scope.textbook) &&
+                // The level editor may offer any textbook the bank knows for
+                // the selected grade (including the ALL wildcard); validating
+                // against the whole catalogue keeps every selectable source
+                // saveable instead of silently narrowing the editor's list.
+                QuizAnswerScope.isSupportedTextbook(scope.textbook) &&
                 (scope.difficulty == null ||
                     QuizAnswerScope.isSupportedDifficulty(scope.difficulty)) &&
                 (!legacyCategory || scope.difficulty == null) &&
@@ -256,10 +259,11 @@ data class QuizLevelPackage(
                 return source.dictationCategory == ReadAloudCategory.ANY
             }
             val scope = source.scope
-            val curriculum = QuizCurriculum.current() ?: return false
             val legacyCategory = source.dictationCategory != ReadAloudCategory.ANY
             return scope.subject.trim().uppercase(Locale.ROOT) == "ENGLISH" &&
-                curriculum.isTextbookSupported(scope.grade, "ENGLISH", scope.textbook) &&
+                // Same rule as read-aloud: accept every textbook the level
+                // editor can offer (grade list, bank extras and ALL).
+                QuizAnswerScope.isSupportedTextbook(scope.textbook) &&
                 (scope.difficulty == null ||
                     QuizAnswerScope.isSupportedDifficulty(scope.difficulty)) &&
                 (!legacyCategory || scope.difficulty == null) &&

@@ -75,7 +75,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -97,6 +96,7 @@ import app.orchard.tv.quiz.QuizChallenge
 import app.orchard.tv.quiz.QuizSpeechPlayer
 import app.orchard.tv.quiz.ReadAloudClipPlayer
 import app.orchard.tv.quiz.TencentSoeClient
+import app.orchard.tv.ui.components.CjkBoldText
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.phoneIsTablet
 import app.orchard.tv.ui.phoneIsWide
@@ -898,11 +898,7 @@ internal fun QuizReadAloudQuestionPage(
                 prompt = item.prompt,
                 phonetic = spec.phonetic,
                 wordPhonetics = spec.wordPhonetics,
-                meaningText = if (spec.meaning.isNotBlank()) {
-                    stringResource(R.string.policy_quiz_read_meaning) + "  " + spec.meaning
-                } else {
-                    null
-                },
+                meaning = spec.meaning.takeIf { it.isNotBlank() },
                 modifier = cardModifier,
             )
         }
@@ -1135,9 +1131,10 @@ private fun ReadAloudPromptCard(
     prompt: String,
     phonetic: String,
     wordPhonetics: List<String>,
-    meaningText: String?,
+    meaning: String?,
     modifier: Modifier = Modifier,
 ) {
+    val meaningLabel = stringResource(R.string.policy_quiz_read_meaning)
     // A tablet's prompt block starts at the card's left padding, so its
     // Chinese annotation sits under the English word instead of drifting to
     // the middle of the card. Phones keep the centred annotation they shipped
@@ -1177,10 +1174,13 @@ private fun ReadAloudPromptCard(
                 wordPhonetics = wordPhonetics,
                 wordColor = Palette.Label,
             )
-            if (meaningText != null) {
+            if (meaning != null) {
                 Spacer(Modifier.height(8.dp))
-                BasicText(
-                    meaningText,
+                // The TV's CJK fallback has no bold face, so the Chinese
+                // translation takes the faux-bold pass; the label rides along
+                // in the same line.
+                CjkBoldText(
+                    meaningLabel + "  " + meaning,
                     style = subStyle,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1541,6 +1541,7 @@ internal fun QuizCompactActionButton(
     primary: Boolean = false,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
+    onFocused: ((Boolean) -> Unit)? = null,
     onKey: ((KeyEvent) -> Boolean)? = null,
     height: Dp = 40.dp,
     labelStyle: TextStyle = Type.Callout,
@@ -1551,6 +1552,7 @@ internal fun QuizCompactActionButton(
         enabled = enabled,
         focusRequester = focusRequester,
         focusedScale = 1.04f,
+        onFocused = onFocused,
         onKey = onKey,
         label = label,
     ) { state ->

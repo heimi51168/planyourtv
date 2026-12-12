@@ -64,6 +64,7 @@ import com.planyourtv.policy.WebUnlockResult
 import com.planyourtv.policy.WebUnlockStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +99,14 @@ object PolicyModeCoordinator {
     private const val MODE_HEARTBEAT_MS = 5 * 60_000L
 
     /**
+     * 2026-12-11: the first report after binding must land without the parent having to
+     * refresh. Retry quickly (2s) until one succeeds; the five-minute heartbeat covers the
+     * rest, so no further bursts are needed.
+     */
+    private const val BIND_REPORT_ATTEMPTS = 5
+    private const val BIND_REPORT_RETRY_MS = 2_000L
+
+    /**
      * Garden "single session" bounds; mirrors the orchard page (1–180 minutes).
      * 2026-11-21: minimum lowered from 5 to 1 so parents can run quick end-to-end tests.
      */
@@ -125,6 +134,8 @@ object PolicyModeCoordinator {
     private var initialized = false
     private var collectorsStarted = false
     private var heartbeatStarted = false
+    /** In-flight first-report-after-binding retry loop; a new binding replaces it. */
+    private var firstReportJob: Job? = null
 
     /**
      * V58 TV-initiated hosted fruit exchange. Before the HTTP request the TV records the one
@@ -2717,6 +2728,35 @@ object PolicyModeCoordinator {
     }
 
     /**
+     * 2026-12-11: the first report after binding must be reliable. Report immediately; on
+     * failure retry every 2s up to 5 attempts, stopping at the first success. This covers the
+     * transient window right after binding (Wi-Fi/MQTT reconnect, credential activation) so
+     * the parent's status page fills in without a manual refresh. The five-minute heartbeat
+     * and the explicit `request_status_check` refresh remain the later fallbacks.
+     *
+     * Shared by the phone and TV flavors: only the reported payload differs.
+     */
+    @Synchronized
+    fun reportFirstAfterBind() {
+        if (!initialized) return
+        val cloud = PolicyRuntime.state.value
+        if (!cloud.bound || cloud.deviceNo.isBlank()) return
+        firstReportJob?.cancel()
+        firstReportJob = scope.launch {
+            repeat(BIND_REPORT_ATTEMPTS) { attempt ->
+                // Unbind or reset during the retries must stop the loop immediately.
+                if (!PolicyRuntime.state.value.bound) return@launch
+                if (reportModeOnce()) {
+                    Log.i(TAG, "first report after bind ok (attempt ${attempt + 1})")
+                    return@launch
+                }
+                if (attempt < BIND_REPORT_ATTEMPTS - 1) delay(BIND_REPORT_RETRY_MS)
+            }
+            Log.w(TAG, "first report after bind failed after $BIND_REPORT_ATTEMPTS attempts; heartbeat will retry")
+        }
+    }
+
+    /**
      * Mirrors the hosted force lease into the device row the phone lists. The TV is the source
      * of truth: the first sample also clears a stale "locked" row left by a crash. A failed
      * report keeps the last value unreported and retries from the next state tick, so a flaky
@@ -2799,10 +2839,10 @@ object PolicyModeCoordinator {
         }
     }
 
-    private suspend fun reportModeOnce() {
-        if (!initialized) return
+    private suspend fun reportModeOnce(): Boolean {
+        if (!initialized) return false
         val cloud = PolicyRuntime.state.value
-        if (cloud.deviceNo.isBlank()) return
+        if (cloud.deviceNo.isBlank()) return false
         // Status check rides the existing heartbeat (no extra request). Read it on IO: the
         // reader touches Settings/PackageManager and must not block the heartbeat coroutine.
         val appContext = context
@@ -2815,7 +2855,7 @@ object PolicyModeCoordinator {
         }
         // Report NONE/unbound too: the phone's device page reads this field and must not keep
         // showing a stale "cloud" mode after the TV was unbound locally or reset.
-        PolicyCloud.reportPolicyMode(
+        return PolicyCloud.reportPolicyMode(
             deviceNo = cloud.deviceNo,
             mode = mode,
             version = PolicyModeStore.version(),
@@ -2856,7 +2896,13 @@ object PolicyModeCoordinator {
             // 2026-12-11: the exact GuardHealth snapshot behind the TV's "Status check" page.
             // Null when the read failed; the backend keeps the last snapshot and marks it stale.
             statusCheck = statusCheck,
-        ).onFailure { Log.w(TAG, "mode report failed; heartbeat will retry", it) }
+        ).fold(
+            onSuccess = { true },
+            onFailure = {
+                Log.w(TAG, "mode report failed; heartbeat will retry", it)
+                false
+            },
+        )
     }
 
     /**
@@ -2889,7 +2935,7 @@ object PolicyModeCoordinator {
         applyRemotePolicyMode(PolicyRuntime.remotePolicy.value)
         _state.value = currentEngineState()
         _revision.value = _revision.value + 1L
-        reportModeNow()
+        reportFirstAfterBind()
         PolicyAppInventory.requestSync("bound", immediate = true)
     }
 

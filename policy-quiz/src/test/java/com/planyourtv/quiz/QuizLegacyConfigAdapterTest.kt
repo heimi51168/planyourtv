@@ -250,6 +250,44 @@ class QuizLegacyConfigAdapterTest {
         assertEquals(0, replaced.levels.first().sortNo)
     }
 
+    @Test
+    fun dictationHintCountIsTriState() {
+        val current = currentDocument().let { base ->
+            base.copy(rules = base.rules.copy(dictationHintLetters = 4))
+        }
+
+        // An old cached page carries no key: keep the parent's saved count.
+        val untouched = QuizLegacyConfigAdapter.apply(
+            current = current,
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+        )
+        assertEquals(4, untouched.rules.dictationHintLetters)
+
+        // A new page can turn hints off (0), and an explicit 0 must apply.
+        val off = QuizLegacyConfigAdapter.apply(
+            current = current,
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+            dictationHintLetters = 0,
+        )
+        assertEquals(0, off.rules.dictationHintLetters)
+
+        val three = QuizLegacyConfigAdapter.apply(
+            current = current,
+            config = legacyConfig(),
+            feedback = QuizLegacyConfigAdapter.FeedbackOverride(),
+            hasAnswerDisplaySec = false,
+            levels = null,
+            dictationHintLetters = 3,
+        )
+        assertEquals(3, three.rules.dictationHintLetters)
+    }
+
     private fun currentDocument(): QuizConfigDocument {
         val base = QuizLocalConfigDocument.create(
             installId = "test-install",

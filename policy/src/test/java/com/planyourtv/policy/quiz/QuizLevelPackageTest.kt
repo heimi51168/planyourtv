@@ -292,6 +292,18 @@ class QuizLevelPackageTest {
                 ),
             ),
         )
+        // The level editor offers "all textbooks" for every grade; a primary
+        // English scope must stay saveable even though the per-grade textbook
+        // list has no explicit ALL entry (the bank treats it as a wildcard).
+        assertNotNull(
+            QuizLevelPackage.create(
+                listOf(
+                    englishReview().copy(
+                        scope = englishReview().scope.copy(textbook = "ALL"),
+                    ),
+                ),
+            ),
+        )
         // A single unit is a valid read-aloud range too, independent of the
         // dictation flow; the difficulty is the ordinary bank filter.
         assertNotNull(
@@ -455,6 +467,15 @@ class QuizLevelPackageTest {
                 listOf(
                     englishDictation().copy(
                         scope = englishDictation().scope.copy(textbook = "YILIN"),
+                    ),
+                ),
+            ),
+        )
+        assertNotNull(
+            QuizLevelPackage.create(
+                listOf(
+                    englishDictation().copy(
+                        scope = englishDictation().scope.copy(textbook = "ALL"),
                     ),
                 ),
             ),

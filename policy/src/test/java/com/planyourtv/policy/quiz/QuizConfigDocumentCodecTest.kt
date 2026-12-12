@@ -128,6 +128,44 @@ class QuizConfigDocumentCodecTest {
     }
 
     @Test
+    fun dictationHintsDefaultAndRoundTrip() {
+        val document = decodeFixture("valid-local.json")
+        assertEquals(QUIZ_DEFAULT_DICTATION_HINT_LETTERS, document.rules.dictationHintLetters)
+
+        // Missing in a document written before key hints existed means the
+        // product default, not a broken document.
+        val legacyRoot = JSONObject(fixture("valid-local.json"))
+        legacyRoot.getJSONObject("rules").remove("dictationHintLetters")
+        assertEquals(
+            QUIZ_DEFAULT_DICTATION_HINT_LETTERS,
+            decode(legacyRoot.toString()).rules.dictationHintLetters,
+        )
+
+        // An explicit opt-out (0) and the 26 ceiling both survive the codec.
+        val off = document.copy(rules = document.rules.copy(dictationHintLetters = 0))
+        val offRoot = JSONObject(QuizConfigDocumentCodec.encode(off))
+        assertEquals(0, offRoot.getJSONObject("rules").getInt("dictationHintLetters"))
+        assertEquals(0, decode(offRoot.toString()).rules.dictationHintLetters)
+
+        val max = document.copy(rules = document.rules.copy(dictationHintLetters = 26))
+        assertEquals(
+            26,
+            decode(QuizConfigDocumentCodec.encode(max)).rules.dictationHintLetters,
+        )
+    }
+
+    @Test
+    fun outOfRangeDictationHintsAreRejectedByTheValidator() {
+        val document = decodeFixture("valid-local.json")
+        val tooHigh = document.copy(rules = document.rules.copy(dictationHintLetters = 27))
+        assertTrue(
+            QuizConfigDocumentValidator.validate(tooHigh).any {
+                it.field == "rules.dictationHintLetters" && it.code == "OUT_OF_RANGE"
+            },
+        )
+    }
+
+    @Test
     fun halfRewardProfileIsRejected() {
         val result = QuizConfigDocumentCodec.decode(fixture("profiles-half.json"))
         assertTrue(result is QuizDocDecodeResult.Failure)

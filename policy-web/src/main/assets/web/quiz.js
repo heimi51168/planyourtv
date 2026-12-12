@@ -6635,6 +6635,47 @@ difficulty — тек easy, medium немесе hard.
     },
   };
 
+  // The dictation keyboard highlights the keys for the next N different
+  // letters. This is a playback preference like pinyin: it never changes
+  // grading and only exists while the on-screen keyboard is visible.
+  const V66_TEXTS = {
+    zh: {
+      dictationHintLabel: "听写提示字母个数",
+      dictationHintHint: "英语听写时，键盘会高亮接下来要输入的 N 个不同字母；0 = 不提示，1 = 只提示下一个字母。默认 3 个。",
+      dictationHintUnit: "个",
+      dictationHintDecrease: "减少提示字母",
+      dictationHintIncrease: "增加提示字母",
+    },
+    en: {
+      dictationHintLabel: "Dictation hint letters",
+      dictationHintHint: "During English dictation, the keyboard highlights the next N different letters to type; 0 turns hints off and 1 shows only the next letter. Default: 3.",
+      dictationHintUnit: "letters",
+      dictationHintDecrease: "Decrease hint letters",
+      dictationHintIncrease: "Increase hint letters",
+    },
+    ru: {
+      dictationHintLabel: "Буквы-подсказки в диктанте",
+      dictationHintHint: "Во время диктанта по английскому клавиатура подсвечивает следующие N разных букв; 0 — без подсказок, 1 — только следующая буква. По умолчанию: 3.",
+      dictationHintUnit: "букв",
+      dictationHintDecrease: "Меньше букв-подсказок",
+      dictationHintIncrease: "Больше букв-подсказок",
+    },
+    uk: {
+      dictationHintLabel: "Літери-підказки в диктанті",
+      dictationHintHint: "Під час диктанту з англійської клавіатура підсвічує наступні N різних літер; 0 — без підказок, 1 — лише наступна літера. За замовчуванням: 3.",
+      dictationHintUnit: "літер",
+      dictationHintDecrease: "Менше літер-підказок",
+      dictationHintIncrease: "Більше літер-підказок",
+    },
+    kk: {
+      dictationHintLabel: "Диктанттағы әріп-көмекшілер",
+      dictationHintHint: "Ағылшын диктантында пернетақта келесі N түрлі әріпті ерекшелейді; 0 — көмекшісіз, 1 — тек келесі әріп. Әдепкі: 3.",
+      dictationHintUnit: "әріп",
+      dictationHintDecrease: "Әріп-көмекшілерді азайту",
+      dictationHintIncrease: "Әріп-көмекшілерді көбейту",
+    },
+  };
+
   const LANGS = ["zh", "en", "ru", "uk", "kk"];
   const LANGUAGE_LABELS = {
     zh: "中文",
@@ -6666,6 +6707,7 @@ difficulty — тек easy, medium немесе hard.
       V63_TEXTS[code],
       V64_TEXTS[code],
       V65_TEXTS[code],
+      V66_TEXTS[code],
     );
   }
 
@@ -6699,6 +6741,7 @@ difficulty — тек easy, medium немесе hard.
     minUnlockMinutes: 0,
     extraPracticeEnabled: true,
     showPinyin: true,
+    dictationHintLetters: 3,
   };
   const SCORING_DEFAULTS = {
     easyRewardMinutes: 1,
@@ -6724,6 +6767,10 @@ difficulty — тек easy, medium немесе hard.
   // The TV stores the threshold in seconds; this keeps minutes * 60 in range.
   const UNLOCK_MAX_MINUTES = Math.floor(2147483647 / 60);
   const UNLOCK_STEP_MINUTES = 5;
+  // Dictation key hints: distinct upcoming letters the page keyboard lights.
+  const DICTATION_HINT_MIN = 0;
+  const DICTATION_HINT_MAX = 26;
+  const DICTATION_HINT_STEP = 1;
   // Difficulty rewards live in the QCD as seconds (0..1800). The page can show
   // either unit; the legacy minute fields stay in sync for older readers.
   const SCORING_MINUTES_MAX = 30;
@@ -8927,6 +8974,20 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     );
   }
 
+  function normalizeDictationHint(value, fallback) {
+    if (value === null || value === undefined || String(value).trim() === "") return fallback;
+    const number = Number(value);
+    if (!Number.isInteger(number)) return fallback;
+    return Math.min(DICTATION_HINT_MAX, Math.max(DICTATION_HINT_MIN, number));
+  }
+
+  function configDictationHint(config) {
+    return normalizeDictationHint(
+      config.dictationHintLetters,
+      DEFAULT_CONFIG.dictationHintLetters,
+    );
+  }
+
   function normalizeMaxEarned(value, fallback) {
     if (value === null || value === undefined || String(value).trim() === "") return fallback;
     const number = Number(value);
@@ -9247,6 +9308,11 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       "feedbackHold",
       configFeedbackHold(config),
       FEEDBACK_HOLD_MIN_SEC, FEEDBACK_HOLD_MAX_SEC, FEEDBACK_HOLD_STEP_SEC,
+    );
+    renderStepper(
+      "dictationHint",
+      configDictationHint(config),
+      DICTATION_HINT_MIN, DICTATION_HINT_MAX, DICTATION_HINT_STEP,
     );
     // The unlock threshold is a settings stepper, not a chip row: it starts at
     // 0 and has no product-level upper limit.
@@ -14609,15 +14675,23 @@ let presetBank = { bankId: "", total: 0, available: 0 };
 
   // The facets endpoint reports every backed type under the upstream scope
   // filters. It is the same shape as /level-counts after normalization, so the
-  // chips and the saved typeCounts share one representation. `total` keeps its
-  // choice-only meaning; read-aloud and dictation have their own counts.
+  // chips and the saved typeCounts share one representation. `total` is the
+  // sum of every drawable kind ("mixed"), not a choice-only subset.
   function normalizeAnswerKindCounts(raw) {
     if (!raw || typeof raw !== "object") return null;
     const single = Math.max(0, Number(raw.single || 0));
     const multiple = Math.max(0, Number(raw.multiple || 0));
     const readAloud = Math.max(0, Number(raw.readAloud || 0));
     const dictation = Math.max(0, Number(raw.dictation || 0));
-    return { total: single + multiple, single, multiple, readAloud, dictation };
+    // "Mixed" is every drawable kind. Sum the whole facet instead of
+    // enumerating today's kinds, so a question type added later is included
+    // in the mixed count automatically.
+    let total = 0;
+    Object.keys(raw).forEach((key) => {
+      const value = Number(raw[key]);
+      if (Number.isFinite(value)) total += Math.max(0, value);
+    });
+    return { total, single, multiple, readAloud, dictation };
   }
 
   function courseOriginLabel(origin) {
@@ -14682,7 +14756,8 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       return Number.isFinite(value) ? Math.max(0, value) : null;
     }
     if (source.type === "course" && source.typeCounts) {
-      // `total` is choice-only; a reading source's stock is its own count.
+      // A reading source's stock is its own count; anything else uses the
+      // mixed total (every drawable kind).
       const value = Number(source.answerKind === "read_aloud"
         ? source.typeCounts.readAloud
         : source.answerKind === "dictation"
@@ -17078,6 +17153,10 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       $("feedbackHoldInput").value,
       configFeedbackHold(base),
     );
+    const dictationHint = normalizeDictationHint(
+      $("dictationHintInput").value,
+      configDictationHint(base),
+    );
     const scoring = readScoringPatch();
     const settings = Object.assign({}, base, {
       defaultTimeLimitSec: time,
@@ -17094,6 +17173,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       // Legacy echo only. The v6 hold is feedbackExtraHoldSec.
       answerDisplaySec: base.answerDisplaySec,
       feedbackExtraHoldSec: feedbackHold,
+      dictationHintLetters: dictationHint,
       pointsPerQuestion: 1,
       // Explicit so the tri-state adapter can tell a deliberate "off" from a
       // cached page that does not know the field.
@@ -17525,6 +17605,12 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       () => scoringValues(currentConfig()).minUnlockMinutes,
       (value) => updateRuleConfig({ minUnlockMinutes: value }),
       "minUnlock",
+    );
+    bindStepper(
+      "dictationHint",
+      DICTATION_HINT_MIN, DICTATION_HINT_MAX, DICTATION_HINT_STEP,
+      () => configDictationHint(currentConfig()),
+      (value) => updateRuleConfig({ dictationHintLetters: value }),
     );
     $("resetScoring").addEventListener("click", resetScoringDefaults);
     $("extraPracticeEnabled").addEventListener("change", () => {

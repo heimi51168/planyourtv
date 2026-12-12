@@ -165,4 +165,27 @@ class QuizDictationTextTest {
             QuizDictationText.formatTypedAnswer("He is thin .", ""),
         )
     }
+
+    @Test
+    fun hintLettersTakeTheNextDistinctAnswerKeys() {
+        // The parent setting counts keys, not letter positions: a repeated
+        // letter owns one key.
+        assertEquals(setOf('k', 's'), QuizDictationText.hintLetters("bookstore", 3, 2))
+        assertEquals(setOf('k', 's', 't'), QuizDictationText.hintLetters("bookstore", 3, 3))
+        assertEquals(emptySet<Char>(), QuizDictationText.hintLetters("bookstore", 3, 0))
+        assertEquals(setOf('p', 'l'), QuizDictationText.hintLetters("apple", 1, 2))
+        assertEquals(setOf('p'), QuizDictationText.hintLetters("apple", 1, 1))
+        // A tail with fewer distinct letters than the count lights only what
+        // is left; the caret past the last slot has nothing to hint.
+        assertEquals(setOf('e'), QuizDictationText.hintLetters("apple", 4, 3))
+        assertEquals(emptySet<Char>(), QuizDictationText.hintLetters("apple", 5, 3))
+        // Spaces are not keys, so a multi-word window keeps taking letters
+        // from the following word.
+        assertEquals(
+            setOf('i', 'c', 'e', 'r', 'a'),
+            QuizDictationText.hintLetters("ice cream", 0, 5),
+        )
+        // Fixed punctuation is decoration, not a key.
+        assertEquals(setOf('m', 'a'), QuizDictationText.hintLetters("Hi, Mark!", 2, 2))
+    }
 }

@@ -588,7 +588,9 @@
     <string name="policy_quiz_dictation_timeout">Час вийшов</string>
     <string name="policy_quiz_dictation_backspace">Стерти</string>
     <string name="policy_quiz_dictation_space">Пробіл</string>
+    <string name="policy_quiz_dictation_cursor_left">Курсор вліво</string>
+    <string name="policy_quiz_dictation_cursor_right">Курсор вправо</string>
     <string name="policy_quiz_dictation_keyboard_show">Клавіатура</string>
-    <string name="policy_quiz_dictation_keyboard_hide">Сховати клавіатуру</string>
+    <string name="policy_quiz_dictation_keyboard_hide">Сховати</string>
     <string name="policy_quiz_dictation_physical_hint">Вводьте з фізичної клавіатури й натисніть Enter, щоб відповісти.</string>
 </resources>

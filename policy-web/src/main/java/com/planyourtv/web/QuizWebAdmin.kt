@@ -576,6 +576,9 @@ object QuizWebAdmin {
         // must be able to show an explicit "off" instead of assuming the
         // pre-pinyin default.
         challengeConfigJson.put("showPinyin", challengeConfig.showPinyin)
+        // Same reason as pinyin: the session codec omits the product default,
+        // but the page needs the saved number (including 0 = hints off).
+        challengeConfigJson.put("dictationHintLetters", challengeConfig.dictationHintLetters)
         putScoringSeconds(challengeConfigJson, challengeSeconds)
         body.put("challengeConfig", challengeConfigJson)
         // Read-only single-session cap for the extra-practice summary. It lives
@@ -1076,7 +1079,14 @@ object QuizWebAdmin {
             publicOnly = scope == "builtin",
             origin = origin,
         )
+        // The level picker only offers types this shell can present. The TV has no
+        // read-aloud UI, so those rows are hidden here as well; every other kind
+        // (including kinds added later) stays visible and counts toward "mixed".
         val scopedRows = snapshot.groups.mapNotNull(::facetRow)
+            .filter {
+                QuizQuestionCache.isReadAloudDrawable() ||
+                    it.item.answerKind != QuizAnswerKind.READ_ALOUD
+            }
         val scoped = scopedRows.sumOf { it.count }
         val matched = scopedRows.filter { it.matches(filter) }.sumOf { it.count }
         val withoutDifficulty = scopedRows
@@ -2118,6 +2128,13 @@ object QuizWebAdmin {
             // Same tri-state: an old cached page posts no key and must not
             // clear the parent's pinyin choice.
             showPinyin = if (configObject.has("showPinyin")) config.showPinyin else null,
+            // Same tri-state: a cached page that predates the key hints posts
+            // no key and must not reset the parent's saved count to the default.
+            dictationHintLetters = if (configObject.has("dictationHintLetters")) {
+                config.dictationHintLetters
+            } else {
+                null
+            },
             scoringSeconds = (scoringSeconds as? ScoringSecondsParse.Present)?.seconds,
         )
         val next = if (packages != null) {
@@ -2182,6 +2199,7 @@ object QuizWebAdmin {
         val configJson = QuizSessionCodec.encodeConfig(effectiveConfig)
         // Echo the explicit choice; the page flips the switch from this value.
         configJson.put("showPinyin", effectiveConfig.showPinyin)
+        configJson.put("dictationHintLetters", effectiveConfig.dictationHintLetters)
         putScoringSeconds(configJson, saved.reward.profiles.default)
         return json(
             Response.Status.OK,

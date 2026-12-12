@@ -318,4 +318,5 @@ private fun QuizConfigDocument.cloudConfig(
     minUnlockMinutes = profile.minUnlockSeconds / 60,
     extraPracticeEnabled = rules.extraPractice.enabled,
     showPinyin = rules.showPinyin,
+    dictationHintLetters = rules.dictationHintLetters,
 )

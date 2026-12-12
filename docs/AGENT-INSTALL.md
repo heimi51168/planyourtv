@@ -80,7 +80,7 @@ adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCod
 
 ### 3. 按状态检查逐项授权
 
-打开应用「家长控制 → 状态检查」，覆盖页面里的每一行：3.1–3.13 按页面分组和顺序处理权限与服务，首行「防卸载」因需要账号授权单独放在第 4 节；命令成功不等于生效，必须回读。
+打开应用「家长控制 → 状态检查」，覆盖页面里的每一行：3.1–3.14 按页面分组和顺序处理权限与服务，首行「防卸载」因需要账号授权单独放在第 4 节；命令成功不等于生效，必须回读。
 
 **OPPO / realme / OnePlus 额外前提：** `pm grant`、`appops set` 或 `settings put secure` 报 `SecurityException` / `does not have android.permission...` / `uid 2000 does not have ...`，或回读仍是旧值时，是用户没开开发者选项里的「禁止权限监控」（或开了没重新开关 USB 调试）。让用户打开它（打开 = 关闭权限监控）、USB 调试关开一次、重新插线并允许 USB 调试，再重跑本节；仍失败按 3.2–3.13 的手动路径逐项开启，不要跳过或报成功。
 
@@ -240,6 +240,21 @@ adb shell appops set com.planyourtv.phone REQUEST_INSTALL_PACKAGES allow
 
 分别用于部分 ROM 强制停止后的守护恢复、应用内下载更新；同样回读，失败要说明影响，不静默跳过。
 
+**3.14 联想平板：插键盘不自动进 ZUI 电脑模式（仅 Lenovo，安装时一次）**
+
+仅当品牌是 `lenovo` 且 `settings get system enter_work_mode_from_keyboard` 有值时执行。ZUI 平板（真机验证：Lenovo TB350FU / ZUI 16.0.702）插入 USB 键盘会自动切到「电脑模式」，PlanYourTV 被挤到后台；这是安装流程的固定步骤，只关闭自动切换，不改变电脑模式本身：
+
+```bash
+adb shell settings put system enter_work_mode_from_keyboard 0
+adb shell settings get system enter_work_mode_from_keyboard   # 必须是 0
+adb shell settings get system zui_pc_mode
+# 仅当返回 1 时退出；绝不能写 1
+adb shell settings put system zui_pc_mode 0
+adb shell settings get system zui_pc_mode                     # 必须是 0
+```
+
+回读不是 0 就停下，让用户打开 **设置 → 电脑模式 → 连接键盘时的系统模式 → 普通模式**，不要禁用系统应用；没有该键的联想机型跳过。仓库里的 `install_phone.sh install/repair` 会自动执行。
+
 ### 4. 防卸载（唯一需要用户处理账号冲突的项目）
 
 强烈建议开启，但必须用户同意。**本文只有这一步需要用户处理账号冲突并在处理后再次明确授权重试。** 命令和失败处理严格按「手动兜底：第 1–12 步」第 5 节的「防卸载」小节：
@@ -268,11 +283,13 @@ adb shell cmd deviceidle whitelist | grep com.planyourtv.phone
 adb shell dpm list-owners
 ```
 
+联想平板再额外回读（其他品牌跳过）：`adb shell settings get system enter_work_mode_from_keyboard` 和 `adb shell settings get system zui_pc_mode` 都应为 0；然后让用户插一次 USB 键盘确认仍停留在 PlanYourTV。
+
 请用户打开「家长控制 → 状态检查」逐行核对：防卸载 = 完整防护 / 基础防护（用户拒绝时显示未开启，属用户选择）；默认桌面 = 已设为默认 / 由桌面守护接管；桌面守护 = 运行中；虚拟按键导航 = 已开启；待机后自动回来 = 已开启；通知权限 = 已开启；后台服务 = 运行中；电池优化 = 不受限制；使用情况访问 = 已开启；悬浮窗 = 已开启；超级省电可能显示未验证 / 未禁用 / 部分禁用 / 不支持 / 无法读取或灰色已禁用（未验证），均属品牌限制（没有真机验证的包不会显示绿色已禁用），需用户确认系统设置已关闭，无法读取先重新检查；自启动设置（仅荣耀 / vivo 显示行）/ 后台弹出界面设置（仅荣耀显示行）是动作行，无可读状态，即使不显示该行也要用户确认已允许。任何一行不达标就按对应小节处理并重新验收；没有原始输出，以及用户对自启动设置 / 后台弹出界面设置和超级省电已关闭的确认，不能说安装成功。
 
 ### 6. 失败处理和禁止事项
 
-失败先停下并保留命令、退出码和完整输出，不要无限重试；不要自动卸载 / `pm clear`（会清规则、题库、壁纸和照片），签名冲突只在用户确认后卸载；不要删除账号（只属于防卸载，且必须用户自己处理后再次明确要求重试）；不要用 ADB 禁用系统包；ADB 写入被忽略、无障碍被改写、默认桌面被拒、导航没切到三键都要如实说明并给手动路径；未实测品牌不要宣称验证（已实测仅小米 / Redmi / POCO、OPPO 含 realme / OnePlus、vivo 含 iQOO、荣耀、联想）。
+失败先停下并保留命令、退出码和完整输出，不要无限重试；不要自动卸载 / `pm clear`（会清规则、题库、壁纸和照片），签名冲突只在用户确认后卸载；不要删除账号（只属于防卸载，且必须用户自己处理后再次明确要求重试）；不要用 ADB 禁用系统包；ADB 写入被忽略、无障碍被改写、默认桌面被拒、导航没切到三键、联想电脑模式回读不是 0 都要如实说明并给手动路径；不要写 `zui_pc_mode=1`，也不要为它禁用系统包；未实测品牌不要宣称验证（已实测仅小米 / Redmi / POCO、OPPO 含 realme / OnePlus、vivo 含 iQOO、荣耀、联想）。
 
 ## 0.1 快速路径：原生安装器（优先）
 

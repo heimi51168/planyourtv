@@ -588,7 +588,9 @@
     <string name="policy_quiz_dictation_timeout">Уақыт бітті</string>
     <string name="policy_quiz_dictation_backspace">Өшіру</string>
     <string name="policy_quiz_dictation_space">Бос орын</string>
+    <string name="policy_quiz_dictation_cursor_left">Курсор солға</string>
+    <string name="policy_quiz_dictation_cursor_right">Курсор оңға</string>
     <string name="policy_quiz_dictation_keyboard_show">Пернетақта</string>
-    <string name="policy_quiz_dictation_keyboard_hide">Пернетақтаны жасыру</string>
+    <string name="policy_quiz_dictation_keyboard_hide">Жасыру</string>
     <string name="policy_quiz_dictation_physical_hint">Физикалық пернетақтадан теріп, растау үшін Enter басыңыз.</string>
 </resources>

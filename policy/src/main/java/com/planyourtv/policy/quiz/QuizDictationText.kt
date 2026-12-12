@@ -37,6 +37,25 @@ object QuizDictationText {
 
     fun normalizeInput(text: String): String = answerLetters(text)
 
+    /**
+     * The keys the page keyboard highlights for the next [count] letters.
+     *
+     * The window starts at the caret, not at the first blank slot: typing
+     * writes at the caret, and correcting a middle letter follows the caret.
+     * Repeated letters own one key, so a tail with fewer distinct letters than
+     * [count] lights fewer keys. The caret after the last slot (or [count] <=
+     * 0) has nothing to hint. Only a-z exist here, so the result is a set of
+     * lowercase keys.
+     */
+    fun hintLetters(prompt: String, cursor: Int, count: Int): Set<Char> {
+        if (count <= 0) return emptySet()
+        val answer = answerLetters(prompt)
+        if (answer.isEmpty()) return emptySet()
+        val start = cursor.coerceIn(0, answer.length)
+        if (start >= answer.length) return emptySet()
+        return answer.substring(start).asSequence().distinct().take(count).toSet()
+    }
+
     fun isMatch(prompt: String, input: String): Boolean {
         val answer = answerLetters(prompt)
         return answer.isNotEmpty() && answer == normalizeInput(input)

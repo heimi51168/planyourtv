@@ -62,17 +62,19 @@ class QuizConfigDocumentEtagTest {
     @Test
     fun publishedVectorsStayStableAcrossImplementations() {
         // These hashes are the cross-implementation contract: any producer (TV, cloud,
-        // local web) must get the same value for the same document content.
+        // local web) must get the same value for the same document content. The
+        // dictionary hint default (2026-12-12: 2 -> 3) changes the encoded rules of
+        // documents that omit the field, so both vectors were re-pinned with it.
         val empty = decode("empty.json")
         assertEquals(
-            "sha256:1f999992593e1ca32aa675914abaf15ab97a6bc9194fe9df730964de7fcdab23",
+            "sha256:99127508291e0d5105635e9e6d9b2bcfe487df761b497f533f8a5642e4a67be2",
             QuizConfigDocumentEtag.etag(empty),
         )
         assertEquals("", QuizConfigDocumentEtag.levelsEtag(empty.levels))
 
         val local = decode("valid-local.json")
         assertEquals(
-            "sha256:a61ae314d0f8ef64043ca9f0c6ab0dd8556c0513e0f17d58782c3460e56b9d58",
+            "sha256:915dc649c968a7c889d1d0c2fcffa999c5b46c6f920ff5578075848f01c48679",
             QuizConfigDocumentEtag.etag(local),
         )
         assertEquals(

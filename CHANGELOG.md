@@ -3,6 +3,44 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.006] - 2026-12-12
+
+Dictation hint mode with a configurable hint-letter count, a reworked dictation layout on TV and
+phone/tablet, phone/tablet desktop drag fixes, and dictation keyboard and focus refinements.
+Version code `174006`. The optional parent app is unchanged at `1.2.7` / `13`.
+
+### Added
+
+- **Dictation hint mode.** A hosted dictation rule now carries how many starting letters are
+  revealed per word (default 3). TV, phone and tablet answer pages fill those slots as hints, so
+  difficulty is tuned by the rule without shipping a new build.
+
+### Changed
+
+- **Dictation layout.** TV: meaning, spelling slots and phonetic are three equal bands at one
+  shared size, the meaning is centred, and the "Meaning" label and its pill are gone; the
+  on-screen keyboard is about a fifth shorter because it is only a hint. Phone/tablet: the meaning
+  is centred without a label or background, every word hangs its own phonetic underneath its
+  slots, and the meaning, the slots and the readings share one size. Long sentences wrap between
+  word pairs and scroll at a readable minimum size instead of shrinking.
+- **Dictation keyboard and focus.** Physical Enter now acts exactly like the remote OK on the
+  focused control and never submits by itself; a white ring marks the answer cursor, caret keys
+  move between slots, hint keys are filled and bold, and focus retraces the route it came from.
+  The Chinese meaning uses faux-bold on TV.
+- **Phone/tablet adaptation.** Dictation follows the same template in portrait and landscape;
+  English read-aloud/dictation levels accept all textbooks; mixed levels summarise every
+  answerable question type.
+
+### Fixed
+
+- **Phone/tablet desktop drag.** A dragged icon stays visible over the clock area, the scroll
+  position is kept after the finger lifts, parent-desktop edge paging matches the child desktop,
+  and the child desktop "all apps" range refreshes when apps are installed.
+- **Dictation sizing.** The answer solver no longer multiplies the glyph width twice, so long
+  prompts no longer shrink the slots to an unreadable size.
+- **Lenovo tablet install.** Installing on Lenovo pads disables the keyboard-dock PC mode switch.
+- **Device status.** The first status report after binding retries instead of failing silently.
+
 ## [2.22.005] - 2026-12-11
 
 English read-aloud and dictation question types with a TV typing keyboard, device-local kids

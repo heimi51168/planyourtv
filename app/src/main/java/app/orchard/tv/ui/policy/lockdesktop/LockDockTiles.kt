@@ -102,6 +102,12 @@ internal fun LockDockTiles(
         // icon about three rows above the touch (owner report, 2026-12-05). Home has the same
         // gate; this dock was missing it. A drag start also cancels an in-flight retarget.
         if (state.dragLive) return@LaunchedEffect
+        // PHONE-SEAM: a phone drag that scrolled the grid leaves it where the finger released
+        // it. Retargeting here on release sprang the grid back to the row the icon was picked
+        // up from (usually the bottom), so a drag into the top rows could not stay there. The
+        // flag is cleared by the next explicit focus change (onFocused below); the TV never
+        // sets it, so its focus-follow scroll is unchanged.
+        if (state.fingerScrolled) return@LaunchedEffect
         if (reducedMotion) {
             state.scroll.snapTo(targetPx)
         } else {
@@ -155,6 +161,8 @@ internal fun LockDockTiles(
                     },
                     onFocused = {
                         state.focusedIndex = index
+                        // An explicit focus move takes the scroll back from the finger drag.
+                        state.fingerScrolled = false
                         onFocused(item)
                     },
                     onClick = { bounds -> onClick(item, bounds) },
@@ -162,10 +170,13 @@ internal fun LockDockTiles(
                     modifier = Modifier
                         .offset { placed() }
                         .then(
-                            if (index >= metrics.hiddenFrom) {
-                                // Rows below the shelf stay out of sight until the grid scrolls
-                                // to them, as Home's do. No offscreen buffer: it would clip the
-                                // focus frame to the tile.
+                            // Rows below the shelf stay out of sight until the grid scrolls to
+                            // them, as Home's do. The icon under the finger is exempt: its
+                            // alpha must not follow the scroll, or it faded out mid-drag as the
+                            // edge scroll brought the grid back to the clock (Home already
+                            // exempts the dragged tile the same way).
+                            if (item.key != dragKey && index >= metrics.hiddenFrom) {
+                                // No offscreen buffer: it would clip the focus frame to the tile.
                                 Modifier.graphicsLayer {
                                     alpha = (state.scroll.value / collapsePx * 2.5f)
                                         .coerceIn(0f, 1f)

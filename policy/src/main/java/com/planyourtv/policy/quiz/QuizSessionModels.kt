@@ -201,6 +201,12 @@ data class QuizConfig(
      * spans that are already stored on each item.
      */
     val showPinyin: Boolean = false,
+    /**
+     * Dictation keyboard hints: how many distinct upcoming answer letters the
+     * page highlights. 0 hides them. Missing in older configs means the
+     * product default [QUIZ_DEFAULT_DICTATION_HINT_LETTERS].
+     */
+    val dictationHintLetters: Int = QUIZ_DEFAULT_DICTATION_HINT_LETTERS,
 )
 
 /**
@@ -771,6 +777,14 @@ private fun parseConfig(root: JSONObject, errors: MutableList<String>): QuizConf
         // Optional: old configs, cache rows and in-flight sessions simply
         // render plain text. The writers freeze the choice into the round.
         val showPinyin = optionalBoolean(root, "showPinyin", "config", errors) ?: false
+        // Optional: a record written before key hints existed uses the product
+        // default instead of becoming unreadable.
+        val dictationHintLetters = optionalInt(
+            root,
+            "dictationHintLetters",
+            "config",
+            errors,
+        ) ?: QUIZ_DEFAULT_DICTATION_HINT_LETTERS
         if (defaultTime == null || minutesPerPoint == null || minCorrect == null ||
             maxEarned == null || shuffle == null
         ) {
@@ -798,6 +812,11 @@ private fun parseConfig(root: JSONObject, errors: MutableList<String>): QuizConf
         if (feedbackExtraHold !in 0..QUIZ_DOC_MAX_EXTRA_HOLD_SEC) {
             errors += "config.feedbackExtraHoldSec: out of range"
         }
+        if (dictationHintLetters !in
+            QUIZ_DICTATION_HINT_MIN_LETTERS..QUIZ_DICTATION_HINT_MAX_LETTERS
+        ) {
+            errors += "config.dictationHintLetters: out of range"
+        }
         return QuizConfig(
             defaultTimeLimitSec = defaultTime,
             minutesPerPoint = minutesPerPoint,
@@ -818,6 +837,7 @@ private fun parseConfig(root: JSONObject, errors: MutableList<String>): QuizConf
             minUnlockMinutes = minUnlock,
             extraPracticeEnabled = extraPractice,
             showPinyin = showPinyin,
+            dictationHintLetters = dictationHintLetters,
         )
     }
 
@@ -1483,6 +1503,11 @@ private fun parseConfig(root: JSONObject, errors: MutableList<String>): QuizConf
             // Off is the historical default: omitting it keeps the content
             // hash of every pre-pinyin session unchanged.
             if (config.showPinyin) put("showPinyin", true)
+            // Default 2 is the product default; omitting it keeps the content
+            // hash of every pre-hint session unchanged.
+            if (config.dictationHintLetters != QUIZ_DEFAULT_DICTATION_HINT_LETTERS) {
+                put("dictationHintLetters", config.dictationHintLetters)
+            }
         }
 
     /** Decodes stored challenge defaults; returns null when a field is out of range. */

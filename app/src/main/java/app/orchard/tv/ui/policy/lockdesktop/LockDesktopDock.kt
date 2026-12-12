@@ -262,6 +262,14 @@ internal class LockDockState {
     var folderCardBounds by mutableStateOf(Rect.Zero)
 
     /**
+     * PHONE-SEAM: a finger drag scrolled the dock's grid. [LockDockTiles]' focus-follow retarget
+     * must leave the grid where the finger released it instead of springing back to the focused
+     * row (usually the row the icon was picked up from); the next explicit focus change clears
+     * this. Only [PhoneLockDesktop]'s edge scroll sets it, so the TV's focus-follow is unchanged.
+     */
+    var fingerScrolled by mutableStateOf(false)
+
+    /**
      * [folderCardBounds] has been left at least once during the current folder drag. One-way
      * for the rest of the gesture: the live geometry alone faded the popup back in when the
      * carried icon crossed the card's old place again (owner report, 2026-12-05).

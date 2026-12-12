@@ -29,6 +29,14 @@ const val QUIZ_DOC_MAX_MAX_EARNED_SECONDS = 10800
  * rather than a parent setting, so the QCD only stores on/off.
  */
 const val QUIZ_EXTRA_PRACTICE_BATCH = 5
+/**
+ * Dictation key hints: how many distinct upcoming answer letters the page
+ * keyboard highlights. 0 hides every hint; 26 is the whole alphabet. Older
+ * documents without the field mean [QUIZ_DEFAULT_DICTATION_HINT_LETTERS].
+ */
+const val QUIZ_DICTATION_HINT_MIN_LETTERS = 0
+const val QUIZ_DICTATION_HINT_MAX_LETTERS = 26
+const val QUIZ_DEFAULT_DICTATION_HINT_LETTERS = 3
 /** Largest whole-minute threshold whose seconds form still fits in an Int. */
 const val QUIZ_DOC_MAX_MIN_UNLOCK_SECONDS = (Int.MAX_VALUE / 60) * 60
 const val QUIZ_DOC_MAX_DAILY_SECONDS = 36000
@@ -158,6 +166,12 @@ data class QuizRules(
     val feedback: QuizFeedbackRules = QuizFeedbackRules(),
     val shuffleOptions: Boolean = true,
     val showPinyin: Boolean = false,
+    /**
+     * How many distinct upcoming answer letters the dictation keyboard
+     * highlights (0..26). A repeated letter owns one key, so the page may
+     * light fewer than N keys when the tail has fewer distinct letters.
+     */
+    val dictationHintLetters: Int = QUIZ_DEFAULT_DICTATION_HINT_LETTERS,
     val sourceOrder: List<QuizQuestionSource> = listOf(
         QuizQuestionSource.WRONG,
         QuizQuestionSource.PUBLIC,

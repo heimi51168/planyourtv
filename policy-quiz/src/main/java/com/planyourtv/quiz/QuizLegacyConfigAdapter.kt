@@ -52,6 +52,12 @@ object QuizLegacyConfigAdapter {
          */
         showPinyin: Boolean? = null,
         /**
+         * Tri-state for the same reason: a cached page that predates the
+         * dictation key hints must not reset a parent's choice to the default
+         * by saving the rest of the form.
+         */
+        dictationHintLetters: Int? = null,
+        /**
          * Null means the request came from a page that predates the unit switch;
          * the legacy minute fields are then converted as before.
          */
@@ -83,6 +89,8 @@ object QuizLegacyConfigAdapter {
                 ),
                 shuffleOptions = config.shuffleOptions,
                 showPinyin = showPinyin ?: current.rules.showPinyin,
+                dictationHintLetters = dictationHintLetters
+                    ?: current.rules.dictationHintLetters,
                 extraPractice = if (extraPracticeEnabled == null) {
                     current.rules.extraPractice
                 } else {

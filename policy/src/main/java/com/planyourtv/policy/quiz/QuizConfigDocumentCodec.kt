@@ -154,6 +154,10 @@ object QuizConfigDocumentCodec {
         val feedback = feedbackJson?.let { parseFeedback(it, field(prefix, "feedback"), issues) }
         val shuffleOptions = root.requiredBoolean("shuffleOptions", prefix, issues)
         val showPinyin = root.requiredBoolean("showPinyin", prefix, issues)
+        // Optional: documents written before key hints existed mean the product
+        // default. A parent opt-out (0) is stored explicitly.
+        val dictationHintLetters = root.optionalInt("dictationHintLetters", prefix, issues)
+            ?: QUIZ_DEFAULT_DICTATION_HINT_LETTERS
         val sourceOrderJson = root.requiredArray("sourceOrder", prefix, issues)
         val sourceOrder = sourceOrderJson?.let {
             enumArray<QuizQuestionSource>(it, field(prefix, "sourceOrder"), issues)
@@ -177,6 +181,7 @@ object QuizConfigDocumentCodec {
             feedback = feedback,
             shuffleOptions = shuffleOptions,
             showPinyin = showPinyin,
+            dictationHintLetters = dictationHintLetters,
             sourceOrder = sourceOrder,
             subjects = subjects,
             legacy = legacy,
@@ -458,6 +463,7 @@ object QuizConfigDocumentCodec {
         out.put("feedback", encodeFeedback(rules.feedback))
         out.put("shuffleOptions", rules.shuffleOptions)
         out.put("showPinyin", rules.showPinyin)
+        out.put("dictationHintLetters", rules.dictationHintLetters)
         out.put("sourceOrder", enumArray(rules.sourceOrder))
         out.put("subjects", JSONArray(rules.subjects))
         if (rules.legacy != null) out.put("legacy", encodeLegacy(rules.legacy))
@@ -891,7 +897,7 @@ object QuizConfigDocumentCodec {
     )
     private val RULES_KEYS = setOf(
         "questionCount", "timeLimitSec", "feedback", "shuffleOptions", "showPinyin",
-        "sourceOrder", "subjects", "legacy", "extraPractice",
+        "dictationHintLetters", "sourceOrder", "subjects", "legacy", "extraPractice",
     )
     private val EXTRA_PRACTICE_KEYS = setOf("enabled")
     private val FEEDBACK_KEYS = setOf("extraHoldSec", "answerRevealSec", "autoNext")

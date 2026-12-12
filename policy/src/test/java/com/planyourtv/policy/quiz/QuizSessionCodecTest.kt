@@ -228,6 +228,28 @@ class QuizSessionCodecTest {
     }
 
     @Test
+    fun dictationHintsAreOptionalAndOnlyEncodedWhenNotTheDefault() {
+        // Default 3 is the product default: omitting it keeps the content
+        // hash of every pre-hint session unchanged.
+        val defaults = QuizSessionCodec.encodeConfig(QuizConfig())
+        assertTrue(!defaults.has("dictationHintLetters"))
+        assertEquals(3, QuizSessionCodec.decodeConfig(defaults)!!.dictationHintLetters)
+
+        val off = QuizSessionCodec.encodeConfig(QuizConfig(dictationHintLetters = 0))
+        assertEquals(0, off.getInt("dictationHintLetters"))
+        assertEquals(0, QuizSessionCodec.decodeConfig(off)!!.dictationHintLetters)
+
+        val four = QuizSessionCodec.encodeConfig(QuizConfig(dictationHintLetters = 4))
+        assertEquals(4, four.getInt("dictationHintLetters"))
+        assertEquals(4, QuizSessionCodec.decodeConfig(four)!!.dictationHintLetters)
+
+        // Out of range is rejected by the strict decoder instead of clamping.
+        val tooHigh = JSONObject(QuizSessionCodec.encodeConfig(QuizConfig()).toString())
+            .put("dictationHintLetters", 27)
+        assertNull(QuizSessionCodec.decodeConfig(tooHigh))
+    }
+
+    @Test
     fun roundTripsPinyinAnnotationsWithoutChangingThePlainTextWire() {
         val plain = QuizSessionCodec.encodeItem(item)
         assertTrue(!plain.has("promptPinyin"))

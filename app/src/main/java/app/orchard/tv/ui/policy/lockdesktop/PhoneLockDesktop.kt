@@ -249,6 +249,7 @@ internal fun PhoneLockDesktop(
         state.dragFrom = index
         state.dragGrab = grab
         state.dragLive = true
+        state.fingerScrolled = false
         state.mergeHover = -1
         state.dragGhost = null
         state.dragFolderId = null
@@ -325,6 +326,7 @@ internal fun PhoneLockDesktop(
         state.dragGhost = app
         state.dragGrab = grab
         state.dragLive = true
+        state.fingerScrolled = false
         state.mergeHover = -1
         state.folderLeft = false
         // The popup reports window bounds; the drag lives in the tiles' content coordinates.
@@ -517,6 +519,9 @@ internal fun PhoneLockDesktop(
             }
             state.scroll.snapTo(next)
             state.dragPos += Offset(0f, applied)
+            // The finger owns the scroll position from here on: releasing must not let the
+            // dock's focus-follow spring snap the grid back to the focused row.
+            state.fingerScrolled = true
         }
     }
 

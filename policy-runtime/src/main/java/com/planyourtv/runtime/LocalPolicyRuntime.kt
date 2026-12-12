@@ -1,6 +1,10 @@
 package com.planyourtv.runtime
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -253,6 +257,20 @@ object LocalPolicyRuntime {
     private var studyMode = false
     /** Launchable packages, cached so an all-apps policy can publish a concrete APPS scope. */
     private var installedPackages: Set<String> = emptySet()
+    private var packageChangesRegistered = false
+    /**
+     * An "all apps" scope is expanded against [installedPackages], so a package installed while
+     * the process runs must reach that snapshot without waiting for a restart or a config save.
+     * The receiver rescans and republishes the scope when the launchable set actually changes;
+     * an explicit app list does not depend on this (it only ever shows the configured apps).
+     */
+    private val packageChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val changed = intent.data?.schemeSpecificPart.orEmpty()
+            if (changed.isNotEmpty() && changed == this@LocalPolicyRuntime.context?.packageName) return
+            scope.launch { refreshInstalledPackagesAndPublish() }
+        }
+    }
     private var lockReason = LockReason.NONE
     private var nextWindowLabel = ""
     private var restRemainingSeconds = 0L
@@ -863,6 +881,9 @@ object LocalPolicyRuntime {
         if (!TvStore.isReady && !TvStore.init(ctx)) return
         recoveryComplete = false
         refreshInstalledPackages()
+        // Registered once per process, on the application context: an install, uninstall or
+        // update while the engine runs must reach the all-apps scope immediately.
+        registerPackageChanges()
         // Runs the one-way legacy migration before any policy state is read. When it cannot
         // complete, the runtime keeps the legacy single-user state instead of bricking the TV.
         FamilyHub.initialize(ctx, host.versionName())
@@ -5578,13 +5599,62 @@ object LocalPolicyRuntime {
         sessionVisiblePackages(installedApps) + platformUnlimitedPackages
 
     /**
-     * The launchable scan excludes stock homes and our own launcher. It is refreshed at start and
-     * whenever the parent saves a configuration, not on every tick.
+     * Listens for package installs, uninstalls and updates while the engine runs. The all-apps
+     * scope is a materialized APPS list, so without this a newly installed app stayed invisible
+     * (and unlaunchable) until the process restarted or the parent saved the rules again. The
+     * receiver is never unregistered: the singleton lives as long as the process.
      */
-    private fun refreshInstalledPackages() {
-        if (context == null) return
-        installedPackages = runCatching {
+    private fun registerPackageChanges() {
+        if (packageChangesRegistered) return
+        val app = context ?: return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                app.registerReceiver(packageChanges, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                app.registerReceiver(packageChanges, filter)
+            }
+            packageChangesRegistered = true
+        } catch (error: Throwable) {
+            Log.e(TAG, "package change receiver registration failed; an installed app will " +
+                "join the all-apps scope only at the next restart or rule save", error)
+        }
+    }
+
+    /** A package event arrived: rescans and republishes only when the launchable set changed. */
+    @Synchronized
+    private fun refreshInstalledPackagesAndPublish() {
+        if (!initialized) return
+        val before = installedPackages
+        if (!refreshInstalledPackages()) return
+        if (installedPackages == before) return
+        Log.i(TAG, "launchable apps changed (${before.size} -> ${installedPackages.size}); " +
+            "republishing the app scope")
+        publish()
+    }
+
+    /**
+     * The launchable scan excludes stock homes and our own launcher. It is refreshed at start,
+     * whenever the parent saves a configuration, and by [packageChanges] while the process runs.
+     * A failed scan keeps the previous list and logs the error: dropping to an empty set would
+     * silently block every app in an all-apps scope.
+     */
+    private fun refreshInstalledPackages(): Boolean {
+        if (context == null) return false
+        val scanned = try {
             host.launchablePackages()
-        }.getOrDefault(emptySet())
+        } catch (error: Throwable) {
+            Log.e(TAG, "launchable app scan failed; keeping the previous list", error)
+            return false
+        }
+        installedPackages = scanned
+        return true
     }
 }

@@ -26,7 +26,9 @@ import com.planyourtv.policy.quiz.QuizExtraPracticeGate
 import com.planyourtv.policy.quiz.QuizFeedbackHold
 import com.planyourtv.policy.quiz.QuizItem
 import com.planyourtv.policy.quiz.QuizLevelPackage
+import com.planyourtv.policy.quiz.QuizPackageSource
 import com.planyourtv.policy.quiz.QuizRun
+import com.planyourtv.policy.quiz.QuizTypeFilter
 import com.planyourtv.policy.quiz.QuizScoringV6
 import com.planyourtv.policy.quiz.QuizSession
 import com.planyourtv.policy.quiz.QuizSessionStatus
@@ -389,7 +391,21 @@ object QuizChallenge {
         // A level containing read-aloud sources never silently starts without
         // them: missing device support, scoring key, consent or rows each get
         // their own refusal so the phone page can name the exact setup step.
-        readAloudStartIssue(target, availability)?.let { return BeginResult.Rejected(it) }
+        // A mixed source draws read-aloud rows too, so it needs the same setup
+        // gate even though it has no explicit read-aloud source.
+        val mixedReadAloud = target.sources.any { source ->
+            source is QuizPackageSource.Course &&
+                source.answerKind == QuizTypeFilter.ANY &&
+                QuizQuestionCache.availableTypeCounts(
+                    answerScope = source.queryScope,
+                    subjectUserId = subject,
+                    activeSubjectUserId = subject,
+                    origin = source.origin,
+                ).readAloud > 0
+        }
+        readAloudStartIssue(target, availability, mixedReadAloud)?.let {
+            return BeginResult.Rejected(it)
+        }
         // Dictation needs no scoring key or consent on any shell, but an empty
         // derived bank must not start a round that silently omits those sources.
         dictationStartIssue(target, availability)?.let { return BeginResult.Rejected(it) }
@@ -486,10 +502,12 @@ object QuizChallenge {
     internal fun readAloudStartIssue(
         target: QuizLevelPackage,
         availability: QuizQuestionCache.PackageAvailability,
+        /** A mixed source can draw read-aloud rows without listing one. */
+        mixedReadAloud: Boolean = false,
         phone: Boolean = ProductTraits.isPhone,
     ): String? {
         val readAloud = target.readAloudSourceIndexes()
-        if (readAloud.isEmpty()) return null
+        if (readAloud.isEmpty() && !mixedReadAloud) return null
         // The TV has no recording UI; hiding the entry is not enough because a
         // level id can still be passed from a stale or synced document.
         if (!phone) return "READ_ALOUD_UNSUPPORTED_DEVICE"

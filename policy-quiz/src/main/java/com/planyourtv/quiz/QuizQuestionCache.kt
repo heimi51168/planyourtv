@@ -77,6 +77,22 @@ object QuizQuestionCache {
     private val NON_CHOICE_SQL = NON_CHOICE_WIRES.joinToString(",") { "'$it'" }
 
     /**
+     * Device capability for the mixed ("any") filter. Read-aloud is phone-only:
+     * the TV shell turns this off at startup, so a mixed source never draws a
+     * question the TV cannot present. Every other kind, including kinds added
+     * later, stays in the mixed pool automatically — "mixed" is the sum of all
+     * drawable kinds, never a hand-written enumeration.
+     */
+    @Volatile
+    private var readAloudDrawable = true
+
+    fun setReadAloudDrawable(enabled: Boolean) {
+        readAloudDrawable = enabled
+    }
+
+    fun isReadAloudDrawable(): Boolean = readAloudDrawable
+
+    /**
      * Column order shared by every row reader. `collection_id` sits after the
      * scope key so both [readQuestion] and [readBankRow] stay in sync when the
      * import feature adds its nullable ownership column.
@@ -254,7 +270,11 @@ object QuizQuestionCache {
 
     /** Raw available counts for one course scope; the filter never widens. */
     data class AnswerKindCounts(
-        /** Choice-only (single + multiple), keeping the pre-read-aloud meaning. */
+        /**
+         * The sum of every drawable kind — including kinds added after this
+         * field was written. It must always equal the sum of the per-kind
+         * fields plus any newer kind, never just single + multiple.
+         */
         val total: Int = 0,
         val single: Int = 0,
         val multiple: Int = 0,
@@ -2496,6 +2516,7 @@ object QuizQuestionCache {
                 view.alias,
                 subjectUserId ?: activeSubjectUserId,
             )
+            var total = 0
             var single = 0
             var multiple = 0
             var readAloud = 0
@@ -2510,8 +2531,15 @@ object QuizQuestionCache {
                     scopeArgs + originArgs + contentArgs).toTypedArray(),
             ).use { cursor ->
                 while (cursor.moveToNext()) {
+                    val kind = cursor.getString(0)
+                    // A device-capability exclusion is the only reason to drop
+                    // a kind from the mixed total. Unknown/future kinds are
+                    // summed into `total` even before they get a named field,
+                    // so "mixed" always equals every drawable question.
+                    if (kind == READ_ALOUD_WIRE && !readAloudDrawable) continue
                     val count = cursor.getInt(1)
-                    when (cursor.getString(0)) {
+                    total += count
+                    when (kind) {
                         "single" -> single += count
                         "multiple" -> multiple += count
                         "read_aloud" -> readAloud += count
@@ -2519,10 +2547,7 @@ object QuizQuestionCache {
                     }
                 }
             }
-            // total keeps its choice-only meaning so existing web cards do not
-            // suddenly count read-aloud or dictation rows as selectable
-            // questions.
-            AnswerKindCounts(single + multiple, single, multiple, readAloud, dictation)
+            AnswerKindCounts(total, single, multiple, readAloud, dictation)
         }.onFailure { Log.e(TAG, "answer kind counts failed", it) }.getOrDefault(AnswerKindCounts())
     }
 
@@ -2724,10 +2749,16 @@ object QuizQuestionCache {
 
     private fun answerKindWhere(kind: QuizTypeFilter): Pair<String, List<String>> =
         when (kind) {
+            // "Mixed" means every drawable kind. The only narrowing is a
+            // device capability (read-aloud on the TV); kinds added in the
+            // future are included automatically instead of being silently
+            // dropped by an enumeration.
             QuizTypeFilter.ANY ->
-                // The pre-read-aloud ANY means "mixed choice"; it must never
-                // draw read-aloud or dictation rows into an existing level.
-                " AND answer_kind NOT IN (?, ?)" to NON_CHOICE_WIRES
+                if (readAloudDrawable) {
+                    "" to emptyList()
+                } else {
+                    " AND answer_kind <> ?" to listOf(READ_ALOUD_WIRE)
+                }
             else ->
                 " AND answer_kind = ?" to listOf(kind.wire)
         }

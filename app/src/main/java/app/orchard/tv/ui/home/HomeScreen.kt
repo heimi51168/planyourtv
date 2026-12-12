@@ -538,6 +538,15 @@ fun HomeScreen(
     // (issue #60), and then it stays where the finger left it until the next key press.
     val scroll = remember { Animatable(0f) }
     var dragged by remember { mutableStateOf(false) }
+    // PHONE-SEAM: an icon dragged to a screen edge scrolled the grid. The grid must stay where
+    // the finger released it; the focus-follow spring below returns only after an explicit
+    // focus move (onFocused clears this). Phone tile drags are the only writers, so the TV's
+    // focus-driven scroll is unchanged.
+    var dragScrolled by remember { mutableStateOf(false) }
+    // PHONE-SEAM: uptime (ms) of the last edge-scroll step. A finger held at a screen edge pages
+    // the grid silently, as on the child desktop; the fold cue marks an aim at a tile, not the
+    // grid moving underneath it. Read in the drag effect, never in composition.
+    val lastEdgeScrollAtMs = remember { longArrayOf(0L) }
     val movingNow by rememberUpdatedState(moving)
 
     fun focusApp(index: Int) {
@@ -908,8 +917,14 @@ fun HomeScreen(
                     "home arm key=$dragKey target=$target targetKey=${apps[target].key} " +
                         "hover=$hovered pos=$dragPos finger=${fingerNow()}",
                 )
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                Sounds.select()
+                // PHONE-SEAM: while an edge scroll is paging the grid, the target under the
+                // icon changes frame by frame; the child desktop stays silent there, and so
+                // does this one. A cue still plays when the icon is aimed at a tile without
+                // the grid moving (the merge feedback itself is unchanged).
+                if (SystemClock.uptimeMillis() - lastEdgeScrollAtMs[0] >= 250L) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    Sounds.select()
+                }
             }
             snapshotFlow { dragPos }.collect { pos ->
                 val entry = folderTargetAt()
@@ -1207,6 +1222,10 @@ fun HomeScreen(
         // the icon mid-drag and bias where it lands.
         LaunchedEffect(target, dragged, dragLive) {
             if (dragged || dragLive) return@LaunchedEffect
+            // PHONE-SEAM: a picked-up icon's edge scroll left the grid somewhere on release.
+            // Retargeting to the focused row here sprang it back (usually to the bottom row the
+            // icon came from); the finger's position stands until an explicit focus move.
+            if (dragScrolled) return@LaunchedEffect
             if (reduced) scroll.snapTo(target)
             // A spring keeps its velocity when a quick second press retargets it mid-flight. At 170
             // a row took about 300 ms to get 90% of the way and half a second to settle.
@@ -1250,16 +1269,17 @@ fun HomeScreen(
                     else -> 0f
                 }.coerceIn(-1f, 1f)
                 val onRow = fingerOnARow(fingerNow())
-                // An armed fold outranks the scroll: it is a release about to happen on the
-                // tile the finger is over, not a gesture that wants to travel.
-                val foldBlocked = mergeHover >= 0
+                // The child desktop's port (PhoneLockDesktop) deliberately keeps scrolling at an
+                // edge even when a fold target sits under the lifted icon: a phone row fills
+                // almost the whole pitch, so an armed fold used to stall the grid at the top
+                // edge (the dock row could not be reached). The release still folds into the
+                // tile under the icon; only the scroll is not gated. Keep both shells the same.
                 // TEMPORARY (vivo top-edge report): every decision the scroll makes is repeated
                 // on a change and once a second while the finger is at an edge, so a gesture
-                // that stalls in the edge zone says why — folder overlay, armed fold, dwell, or
-                // clamp. `onRow` is logged but no longer gates the scroll.
+                // that stalls in the edge zone says why — folder overlay, dwell, or clamp.
+                // `onRow` is logged but does not gate the scroll either.
                 val state = when {
                     folderBlocked -> "folder"
-                    foldBlocked -> "fold"
                     direction == 0f -> "idle"
                     inZoneSince < 0L -> "enter"
                     now - inZoneSince < dwell -> "dwell"
@@ -1271,12 +1291,12 @@ fun HomeScreen(
                             "dir=$direction onRow=$onRow finger=${fingerNow()} " +
                             "scroll=${scroll.value} maxScroll=$maxScroll lift=$lift " +
                             "inZoneMs=${if (inZoneSince < 0L) -1 else (now - inZoneSince) / 1_000_000} " +
-                            "viewport=${with(density) { viewport.toDp() }}dp",
+                            "viewport=${with(density) { viewport.toDp() }}dp merge=$mergeHover",
                     )
                     lastState = state
                     lastLog = now
                 }
-                if (folderBlocked || foldBlocked) {
+                if (folderBlocked) {
                     inZoneSince = -1L
                     continue
                 }
@@ -1305,6 +1325,8 @@ fun HomeScreen(
                 }
                 scroll.snapTo(next)
                 dragPos += Offset(0f, applied)
+                dragScrolled = true
+                lastEdgeScrollAtMs[0] = SystemClock.uptimeMillis()
             }
         }
 
@@ -1678,6 +1700,8 @@ fun HomeScreen(
                                 focusedKey = app.key
                                 lastFocusedIndex = index
                                 pillFocused = false
+                                // An explicit focus move takes the scroll back from a drag.
+                                dragScrolled = false
                             },
                             onClick = { bounds ->
                                 val mover = moving
@@ -1760,6 +1784,7 @@ fun HomeScreen(
                                         dragFrom = index
                                         dragGrab = grab
                                         dragLive = true
+                                        dragScrolled = false
                                         mergeHover = -1
                                         dragPos = slotAt(index)
                                         PhoneMoveLog.i(
@@ -1951,6 +1976,7 @@ fun HomeScreen(
                         dragGhost = app
                         dragGrab = grab
                         dragLive = true
+                        dragScrolled = false
                         mergeHover = -1
                         folderLeft = false
                         // The popup reports window bounds; the drag lives in the grid's content

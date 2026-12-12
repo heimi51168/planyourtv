@@ -118,6 +118,7 @@ object QuizLocalConfigDocument {
                 ),
                 shuffleOptions = config.shuffleOptions,
                 showPinyin = config.showPinyin,
+                dictationHintLetters = config.dictationHintLetters,
                 legacy = QuizLegacyRules(
                     minCorrectCount = config.minCorrectCount,
                     minutesPerPoint = config.minutesPerPoint,
@@ -256,6 +257,7 @@ fun QuizConfigDocument.toLegacyConfig(): QuizConfig? {
         minUnlockMinutes = profile.minUnlockSeconds / 60,
         extraPracticeEnabled = rules.extraPractice.enabled,
         showPinyin = if (pinyinConfigured) rules.showPinyin else true,
+        dictationHintLetters = rules.dictationHintLetters,
     )
 }
 

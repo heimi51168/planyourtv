@@ -602,7 +602,9 @@
     <string name="policy_quiz_dictation_timeout">Time\'s up</string>
     <string name="policy_quiz_dictation_backspace">Backspace</string>
     <string name="policy_quiz_dictation_space">Space</string>
+    <string name="policy_quiz_dictation_cursor_left">Move cursor left</string>
+    <string name="policy_quiz_dictation_cursor_right">Move cursor right</string>
     <string name="policy_quiz_dictation_keyboard_show">Keyboard</string>
-    <string name="policy_quiz_dictation_keyboard_hide">Hide keyboard</string>
+    <string name="policy_quiz_dictation_keyboard_hide">Hide</string>
     <string name="policy_quiz_dictation_physical_hint">Type on a physical keyboard and press Enter to submit.</string>
 </resources>

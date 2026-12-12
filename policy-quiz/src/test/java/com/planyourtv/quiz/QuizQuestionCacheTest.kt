@@ -24,6 +24,7 @@ import com.planyourtv.policy.quiz.ReadAloudCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -223,6 +224,13 @@ class QuizQuestionCacheTest {
         config = QuizConfig(pullCount = count),
         items = (1..count).map(::item),
     )
+
+    @After
+    fun tearDown() {
+        // The capability is process-wide; never leak a TV-style flag into the
+        // next test even if an assertion aborts before its finally block.
+        QuizQuestionCache.setReadAloudDrawable(true)
+    }
 
     @Before
     fun setUp() {
@@ -1782,7 +1790,7 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
     }
 
     @Test
-    fun anyAndChoiceSourcesNeverCountOrDrawReadAloudRows() {
+    fun anySourcesCountAndDrawEveryKindAndHonorDeviceCapability() {
         QuizQuestionCache.appendLocalQuestions(
             "batch_ra_invisible",
             listOf(englishChoiceItem(1), readAloudItem(1), readAloudItem(2)),
@@ -1790,7 +1798,25 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
         )
 
         val scope = englishScope()
-        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
+        val anyLevel = requireNotNull(
+            QuizLevelPackage.create(listOf(QuizPackageSource.Course(scope))),
+        )
+        // The TV cannot present read-aloud items, so its mixed total and draw
+        // pool drop that one kind. Every other kind stays included.
+        QuizQuestionCache.setReadAloudDrawable(false)
+        try {
+            assertEquals(1, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
+            val tvCounts = QuizQuestionCache.availableTypeCounts(nowMs = now, answerScope = scope)
+            assertEquals(1, tvCounts.total)
+            assertEquals(1, tvCounts.single)
+            assertEquals(0, tvCounts.readAloud)
+            assertEquals(1, QuizQuestionCache.packageAvailability(anyLevel, now).available)
+        } finally {
+            QuizQuestionCache.setReadAloudDrawable(true)
+        }
+
+        // On the phone "mixed" is the sum of every kind: choice + read-aloud.
+        assertEquals(3, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
         assertEquals(
             1,
             QuizQuestionCache.availableCount(
@@ -1809,29 +1835,31 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
         )
 
         val counts = QuizQuestionCache.availableTypeCounts(nowMs = now, answerScope = scope)
-        assertEquals(1, counts.total)
+        assertEquals(3, counts.total)
         assertEquals(1, counts.single)
         assertEquals(0, counts.multiple)
         assertEquals(2, counts.readAloud)
 
-        val anyLevel = requireNotNull(
-            QuizLevelPackage.create(listOf(QuizPackageSource.Course(scope))),
-        )
-        assertEquals(1, QuizQuestionCache.packageAvailability(anyLevel, now).available)
+        assertEquals(3, QuizQuestionCache.packageAvailability(anyLevel, now).available)
         assertEquals(2, QuizQuestionCache.packageAvailability(readAloudCourse(), now).available)
 
-        // An ANY course can only draw the choice row; draining it must not fall
-        // through to read-aloud rows.
+        // A mixed source draws read-aloud rows on the phone instead of leaving
+        // them permanently unreachable.
         val picked = QuizQuestionCache.reservePackageForRound(
             level = anyLevel,
-            count = 1,
+            count = 3,
             sessionId = "sess_ra_any",
-            minRequired = 1,
+            minRequired = 3,
             nowMs = now,
             random = FixedRandom(0),
         )
-        assertEquals(1, picked.size)
-        assertEquals(QuizAnswerKind.SINGLE, picked.single().question.answerKind)
+        assertEquals(3, picked.size)
+        assertEquals(1, picked.count {
+            it.question.answerKind == QuizAnswerKind.SINGLE
+        })
+        assertEquals(2, picked.count {
+            it.question.answerKind == QuizAnswerKind.READ_ALOUD
+        })
     }
 
     @Test
@@ -1923,7 +1951,7 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
     }
 
     @Test
-    fun dictationRowsStayOutOfChoicePoolsAndCountSeparately() {
+    fun dictationRowsJoinMixedPoolsAndCountSeparately() {
         QuizQuestionCache.appendLocalQuestions(
             "batch_dict_invisible",
             listOf(
@@ -1935,7 +1963,21 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
         )
 
         val scope = englishScope()
-        assertEquals(1, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
+        // Dictation runs on every shell, so the TV capability flag (which only
+        // removes read-aloud) must not remove it from the mixed total.
+        QuizQuestionCache.setReadAloudDrawable(false)
+        try {
+            assertEquals(3, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
+            val tvCounts = QuizQuestionCache.availableTypeCounts(nowMs = now, answerScope = scope)
+            assertEquals(3, tvCounts.total)
+            assertEquals(1, tvCounts.single)
+            assertEquals(2, tvCounts.dictation)
+        } finally {
+            QuizQuestionCache.setReadAloudDrawable(true)
+        }
+
+        // "Mixed" is the sum of every drawable kind, dictation included.
+        assertEquals(3, QuizQuestionCache.availableCount(nowMs = now, answerScope = scope))
         assertEquals(
             1,
             QuizQuestionCache.availableCount(
@@ -1954,7 +1996,7 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
         )
 
         val counts = QuizQuestionCache.availableTypeCounts(nowMs = now, answerScope = scope)
-        assertEquals(1, counts.total)
+        assertEquals(3, counts.total)
         assertEquals(1, counts.single)
         assertEquals(0, counts.readAloud)
         assertEquals(2, counts.dictation)
@@ -1962,7 +2004,7 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
         val anyLevel = requireNotNull(
             QuizLevelPackage.create(listOf(QuizPackageSource.Course(scope))),
         )
-        assertEquals(1, QuizQuestionCache.packageAvailability(anyLevel, now).available)
+        assertEquals(3, QuizQuestionCache.packageAvailability(anyLevel, now).available)
         assertEquals(
             2,
             QuizQuestionCache.packageAvailability(
@@ -1978,18 +2020,23 @@ fun presetBankDrawsOnlyItsOwnUnscopedRowsAndCountsIndependently() {
             ).available,
         )
 
-        // An ANY course can only draw the choice row; the dictation rows are
-        // never a fallback for a drained choice pool.
+        // A mixed source draws dictation rows instead of leaving them
+        // permanently unreachable.
         val picked = QuizQuestionCache.reservePackageForRound(
             level = anyLevel,
-            count = 1,
+            count = 3,
             sessionId = "sess_dict_any",
-            minRequired = 1,
+            minRequired = 3,
             nowMs = now,
             random = FixedRandom(0),
         )
-        assertEquals(1, picked.size)
-        assertEquals(QuizAnswerKind.SINGLE, picked.single().question.answerKind)
+        assertEquals(3, picked.size)
+        assertEquals(1, picked.count {
+            it.question.answerKind == QuizAnswerKind.SINGLE
+        })
+        assertEquals(2, picked.count {
+            it.question.answerKind == QuizAnswerKind.DICTATION
+        })
     }
 
     @Test

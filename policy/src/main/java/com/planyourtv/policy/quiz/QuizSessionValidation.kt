@@ -123,6 +123,11 @@ object QuizSessionValidation {
         if (config.feedbackExtraHoldSec !in 0..QUIZ_DOC_MAX_EXTRA_HOLD_SEC) {
             errors += "config.feedbackExtraHoldSec: out of range"
         }
+        if (config.dictationHintLetters !in
+            QUIZ_DICTATION_HINT_MIN_LETTERS..QUIZ_DICTATION_HINT_MAX_LETTERS
+        ) {
+            errors += "config.dictationHintLetters: out of range"
+        }
         if (config.pullCount !in QUIZ_MIN_PULL_COUNT..QUIZ_MAX_PULL_COUNT) {
             errors += "config.pullCount: out of range"
         }

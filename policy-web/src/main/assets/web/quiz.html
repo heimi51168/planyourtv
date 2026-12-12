@@ -236,6 +236,20 @@
               <p class="hint" data-i18n="showPinyinHint"></p>
             </div>
 
+            <div class="field">
+              <label class="field-label" for="dictationHintInput" data-i18n="dictationHintLabel"></label>
+              <div class="settings-stepper">
+                <button id="dictationHintMinus" class="icon-btn" type="button"
+                        data-i18n-aria="dictationHintDecrease">−</button>
+                <input id="dictationHintInput" type="number" inputmode="numeric"
+                       min="0" max="26" step="1" value="3" aria-describedby="dictationHintHint">
+                <span class="settings-stepper-unit" data-i18n="dictationHintUnit"></span>
+                <button id="dictationHintPlus" class="icon-btn" type="button"
+                        data-i18n-aria="dictationHintIncrease">+</button>
+              </div>
+              <p id="dictationHintHint" class="hint" data-i18n="dictationHintHint"></p>
+            </div>
+
             <p id="settingsActiveHint" class="hint hidden" data-i18n="settingsActiveHint"></p>
           </div>
 
