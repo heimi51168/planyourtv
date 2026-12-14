@@ -88,6 +88,24 @@ class QuizSpeechTest {
     }
 
     @Test
+    fun everyLocalClipFollowsTheSameSourceRule() {
+        // Question pages and the read-aloud / dictation prompt clips resolve
+        // through this one rule, so an English clip cannot keep using Bing
+        // after the parent chose DeepSeek.
+        val bing = QuizSpeechSettings()
+        assertEquals(QuizSpeechSource.BING, bing.localPlaybackSource(deepSeekAvailable = true))
+        assertEquals(QuizSpeechSource.BING, bing.localPlaybackSource(deepSeekAvailable = false))
+
+        val deepSeek = QuizSpeechSettings(source = QuizSpeechSource.DEEPSEEK)
+        assertEquals(
+            QuizSpeechSource.DEEPSEEK,
+            deepSeek.localPlaybackSource(deepSeekAvailable = true),
+        )
+        // The chosen provider is never substituted: no key/host means silence.
+        assertNull(deepSeek.localPlaybackSource(deepSeekAvailable = false))
+    }
+
+    @Test
     fun preSourceRecordFollowsTheBingDefault() {
         // A record from before the source switch now follows the same keyless
         // Bing default as a new local install.

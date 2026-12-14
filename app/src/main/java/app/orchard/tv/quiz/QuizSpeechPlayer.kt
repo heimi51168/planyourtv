@@ -181,9 +181,10 @@ object QuizSpeechPlayer {
 
     /**
      * Plays the English teacher reading of a read-aloud question after a wrong
-     * score. It always uses the fixed English Bing voice, never the Chinese
-     * voice chosen for question narration, and it reports a failure so the
-     * feedback page can offer a retry instead of staying silent.
+     * score. It follows the same source as every other local reading: the saved
+     * DeepSeek choice uses DeepSeek speech, and the Bing source uses the fixed
+     * English voice rather than the Chinese narration voice. A failure is
+     * reported so the feedback page can offer a retry instead of staying silent.
      */
     fun speakReadAloudCorrection(
         context: Context,
@@ -196,9 +197,10 @@ object QuizSpeechPlayer {
     /**
      * Plays the word a dictation question asks the child to spell. The prompt is
      * never shown on the page, so this clip is the whole question: a failure is
-     * reported with its cause and the page offers a retry. It always uses the
-     * fixed English voice and never falls back to the Chinese narration voice or
-     * a synthetic substitute.
+     * reported with its cause and the page offers a retry. It follows the same
+     * source as every other local reading: the saved DeepSeek choice uses
+     * DeepSeek speech, and the Bing source uses the fixed English voice rather
+     * than the Chinese narration voice. No substitute source is ever used.
      *
      * Automatic playback obeys the same remembered switch as the choice page
      * (2026-12-10 user rule): once the child stops reading, later questions stay
@@ -239,9 +241,10 @@ object QuizSpeechPlayer {
 
     /**
      * Plays the prompt of a read-aloud question so the child can follow along
-     * before recording. It uses the same fixed English voice as the dictation
-     * prompt and reports a failure so the page can offer a retry instead of
-     * staying silent. Automatic playback obeys the shared remembered switch.
+     * before recording. It resolves the source exactly like the dictation
+     * prompt and every question page, and reports a failure so the page can
+     * offer a retry instead of staying silent. Automatic playback obeys the
+     * shared remembered switch.
      */
     fun speakReadAloudPrompt(
         context: Context,
@@ -381,9 +384,14 @@ object QuizSpeechPlayer {
     }
 
     /**
-     * Shared English-clip path: cache the teacher reading in [QuizTtsCache],
-     * then play it. [partName] keeps read-aloud corrections and dictation
-     * prompts in separate cache entries even when their texts collide.
+     * Shared English-clip path for read-aloud prompts/corrections and dictation
+     * prompts. It resolves the source exactly like the question pages
+     * ([QuizSpeechSettings.localPlaybackSource]): a saved DeepSeek choice uses
+     * the DeepSeek speech endpoint, otherwise the fixed English Bing voice
+     * reads the clip and caches its MP3 in [QuizTtsCache]. An unavailable
+     * DeepSeek choice stays silent instead of borrowing Bing. [partName] keeps
+     * read-aloud prompts and dictation prompts in separate cache entries even
+     * when their texts collide.
      */
     private fun speakEnglishClip(
         context: Context,
@@ -400,62 +408,23 @@ object QuizSpeechPlayer {
             onFailure(null)
             return
         }
-        stopAudio()
-        val request = generation.incrementAndGet()
-        _speaking.value = true
-        appContext = context
-        QuizTtsCache.install(context)
-        val voice = QuizSpeechVoices.EN_ALL.first()
-        val part = QuizTtsCache.Part(
-            name = partName,
-            cacheText = clean,
-            namespace = BingTtsClient.namespace(voice.id),
-        )
-        val protectedKeys = setOf(QuizTtsCache.keyFor(part))
-        scope.launch {
-            var failed = false
-            var played = false
-            var cause: Throwable? = null
-            try {
-                if (!waitForCue(request)) return@launch
-                val file = withContext(Dispatchers.IO) {
-                    QuizTtsCache.ensureLocal(part, protectedKeys) {
-                        BingTtsClient.synthesize(clean, voice.id)
-                    }
-                }
-                if (request != generation.get()) return@launch
-                if (file == null) {
-                    failed = true
-                    return@launch
-                }
-                if (!waitForCue(request)) return@launch
-                val hasFocus = requestFocus(context)
-                try {
-                    played = playMp3(file, request)
-                    if (!played) failed = true
-                } finally {
-                    if (hasFocus && request == generation.get()) abandonFocus(context)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                // The text, cache key and voice are not secrets, but keep the
-                // log to the failure code so nothing about the clip leaks.
-                Log.e(TAG, "english clip failed: ${error.message}")
-                failed = true
-                cause = error
-            } finally {
-                endSpeaking(request)
-                if (request == generation.get()) {
-                    when {
-                        failed -> {
-                            _failure.value = QuizSpeechFailure.BING
-                            onFailure(cause)
-                        }
-                        played -> _failure.value = null
-                    }
-                }
-            }
+        val settings = QuizSessionStore.loadSpeechSettings()
+        when (settings.localPlaybackSource(deepSeekTtsAvailable())) {
+            QuizSpeechSource.BING -> startBing(
+                context = context.applicationContext,
+                text = clean,
+                voice = QuizSpeechVoices.EN_ALL.first().id,
+                partName = partName,
+                reportFailure = true,
+                onFailure = onFailure,
+            )
+            QuizSpeechSource.DEEPSEEK -> startDeepSeek(
+                context = context.applicationContext,
+                text = clean,
+                reportFailure = true,
+                onFailure = onFailure,
+            )
+            null -> stop()
         }
     }
 
@@ -538,16 +507,11 @@ object QuizSpeechPlayer {
         partName: String,
         reportFailure: Boolean = true,
     ) {
-        when (settings.source) {
+        when (settings.localPlaybackSource(deepSeekTtsAvailable())) {
             QuizSpeechSource.BING ->
                 startBing(context, text, settings.voice, partName, reportFailure)
-            QuizSpeechSource.DEEPSEEK -> {
-                if (!deepSeekTtsAvailable()) {
-                    stop()
-                    return
-                }
-                startDeepSeek(context, text, reportFailure)
-            }
+            QuizSpeechSource.DEEPSEEK -> startDeepSeek(context, text, reportFailure)
+            null -> stop()
         }
     }
 
@@ -557,6 +521,7 @@ object QuizSpeechPlayer {
         voice: String,
         partName: String,
         reportFailure: Boolean,
+        onFailure: ((Throwable?) -> Unit)? = null,
     ) {
         stopAudio()
         val request = generation.incrementAndGet()
@@ -571,6 +536,7 @@ object QuizSpeechPlayer {
         val protectedKeys = setOf(QuizTtsCache.keyFor(part))
         scope.launch {
             var outcome: QuizSpeechFailure? = null
+            var cause: Throwable? = null
             var played = false
             try {
                 // The existing quiz cue ("correct", "wrong", ...) is short but uses
@@ -603,13 +569,17 @@ object QuizSpeechPlayer {
             } catch (error: Exception) {
                 Log.w(TAG, "bing speech failed: ${error.javaClass.simpleName}")
                 outcome = QuizSpeechFailure.BING
+                cause = error
             } finally {
                 endSpeaking(request)
                 // Only the request that is still current may move the notice;
                 // a superseded read must not resurrect or retire a reason.
                 if (reportFailure && request == generation.get()) {
                     when {
-                        outcome != null -> _failure.value = outcome
+                        outcome != null -> {
+                            _failure.value = outcome
+                            onFailure?.invoke(cause)
+                        }
                         played -> _failure.value = null
                     }
                 }
@@ -617,13 +587,19 @@ object QuizSpeechPlayer {
         }
     }
 
-    private fun startDeepSeek(context: Context, text: String, reportFailure: Boolean) {
+    private fun startDeepSeek(
+        context: Context,
+        text: String,
+        reportFailure: Boolean,
+        onFailure: ((Throwable?) -> Unit)? = null,
+    ) {
         stopAudio()
         val request = generation.incrementAndGet()
         _speaking.value = true
         appContext = context
         scope.launch {
             var outcome: QuizSpeechFailure? = null
+            var cause: Throwable? = null
             var playbackStarted = false
             try {
                 // The existing quiz cue ("correct", "wrong", ...) is short but uses
@@ -642,6 +618,7 @@ object QuizSpeechPlayer {
                     // Never log the text, answer or key. The class/code is enough to diagnose.
                     Log.w(TAG, "synth failed: ${e.javaClass.simpleName}${e.message?.take(32)?.let { " $it" }.orEmpty()}")
                     outcome = QuizSpeechFailure.OTHER
+                    cause = e
                     return@launch
                 }
                 if (request != generation.get()) return@launch
@@ -655,7 +632,10 @@ object QuizSpeechPlayer {
                 if (!playbackStarted) endSpeaking(request)
                 if (reportFailure && request == generation.get()) {
                     when {
-                        outcome != null -> _failure.value = outcome
+                        outcome != null -> {
+                            _failure.value = outcome
+                            onFailure?.invoke(cause)
+                        }
                         playbackStarted -> _failure.value = null
                     }
                 }

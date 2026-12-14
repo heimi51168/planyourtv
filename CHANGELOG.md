@@ -3,6 +3,21 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.008] - 2026-12-14
+
+English read-aloud and dictation prompts follow the configured speech source: once the parent
+selects DeepSeek, they are synthesised by DeepSeek instead of the fixed Bing path. Version code
+`174008`. The optional parent app is unchanged at `1.2.8` / `14`.
+
+### Fixed
+
+- **Read-aloud and dictation prompts with DeepSeek.** Read-aloud prompts/corrections and dictation
+  prompts now resolve the parent's saved source like every other question type: a DeepSeek choice
+  (official host and key configured) uses the DeepSeek speech endpoint, while a Bing choice keeps
+  its fixed English voice. Previously these clips always called Bing, so switching to DeepSeek
+  could leave them silent with a "Bing speech failed" notice. Cloud QB rounds are unchanged and
+  still use the question bank's own audio.
+
 ## [2.22.007] - 2026-12-14
 
 Wallpaper sound control moves to the personalization page, the optional parent app recognises the
