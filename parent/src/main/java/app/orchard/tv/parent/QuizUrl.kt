@@ -2,18 +2,23 @@ package app.orchard.tv.parent
 
 import java.net.URI
 
-/** The two independent phone pages a TV serves. */
+/** The independent phone pages a TV serves. */
 internal enum class PageType(val storageKey: String) {
     PARENT("parent"),
+
+    /** The kids-wall media page, one 16-character session per child. */
     PERSONALIZE("personalize"),
+
+    /** Aerial's own Personalize page (wallpaper, screensaver, weather, apps). */
+    AERIAL("aerial"),
 }
 
 /**
  * A recognised TV page address.
  *
- * [url] is the exact address to load. Parent Center pages keep the `/quiz` path; the
- * Personalize page keeps its session id and its trailing slash, because its assets and API use
- * relative paths.
+ * [url] is the exact address to load. Parent Center pages keep the `/quiz` path; the Aerial page
+ * is the token root and the kids-wall page keeps its session id, both with a trailing slash
+ * because their assets and API use relative paths.
  */
 internal data class PageTarget(
     val type: PageType,
@@ -23,12 +28,13 @@ internal data class PageTarget(
 )
 
 /**
- * The addresses this shell accepts from a TV: the Parent Center page (`/<8-char-token>/quiz`)
- * and the independent Personalize page (`/<8-char-token>/kidswall/<16-char-session>/`).
+ * The addresses this shell accepts from a TV: the Parent Center page (`/<8-char-token>/quiz`),
+ * Aerial's Personalize page (the bare `/<8-char-token>/` under the TV's Personalize QR) and the
+ * independent kids-wall page (`/<8-char-token>/kidswall/<16-char-session>/`).
  *
  * The pages derive their API roots from `location.pathname`, so the URL must be loaded exactly
  * as the TV printed it. Normalization only repairs what a person may type or paste (missing
- * scheme, trailing slash, the token-only address under the QR); it never rewrites the token path.
+ * scheme, trailing slash); it never rewrites a known page path.
  */
 internal object QuizUrl {
     private const val TOKEN_LENGTH = 8
@@ -72,12 +78,19 @@ internal object QuizUrl {
                 token = segments[0]
                 pagePath = "/$token/$QUIZ_SEGMENT"
             }
-            // Accept the address printed under a Parent Center QR as well; the page itself is
-            // one level deeper.
-            segments.size == 1 -> {
+            // The token root is Aerial's Personalize page (the QR in the TV's Personalize
+            // sheet). It needs the trailing slash: the page's assets and API are relative.
+            // Shell 1.x printed this address under the Parent Center QR, so a `#parent`
+            // fragment still means that page.
+            segments.size == 1 && uri.rawFragment == PARENT_FRAGMENT -> {
                 type = PageType.PARENT
                 token = segments[0]
                 pagePath = "/$token/$QUIZ_SEGMENT"
+            }
+            segments.size == 1 -> {
+                type = PageType.AERIAL
+                token = segments[0]
+                pagePath = "/$token/"
             }
             else -> return null
         }
@@ -91,9 +104,9 @@ internal object QuizUrl {
                 ?.takeIf { it == PARENT_FRAGMENT }
                 ?.let { "#$it" }
                 .orEmpty()
-            // The Personalize page may keep an optional `#embed=phone` marker. It has no effect
-            // on the LAN page, but preserving it keeps a pasted loopback link intact.
-            PageType.PERSONALIZE -> uri.rawFragment
+            // The Personalize pages may keep an optional `#embed=phone` marker. It has no
+            // effect on the LAN page, but preserving it keeps a pasted loopback link intact.
+            PageType.PERSONALIZE, PageType.AERIAL -> uri.rawFragment
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { "#$it" }
                 .orEmpty()

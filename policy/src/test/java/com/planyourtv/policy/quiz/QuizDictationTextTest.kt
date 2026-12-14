@@ -39,7 +39,7 @@ class QuizDictationTextTest {
         assertEquals(5, words.size)
         assertEquals(
             listOf(
-                DictationToken.Letter(0),
+                DictationToken.Letter(0, uppercase = true),
                 DictationToken.Letter(1),
                 DictationToken.Fixed(","),
             ),
@@ -47,7 +47,7 @@ class QuizDictationTextTest {
         )
         assertEquals(
             listOf(
-                DictationToken.Letter(2),
+                DictationToken.Letter(2, uppercase = true),
                 DictationToken.Letter(3),
                 DictationToken.Letter(4),
                 DictationToken.Letter(5),
@@ -64,7 +64,7 @@ class QuizDictationTextTest {
         assertEquals(2, words.size)
         assertEquals(
             listOf(
-                DictationToken.Letter(0),
+                DictationToken.Letter(0, uppercase = true),
                 DictationToken.Fixed("-"),
                 DictationToken.Letter(1),
                 DictationToken.Letter(2),
@@ -84,6 +84,32 @@ class QuizDictationTextTest {
             ),
             words[1].tokens,
         )
+    }
+
+    @Test
+    fun slotsKeepThePromptCaseWithoutMakingMatchingCaseSensitive() {
+        val words = QuizDictationText.slots("Ms Smith")
+        assertEquals(
+            listOf(
+                DictationToken.Letter(0, uppercase = true),
+                DictationToken.Letter(1),
+            ),
+            words[0].tokens,
+        )
+        assertEquals(
+            listOf(
+                DictationToken.Letter(2, uppercase = true),
+                DictationToken.Letter(3),
+                DictationToken.Letter(4),
+                DictationToken.Letter(5),
+                DictationToken.Letter(6),
+            ),
+            words[1].tokens,
+        )
+        // The page shows the real case; the child can still type either case.
+        assertEquals("mssmith", QuizDictationText.answerLetters("Ms Smith"))
+        assertTrue(QuizDictationText.isMatch("Ms Smith", "ms smith"))
+        assertTrue(QuizDictationText.isMatch("Ms Smith", "MSSMITH"))
     }
 
     @Test

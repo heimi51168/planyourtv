@@ -179,4 +179,18 @@ class DictationDraftTest {
         assertEquals(2, edited.cursor)
         assertEquals("aple", edited.answer())
     }
+
+    @Test
+    fun letterIndexInWordResetsAtEveryWordAndIgnoresPunctuation() {
+        val draft = DictationDraft("ice cream")
+
+        assertEquals(0, draft.letterIndexInWord(0))
+        assertEquals(1, draft.letterIndexInWord(1))
+        assertEquals(2, draft.letterIndexInWord(2))
+        // "cream" starts on the fourth answer slot and starts its own pitch ladder.
+        assertEquals(0, draft.letterIndexInWord(3))
+        assertEquals(4, draft.letterIndexInWord(7))
+        // A slot the draft does not draw still answers a safe root note.
+        assertEquals(0, draft.letterIndexInWord(99))
+    }
 }

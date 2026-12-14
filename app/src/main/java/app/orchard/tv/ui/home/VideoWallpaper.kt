@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.view.SurfaceView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -31,6 +33,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.orchard.tv.ui.components.FilmSlot
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.DiagLog
+import app.orchard.tv.ui.policy.LocalParentWallpaperSound
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.AerialStream
 import app.orchard.tv.wallpaper.ScreensaverVideos
@@ -137,6 +140,35 @@ fun VideoWallpaper(
         idle = true
     }
     val play = moving && (idle || AerialSettings.wallpaperAlwaysMoves) || hold
+    // The parent desktop may play the film's own soundtrack. A screensaver carrying this player
+    // (hold on Home) and the child lock desktop (hold there) stay silent even when the switch is on.
+    val parentSound = LocalParentWallpaperSound.current
+    val soundOn = parentSound && !hold
+    val audioVolume by animateFloatAsState(
+        targetValue = if (soundOn && showing) PARENT_WALLPAPER_VOLUME else 0f,
+        animationSpec = tween(if (soundOn && showing) 500 else 250, easing = Motion.EaseOut),
+        label = "parent-video-wallpaper-volume",
+    )
+    // Switching the parent-center toggle must not restart the wallpaper: apply the audio track
+    // choice to the live player. A muted wallpaper also stops requesting audio focus.
+    LaunchedEffect(player, soundOn) {
+        val exo = player ?: return@LaunchedEffect
+        exo.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(),
+            soundOn,
+        )
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !soundOn)
+            .build()
+        if (!soundOn) exo.volume = 0f
+    }
+    // The first frame gate: a newly opened player stays silent until it has rendered a frame.
+    LaunchedEffect(player, audioVolume, showing) {
+        player?.volume = if (showing) audioVolume else 0f
+    }
     val keepNow by rememberUpdatedState(keep)
     val behindAppNow by rememberUpdatedState(behindApp)
     val standInNow by rememberUpdatedState(standIn)
@@ -492,3 +524,6 @@ private const val CATCH_UP_WAIT_MS = 1_500L
 
 /** The picture's spot is near enough where the film was let go: no catching up. */
 private const val SAME_SPOT_MS = 1_500L
+
+/** The parent desktop's video wallpaper soundtrack; the same level as the child wallpaper film. */
+private const val PARENT_WALLPAPER_VOLUME = 0.40f

@@ -341,6 +341,28 @@ class KidsWallAdminTest {
         assertEquals(0, host.receivedAudioBytes)
     }
 
+    @Test
+    fun mediaUploadsLeaveTheSizeLimitToTheReceiverWhenUnbounded() {
+        // V66: the kids-wallpaper media route has no fixed cap; the receiver owns the
+        // free-space check. A 200 MB declaration must reach it instead of the old 413.
+        host.mediaMaxRequestBytes = Long.MAX_VALUE
+        val session = (KidsWallAdmin.createSession() as KidsWallAdmin.CreateResult.Ok).sessionId
+        val response = KidsWallAdmin.handle(
+            context,
+            FakeSession(
+                Method.POST,
+                "/kidswall/$session/api/upload/media",
+                baseHeaders + mapOf("x-kidswall" to "1", "content-length" to "200000000"),
+                ByteArray(1),
+            ),
+            "/kidswall/$session/api/upload/media",
+        )
+        requireNotNull(response)
+        assertEquals(415, response.status.requestStatus)
+        assertEquals("INTRO_VIDEO_BAD_FORMAT", json(response).getString("error"))
+        assertEquals(200_000_000L, host.receivedMediaBytes)
+    }
+
     // ------------------------------------------------------------------ harness
 
     private val ACTION = """{"action":"SAVE_WALLPAPER","ids":[],"sound":false}"""
@@ -442,6 +464,8 @@ class KidsWallAdminTest {
         var lastAction: KidsWallAction? = null
         var lastSubject: KidsWallSubject? = null
         var receivedAudioBytes = 0L
+        var receivedMediaBytes = 0L
+        var mediaMaxRequestBytes = 1_000L
 
         override fun supported(): Boolean = supported
 
@@ -468,7 +492,7 @@ class KidsWallAdminTest {
             id: String,
         ): LocalMediaPlayback? = null
 
-        override fun mediaMaxRequestBytes(): Long = 1_000L
+        override fun mediaMaxRequestBytes(): Long = mediaMaxRequestBytes
 
         override fun audioMaxBytes(): Long = 500L
 
@@ -477,7 +501,10 @@ class KidsWallAdminTest {
             input: InputStream,
             declaredLength: Long,
             name: String,
-        ): RawMediaReceive = RawMediaReceive.Rejected("INTRO_VIDEO_BAD_FORMAT")
+        ): RawMediaReceive {
+            receivedMediaBytes += declaredLength
+            return RawMediaReceive.Rejected("INTRO_VIDEO_BAD_FORMAT")
+        }
 
         override fun receiveAudio(
             context: Context,

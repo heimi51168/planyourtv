@@ -8,7 +8,8 @@ import org.json.JSONObject
  *
  * [key] is `<token>:<type>`, not the TV's IP or port. DHCP can move a TV to a new address; the
  * token survives, so a re-scan updates this row instead of creating a duplicate. A TV has one
- * Parent Center entry and one Personalize entry, both sharing the same device name.
+ * entry per page type (Parent Center, Aerial Personalize, kids-wall Personalize), all sharing
+ * the same device name.
  *
  * [autoName] is true while [name] came from the TV (or from the app's "TV N" fallback) and may
  * be refreshed; a name the user typed is never overwritten by the TV.
@@ -89,8 +90,9 @@ internal object ParentDevices {
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val rawUrl = item.optString(KEY_URL).takeIf { it.isNotBlank() } ?: continue
-            // The URL is authoritative: it carries the type, the token and (for Personalize) the
-            // session. A stored type or key that disagrees is ignored instead of trusted.
+            // The URL is authoritative: it carries the type, the token and (for the kids-wall
+            // Personalize page) the session. A stored type or key that disagrees is ignored
+            // instead of trusted.
             val target = QuizUrl.classify(rawUrl) ?: continue
             val name = normalizeName(item.optString(KEY_NAME)) ?: target.token
             val autoName = version >= STORAGE_VERSION && item.optBoolean(KEY_AUTO_NAME, false)
@@ -148,7 +150,7 @@ internal object ParentDevices {
      * Adds or moves [device] to the end of the list.
      *
      * - The same compound key is the same page at a new address and is replaced.
-     * - The same token with the other page type is the TV's sibling entry: it is kept, and its
+     * - The same token with another page type is the TV's sibling entry: it is kept, and its
      *   origin is moved along with the new address so a DHCP change does not strand it.
      * - A different token on the same origin is the same TV after its app data was reset, so the
      *   stale rows are replaced rather than left as unreachable duplicates.
@@ -210,7 +212,7 @@ internal object ParentDevices {
 
     /**
      * Shell 1.1 stored the bare token as the current key. Prefer its Parent Center entry; a
-     * Personalize-only list can still select the entry with that token.
+     * list holding only the other page types can still select the entry with that token.
      */
     private fun resolveCurrent(devices: List<PairedDevice>, storedCurrent: String?): String? {
         if (storedCurrent != null) {

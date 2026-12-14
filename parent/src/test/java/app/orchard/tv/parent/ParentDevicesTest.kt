@@ -8,6 +8,7 @@ import org.junit.Test
 
 class ParentDevicesTest {
     private val livingRoom = "http://192.0.2.10:8790/abcd2345/quiz"
+    private val livingRoomAerial = "http://192.0.2.10:8790/abcd2345/"
     private val livingRoomPersonalize =
         "http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/"
     private val study = "http://192.0.2.11:8790/efgh6789/quiz"
@@ -28,6 +29,7 @@ class ParentDevicesTest {
             "abcd2345:personalize",
             ParentDevices.entryKey("abcd2345", PageType.PERSONALIZE),
         )
+        assertEquals("abcd2345:aerial", ParentDevices.entryKey("abcd2345", PageType.AERIAL))
     }
 
     @Test
@@ -63,10 +65,17 @@ class ParentDevicesTest {
     }
 
     @Test
-    fun roundTripsBothPageTypes() {
+    fun roundTripsEveryPageType() {
         val original = DeviceSnapshot(
             devices = listOf(
                 device(name = "Living room", autoName = false, lastUsedAt = 2_000L),
+                device(
+                    type = PageType.AERIAL,
+                    url = livingRoomAerial,
+                    name = "Living room",
+                    autoName = false,
+                    lastUsedAt = 1_800L,
+                ),
                 device(
                     type = PageType.PERSONALIZE,
                     url = livingRoomPersonalize,

@@ -242,7 +242,7 @@ adb shell appops set com.planyourtv.phone REQUEST_INSTALL_PACKAGES allow
 
 **3.14 联想平板：插键盘不自动进 ZUI 电脑模式（仅 Lenovo，安装时一次）**
 
-仅当品牌是 `lenovo` 且 `settings get system enter_work_mode_from_keyboard` 有值时执行。ZUI 平板（真机验证：Lenovo TB350FU / ZUI 16.0.702）插入 USB 键盘会自动切到「电脑模式」，PlanYourTV 被挤到后台；这是安装流程的固定步骤，只关闭自动切换，不改变电脑模式本身：
+仅当品牌是 `lenovo` 且 `settings get system enter_work_mode_from_keyboard` 有值时执行。ZUI 平板（真机验证：Lenovo TB350FU / ZUI 16）插入 USB 键盘会自动切到「电脑模式」，PlanYourTV 被挤到后台；这是安装流程的固定步骤，只关闭自动切换，不改变电脑模式本身：
 
 ```bash
 adb shell settings put system enter_work_mode_from_keyboard 0

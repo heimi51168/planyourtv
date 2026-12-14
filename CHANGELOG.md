@@ -3,6 +3,46 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.007] - 2026-12-14
+
+Wallpaper sound control moves to the personalization page, the optional parent app recognises the
+parent personalization entry, and dictation gains keyboard sound effects with a per-child switch;
+phone/tablet dictation also supports physical keyboards. Version code `174007`. The optional parent
+app is updated to `1.2.8` / `14`.
+
+### Added
+
+- **Parent-desktop wallpaper sound switch.** The wallpaper sound setting moves to the Aerial
+  personalization Web page opened by the TV QR code: a "dynamic wallpaper sound" switch sits under
+  continuous playback, is stored on the device per user, and fades the wallpaper video's audio in
+  after its first frame. The screensaver, kids lock desktop, study mode and the full-screen parent
+  center stay muted, and the duplicate switch in the parent center is removed.
+- **Parent personalization scanning.** The optional parent app `1.2.8` recognises a bare-token
+  personalization URL (the TV 【Personalize】 QR code) as its own AERIAL entry, lists it as "parent
+  personalization" beside "kids personalization", and keeps `#parent` links on the parent center.
+- **Dictation keyboard sounds.** Dictation answer pages play a keyboard sound from a built-in
+  guzheng sequence pack (49 segments), with pitch following the letter's position in the word. A
+  sound switch on the virtual keyboard action row turns sound effects, background music and letter
+  bounce on/off per child and is remembered.
+
+### Changed
+
+- **Dictation feedback.** Letters bounce into slots (1.20× for about 220 ms), input keeps the
+  question's original case while grading stays case-insensitive, and sequence packs load
+  asynchronously so choosing one no longer freezes input dispatch.
+- **Phone/tablet dictation keyboard.** The first physical key press switches the answer page to the
+  TV focus model: arrow keys walk the virtual keyboard rows, Enter activates the focused control,
+  the answer row is a focus target, and touch-only use is unchanged.
+- **Wallpaper uploads.** The per-video 128 MB cap for kids wallpaper and quiz intros is removed;
+  uploads are limited by the TV's free storage with a 256 MiB reserve instead.
+
+### Fixed
+
+- **Personalization previews.** The standalone kids wallpaper page shows thumbnails, plays full
+  previews and routes audio correctly; picking a sequence pack no longer reports a missing local
+  file.
+- **Dictation caret.** A letter no longer freezes mid-bounce after the page updates.
+
 ## [2.22.006] - 2026-12-12
 
 Dictation hint mode with a configurable hint-letter count, a reworked dictation layout on TV and

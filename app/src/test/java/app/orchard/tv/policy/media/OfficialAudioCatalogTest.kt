@@ -3,8 +3,10 @@ package app.orchard.tv.policy.media
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -113,6 +115,58 @@ class OfficialAudioCatalogTest {
         )
         assertNull(parsed.catalog)
         assertEquals("AUDIO_CATALOG_INVALID", parsed.error)
+    }
+
+    @Test
+    fun dictationKindsKeepPitchedBpmAndOggObjects() {
+        val sfx = track()
+            .put("id", "official:kbd-ding")
+            .put("kind", PolicyAudioKind.KEYBOARD_SFX)
+            .put("pitched", true)
+            .put(
+                "url",
+                "$host/media/policy-audio/kids-2026-11/$sha.ogg",
+            )
+        val music = track()
+            .put("id", "official:kbd-music")
+            .put("kind", PolicyAudioKind.KEYBOARD_MUSIC)
+            .put("bpm", 88)
+        val catalog = parse(manifest(JSONArray().put(sfx).put(music))).catalog
+
+        assertNotNull(catalog)
+        val parsedSfx = catalog!!.tracks[0]
+        assertEquals(PolicyAudioKind.KEYBOARD_SFX, parsedSfx.kind)
+        assertTrue(parsedSfx.pitched)
+        assertTrue(parsedSfx.url.endsWith("$sha.ogg"))
+        val parsedMusic = catalog.tracks[1]
+        assertEquals(PolicyAudioKind.KEYBOARD_MUSIC, parsedMusic.kind)
+        assertEquals(88, parsedMusic.bpm)
+        // Legacy entries without a kind stay wallpaper music.
+        val legacy = parse(manifest()).catalog!!.tracks.single()
+        assertEquals(PolicyAudioKind.WALLPAPER, legacy.kind)
+        assertFalse(legacy.pitched)
+        assertNull(legacy.bpm)
+    }
+
+    @Test
+    fun dictationFieldsOnTheWrongKindOrOutOfRangeAreRejected() {
+        assertRejected(track().put("kind", PolicyAudioKind.KEYBOARD_SFX).put("bpm", 88))
+        assertRejected(track().put("kind", PolicyAudioKind.KEYBOARD_MUSIC).put("pitched", true))
+        assertRejected(track().put("kind", PolicyAudioKind.KEYBOARD_MUSIC).put("bpm", 39))
+        assertRejected(track().put("kind", PolicyAudioKind.KEYBOARD_MUSIC).put("bpm", 221))
+        assertRejected(track().put("kind", PolicyAudioKind.KEYBOARD_MUSIC).put("bpm", "88"))
+        assertRejected(track().put("kind", PolicyAudioKind.KEYBOARD_SFX).put("pitched", "yes"))
+        assertRejected(track().put("kind", "unknown"))
+        assertRejected(
+            track().put(
+                "url",
+                "$host/media/policy-audio/kids-2026-11/$sha.wav",
+            ),
+        )
+        val noPitch = parse(
+            manifest(JSONArray().put(track().put("kind", PolicyAudioKind.KEYBOARD_SFX))),
+        ).catalog
+        assertFalse(noPitch!!.tracks.single().pitched)
     }
 
     @Test

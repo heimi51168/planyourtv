@@ -39,6 +39,14 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 /**
+ * Why a reading produced no sound. [BING] means the keyless Bing voice failed
+ * (its unofficial interface can stop working or be rate-limited); the pages
+ * suggest DeepSeek or remote management next to the speaker control. [OTHER]
+ * covers cloud clips and DeepSeek, where the generic retry hint applies.
+ */
+enum class QuizSpeechFailure { BING, OTHER }
+
+/**
  * Reads a quiz question or a wrong-answer result.
  *
  * Local rounds follow the parent's explicit source choice. Bing needs no key
@@ -55,8 +63,9 @@ import kotlin.coroutines.resume
  *
  * Only one utterance is allowed at a time. A new question, an answer press, or
  * leaving the quiz bumps [generation], so an in-flight request cannot start
- * speaking after the child has moved on. Failures are intentionally quiet:
- * voice is an aid, never a gate on answering.
+ * speaking after the child has moved on. Failures never gate answering, but the
+ * latest one is exposed through [failure] so every quiz page can say why the
+ * speaker stayed silent.
  */
 object QuizSpeechPlayer {
     private const val TAG = "QuizSpeech"
@@ -70,6 +79,7 @@ object QuizSpeechPlayer {
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicLong(0)
     private val _speaking = MutableStateFlow(false)
+    private val _failure = MutableStateFlow<QuizSpeechFailure?>(null)
 
     /**
      * True from the moment a reading is requested (including a cache wait or
@@ -77,6 +87,13 @@ object QuizSpeechPlayer {
      * this only to swap its read icon for the stop icon.
      */
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
+
+    /**
+     * Why the most recent reading produced no sound, or null once another
+     * reading plays or the player is stopped. The quiz pages show the reason
+     * immediately left of the speaker control instead of under the question.
+     */
+    val failure: StateFlow<QuizSpeechFailure?> = _failure.asStateFlow()
     private var track: AudioTrack? = null
     private var mediaPlayer: MediaPlayer? = null
     private var cloudJob: Job? = null
@@ -397,6 +414,7 @@ object QuizSpeechPlayer {
         val protectedKeys = setOf(QuizTtsCache.keyFor(part))
         scope.launch {
             var failed = false
+            var played = false
             var cause: Throwable? = null
             try {
                 if (!waitForCue(request)) return@launch
@@ -413,7 +431,8 @@ object QuizSpeechPlayer {
                 if (!waitForCue(request)) return@launch
                 val hasFocus = requestFocus(context)
                 try {
-                    playMp3(file, request)
+                    played = playMp3(file, request)
+                    if (!played) failed = true
                 } finally {
                     if (hasFocus && request == generation.get()) abandonFocus(context)
                 }
@@ -427,7 +446,15 @@ object QuizSpeechPlayer {
                 cause = error
             } finally {
                 endSpeaking(request)
-                if (failed && request == generation.get()) onFailure(cause)
+                if (request == generation.get()) {
+                    when {
+                        failed -> {
+                            _failure.value = QuizSpeechFailure.BING
+                            onFailure(cause)
+                        }
+                        played -> _failure.value = null
+                    }
+                }
             }
         }
     }
@@ -454,6 +481,9 @@ object QuizSpeechPlayer {
             QuizSpeechSettings(source = source, voice = voice),
             PREVIEW_TEXT,
             partName = "preview",
+            // The settings preview is not a quiz reading; its failure must not
+            // leak into the quiz pages' speaker notice.
+            reportFailure = false,
         )
     }
 
@@ -466,6 +496,9 @@ object QuizSpeechPlayer {
     fun stop() {
         generation.incrementAndGet()
         _speaking.value = false
+        // An explicit stop (the child tapped the speaker, the page was left,
+        // or reading is switched off) is not a failure: retire the old reason.
+        _failure.value = null
         if (Looper.myLooper() == main.looper) stopAudio() else main.post { stopAudio() }
     }
 
@@ -503,20 +536,28 @@ object QuizSpeechPlayer {
         settings: QuizSpeechSettings,
         text: String,
         partName: String,
+        reportFailure: Boolean = true,
     ) {
         when (settings.source) {
-            QuizSpeechSource.BING -> startBing(context, text, settings.voice, partName)
+            QuizSpeechSource.BING ->
+                startBing(context, text, settings.voice, partName, reportFailure)
             QuizSpeechSource.DEEPSEEK -> {
                 if (!deepSeekTtsAvailable()) {
                     stop()
                     return
                 }
-                startDeepSeek(context, text)
+                startDeepSeek(context, text, reportFailure)
             }
         }
     }
 
-    private fun startBing(context: Context, text: String, voice: String, partName: String) {
+    private fun startBing(
+        context: Context,
+        text: String,
+        voice: String,
+        partName: String,
+        reportFailure: Boolean,
+    ) {
         stopAudio()
         val request = generation.incrementAndGet()
         _speaking.value = true
@@ -529,6 +570,8 @@ object QuizSpeechPlayer {
         )
         val protectedKeys = setOf(QuizTtsCache.keyFor(part))
         scope.launch {
+            var outcome: QuizSpeechFailure? = null
+            var played = false
             try {
                 // The existing quiz cue ("correct", "wrong", ...) is short but uses
                 // the same speaker. Let it finish instead of stacking two voices.
@@ -537,28 +580,50 @@ object QuizSpeechPlayer {
                     QuizTtsCache.ensureLocal(part, protectedKeys) {
                         BingTtsClient.synthesize(text, voice)
                     }
-                } ?: return@launch
+                }
                 if (request != generation.get()) return@launch
+                if (file == null) {
+                    outcome = QuizSpeechFailure.BING
+                    return@launch
+                }
                 // A cue can also begin while the audio is being synthesized.
                 if (!waitForCue(request)) return@launch
                 val hasFocus = requestFocus(context)
                 try {
-                    playMp3(file, request)
+                    if (playMp3(file, request)) {
+                        played = true
+                    } else {
+                        outcome = QuizSpeechFailure.BING
+                    }
                 } finally {
                     if (hasFocus && request == generation.get()) abandonFocus(context)
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "bing speech failed: ${error.javaClass.simpleName}")
+                outcome = QuizSpeechFailure.BING
             } finally {
                 endSpeaking(request)
+                // Only the request that is still current may move the notice;
+                // a superseded read must not resurrect or retire a reason.
+                if (reportFailure && request == generation.get()) {
+                    when {
+                        outcome != null -> _failure.value = outcome
+                        played -> _failure.value = null
+                    }
+                }
             }
         }
     }
 
-    private fun startDeepSeek(context: Context, text: String) {
+    private fun startDeepSeek(context: Context, text: String, reportFailure: Boolean) {
         stopAudio()
         val request = generation.incrementAndGet()
         _speaking.value = true
         appContext = context
         scope.launch {
+            var outcome: QuizSpeechFailure? = null
             var playbackStarted = false
             try {
                 // The existing quiz cue ("correct", "wrong", ...) is short but uses
@@ -566,13 +631,17 @@ object QuizSpeechPlayer {
                 if (!waitForCue(request)) return@launch
 
                 val key = withContext(Dispatchers.IO) { QuizSessionStore.providerKey() }
-                    ?: return@launch
                 if (request != generation.get()) return@launch
+                if (key == null) {
+                    outcome = QuizSpeechFailure.OTHER
+                    return@launch
+                }
                 val pcm = try {
                     withContext(Dispatchers.IO) { DeepSeekTtsClient.synthesize(key, text) }
                 } catch (e: Exception) {
                     // Never log the text, answer or key. The class/code is enough to diagnose.
                     Log.w(TAG, "synth failed: ${e.javaClass.simpleName}${e.message?.take(32)?.let { " $it" }.orEmpty()}")
+                    outcome = QuizSpeechFailure.OTHER
                     return@launch
                 }
                 if (request != generation.get()) return@launch
@@ -581,8 +650,15 @@ object QuizSpeechPlayer {
                 // playPcm owns the speaking flag once the track has started; it
                 // clears it after the drain finishes, not when this launch returns.
                 playbackStarted = playPcm(context, pcm, request)
+                if (!playbackStarted) outcome = QuizSpeechFailure.OTHER
             } finally {
                 if (!playbackStarted) endSpeaking(request)
+                if (reportFailure && request == generation.get()) {
+                    when {
+                        outcome != null -> _failure.value = outcome
+                        playbackStarted -> _failure.value = null
+                    }
+                }
             }
         }
     }
@@ -652,6 +728,7 @@ object QuizSpeechPlayer {
                 }
             }
             var hasFocus = false
+            var playedAny = false
             try {
                 for (file in channel) {
                     if (request != generation.get()) break
@@ -659,7 +736,11 @@ object QuizSpeechPlayer {
                     if (!hasFocus) {
                         hasFocus = requestFocus(context)
                     }
-                    playMp3(file, request)
+                    if (playMp3(file, request)) {
+                        playedAny = true
+                    } else {
+                        failure.compareAndSet(null, IOException("tts playback failed"))
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -675,7 +756,13 @@ object QuizSpeechPlayer {
                 // error, otherwise the page flips to its failed state after
                 // every successful clip.
                 if (request == generation.get()) {
-                    failure.get()?.let { onFailure?.invoke(it) }
+                    val error = failure.get()
+                    if (error != null) {
+                        _failure.value = QuizSpeechFailure.OTHER
+                        onFailure?.invoke(error)
+                    } else if (playedAny) {
+                        _failure.value = null
+                    }
                 }
             }
         }
@@ -694,7 +781,7 @@ object QuizSpeechPlayer {
         return request == generation.get()
     }
 
-    private suspend fun playMp3(file: File, request: Long) {
+    private suspend fun playMp3(file: File, request: Long): Boolean {
         val player = MediaPlayer()
         val released = AtomicBoolean(false)
         fun release() {
@@ -705,10 +792,11 @@ object QuizSpeechPlayer {
             runCatching { player.release() }
         }
         mediaPlayer = player
+        val played: Boolean
         try {
             player.setAudioAttributes(attributes)
             player.setDataSource(file.absolutePath)
-            suspendCancellableCoroutine<Unit> { continuation ->
+            played = suspendCancellableCoroutine { continuation ->
                 player.setOnPreparedListener { prepared ->
                     if (request != generation.get()) {
                         continuation.cancel()
@@ -717,16 +805,16 @@ object QuizSpeechPlayer {
                             prepared.start()
                         } catch (e: Exception) {
                             Log.w(TAG, "mp3 start failed: ${e.javaClass.simpleName}")
-                            if (continuation.isActive) continuation.resume(Unit)
+                            if (continuation.isActive) continuation.resume(false)
                         }
                     }
                 }
                 player.setOnCompletionListener {
-                    if (continuation.isActive) continuation.resume(Unit)
+                    if (continuation.isActive) continuation.resume(true)
                 }
                 player.setOnErrorListener { _, what, extra ->
                     Log.w(TAG, "mp3 error: $what/$extra")
-                    if (continuation.isActive) continuation.resume(Unit)
+                    if (continuation.isActive) continuation.resume(false)
                     true
                 }
                 continuation.invokeOnCancellation {
@@ -739,9 +827,11 @@ object QuizSpeechPlayer {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "mp3 play failed: ${e.javaClass.simpleName}")
+            return false
         } finally {
             release()
         }
+        return played
     }
 
     /**

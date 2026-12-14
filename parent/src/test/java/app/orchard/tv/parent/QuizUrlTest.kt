@@ -8,6 +8,7 @@ import org.junit.Test
 
 class QuizUrlTest {
     private val parent = "http://192.0.2.10:8790/abcd2345/quiz"
+    private val aerial = "http://192.0.2.10:8790/abcd2345/"
     private val personalize =
         "http://192.0.2.10:8790/abcd2345/kidswall/2345abcd6789efgh/"
 
@@ -27,8 +28,21 @@ class QuizUrlTest {
     }
 
     @Test
-    fun appendsQuizToTheBaseAddress() {
-        assertEquals(parent, QuizUrl.normalize("http://192.0.2.10:8790/abcd2345/"))
+    fun keepsTheAerialPersonalizePageAddress() {
+        // The TV's Personalize sheet prints the token root; its assets and API are relative to
+        // that directory, so the trailing slash is mandatory and the path must not become /quiz.
+        assertEquals(aerial, QuizUrl.normalize(aerial))
+        assertEquals(aerial, QuizUrl.normalize("http://192.0.2.10:8790/abcd2345"))
+    }
+
+    @Test
+    fun classifiesTheAerialPersonalizePage() {
+        val target = QuizUrl.classify(aerial)
+
+        assertEquals(PageType.AERIAL, target?.type)
+        assertEquals("abcd2345", target?.token)
+        assertEquals(aerial, target?.url)
+        assertNull(target?.sessionId)
     }
 
     @Test
@@ -83,6 +97,12 @@ class QuizUrlTest {
     }
 
     @Test
+    fun keepsTheAerialFragmentAndQuery() {
+        assertEquals("$aerial#embed=phone", QuizUrl.normalize("$aerial#embed=phone"))
+        assertEquals("${aerial}?from=tv", QuizUrl.normalize("${aerial}?from=tv"))
+    }
+
+    @Test
     fun keepsThePersonalizeFragmentAndQuery() {
         assertEquals(
             "$personalize#embed=phone",
@@ -113,6 +133,7 @@ class QuizUrlTest {
     @Test
     fun deviceKeyIsTheStableToken() {
         assertEquals("abcd2345", QuizUrl.deviceKey(parent))
+        assertEquals("abcd2345", QuizUrl.deviceKey(aerial))
         assertEquals("abcd2345", QuizUrl.deviceKey("http://192.0.2.10:8790/abcd2345/#parent"))
         assertEquals("abcd2345", QuizUrl.deviceKey("http://192.0.2.20:8790/abcd2345/quiz"))
         assertEquals("abcd2345", QuizUrl.deviceKey(personalize))

@@ -27,7 +27,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 > 常见搜索：Android TV 儿童模式、小米电视儿童锁、TCL 电视时间管理、电视屏幕时间、儿童电视桌面、答题解锁电视、Aerial 儿童桌面。
 
-> **当前社区源码版本：`2.22.006`（versionCode 174006），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
+> **当前社区源码版本：`2.22.007`（versionCode 174007），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
 
 ## 项目速览
 
@@ -37,7 +37,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 | 类型 | Android TV 桌面 / 儿童时间管理 / 家长控制 |
 | 平台 | Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root |
 | 包名 | `com.planyourtv.tv` |
-| 当前版本 | `2.22.006` / 174006 |
+| 当前版本 | `2.22.007` / 174007 |
 | 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.22（MIT） |
 | 许可证 | MIT |
 | 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机/平板版（同版本）](https://planyourtv.me/download/planyourtv-phone.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
@@ -78,7 +78,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 - 学习模式**不计时、不扣额度、不需要 PIN**，适合写作业、上网课。
 - 退出学习模式回到锁屏，不会自动开始新的计时。
 - 待机或关机后学习模式自动退出，下次开机仍按正常规则执行。
-- **儿童桌面和家长桌面分开**：儿童模式新增桌面式锁屏和大时钟、状态胶囊、今日规则信息带与底部学习 Dock；儿童模式壁纸、闯关片头、壁纸声音和背景音乐改由电视儿童桌面右上角【个性化】面板扫码，用手机网页按孩子本地配置，官方素材按需下载，本地上传只保存在设备上；家长模式、学习模式、临时解锁和关闭儿童模式后继续使用原来的 Aerial 壁纸。本地上传的壁纸视频不限制时长、数量和总大小（单文件 128 MB，并保留剩余空间），可以一次选择多个；儿童模式壁纸可以播放声音，默认开启，只有视频包含可解码音轨时生效，家长模式保持静音。
+- **儿童桌面和家长桌面分开**：儿童模式新增桌面式锁屏和大时钟、状态胶囊、今日规则信息带与底部学习 Dock；儿童模式壁纸、闯关片头、壁纸声音和背景音乐改由电视儿童桌面右上角【个性化】面板扫码，用手机网页按孩子本地配置，官方素材按需下载，本地上传只保存在设备上；家长模式、学习模式、临时解锁和关闭儿童模式后继续使用原来的 Aerial 壁纸。本地上传的壁纸视频不限制时长、数量和总大小（只受电视剩余空间限制，并保留系统余量），可以一次选择多个；儿童模式壁纸可以播放声音，默认开启，只有视频包含可解码音轨时生效；家长桌面的「我的视频」壁纸也可以播放声音（默认开启，可在手机「个性化」页「一直播放」下方的「动态壁纸声音」关闭），屏保保持静音。
 
 ### 4. 弹窗答题，答对赚时间
 
@@ -282,7 +282,7 @@ PlanYourTV 与 Apple、小米、TCL、索尼或 Aerial 项目没有隶属、背�
 
 **PlanYourTV is an open-source, desktop-level parental-control launcher for Android TV.** It replaces the TV home screen and enforces screen-time rules at the launcher level: scheduled windows, daily and per-session limits, rest breaks, an app allowlist, a study mode, and a quiz challenge that lets kids earn extra viewing time.
 
-Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current community source: **`2.22.006`** / 174006. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app and was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices.
+Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current community source: **`2.22.007`** / 174007. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app and was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices.
 
 ### Highlights
 
@@ -297,7 +297,7 @@ Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.22 (MIT). Current c
 - **Parent controls** — six-digit PIN, one-time recovery code, temporary parent override, and a LAN phone page for the whole setup: time and apps, quiz levels and question bank, media and wallpapers, auto-update, and a Control page that can leave child mode, return to it, lock the TV full-screen for 5–120 minutes or release that lock, end a running timer or start one manual session. The TV revalidates every control action and asks for the parent password or a confirmation where it would on the TV. Switching between automatic and manual modes requires an explicit confirmation that explains how the timing rules change.
 - **Phone/tablet build** — a full PlanYourTV desktop for Android 5.0+ phones and tablets, reusing the TV desktop, Parent Center, quiz and guard logic. It is touch-first, runs in portrait and follows rotation, uses an iPad-style grid with finger drag and folders, and ships as `com.planyourtv.phone` under its own signing key in the same version as the TV app. This release was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices, with desktop, quiz, dialog and fruit-exchange layouts tuned per screen size. It is not the parent app and must not be installed on a TV: <https://planyourtv.me/download/planyourtv-phone.apk>.
 - **Optional phone shell** — a separate Android 7.0+ app that scans the TV's Parent Center QR code and opens the same page in a browser shell. It can remember multiple TVs, switch, rename and delete them, updates an existing entry after a DHCP address change, and can check for, verify and install its own updates. The scanner uses a CameraX preview with continuous focus, tap-to-focus, zoom and a torch. It is not a TV APK; download it at <https://planyourtv.me/download/planyourtv-parent.apk> and install it on the phone.
-- **Kids mode desktop** — a large clock, mode and date, today's availability and rules, the Home status pill and a bottom study/quiz/Parent Center dock on the lock screen, with the selected video wallpaper. Kids wallpaper rotation, quiz intro, wallpaper sound and background music are configured from the 【个性化】 panel on the kids desktop: it shows a QR code, the phone opens a local Web page, every child configures their own media, official media downloads on demand from `media.planyourtv.me`, and user uploads stay on the device. Local wallpaper videos have no duration or count limit (128 MB per file and a free-space reserve), can be uploaded several at a time from the system photo picker, and can play sound in kids mode (on by default, only with a decodable audio track; parent mode stays muted). Child mode and parent mode keep separate wallpapers: parent Home, Study mode, temporary unlock and child mode off keep the owner's Aerial wallpaper.
+- **Kids mode desktop** — a large clock, mode and date, today's availability and rules, the Home status pill and a bottom study/quiz/Parent Center dock on the lock screen, with the selected video wallpaper. Kids wallpaper rotation, quiz intro, wallpaper sound and background music are configured from the 【个性化】 panel on the kids desktop: it shows a QR code, the phone opens a local Web page, every child configures their own media, official media downloads on demand from `media.planyourtv.me`, and user uploads stay on the device. Local wallpaper videos have no duration, count or fixed size limit (bounded only by the TV's free space, with a system reserve), can be uploaded several at a time from the system photo picker, and can play sound in kids mode (on by default, only with a decodable audio track). The parent desktop's "My Videos" wallpaper can also play sound (on by default; turn it off with the "Wallpaper sound" switch right below "Keep playing" on the phone's Personalize page); the screensaver stays muted. Child mode and parent mode keep separate wallpapers: parent Home, Study mode, temporary unlock and child mode off keep the owner's Aerial wallpaper.
 - **Updates and inputs** — optional background auto update on TVs that allow silent installs, keeping settings and question bank, plus configurable input visibility, HDMI-CEC switching and boot input in Control Center.
 - **Aerial desktop experience** — app grid, folders, wallpapers, screensaver, control center, HDMI sources, Home Guard, `standard`/`guard`/`phone` flavors and five UI languages.
 - **Local-first privacy** — no account, no advertising SDK, no analytics SDK; network requests are limited to update, weather, wallpaper and quiz voice reading (Bing by default).

@@ -22,6 +22,7 @@ import com.planyourtv.web.KidsWallAdmin
 import com.planyourtv.web.TvDisplayName
 import com.planyourtv.web.ParentWebAdmin
 import com.planyourtv.web.QuizWebAdmin
+import app.orchard.tv.policy.ParentWallpaperSoundSettings
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.KidsLock
 import app.orchard.tv.settings.Restricted
@@ -146,6 +147,9 @@ class PhoneServer private constructor(
                     val on = f["on"] == "1"
                     val known = when (f["key"]) {
                         "wallpaperAlwaysMoves" -> { onMain { AerialSettings.chooseWallpaperAlwaysMoves(on) }; true }
+                        // The product's own switch, under the one above; it follows the same
+                        // page and stays off the child desktop and the screensaver.
+                        "parentWallpaperSound" -> ParentWallpaperSoundSettings.setEnabled(on)
                         "showWeather" -> { onMain { AerialSettings.chooseShowWeather(on) }; true }
                         "screensaverClock" -> { onMain { AerialSettings.chooseScreensaverClock(on) }; true }
                         "screensaverCaption" -> { onMain { AerialSettings.chooseScreensaverCaption(on) }; true }
@@ -345,6 +349,7 @@ class PhoneServer private constructor(
             .put("focusStyle", AerialSettings.focusStyle.key)
             .put("kids", kidsState())
             .put("wallpaperAlwaysMoves", AerialSettings.wallpaperAlwaysMoves)
+            .put("parentWallpaperSound", ParentWallpaperSoundSettings.isEnabled())
             .put("showWeather", AerialSettings.showWeather)
             .put("screensaverClock", AerialSettings.screensaverClock)
             .put("screensaverCaption", AerialSettings.screensaverCaption)

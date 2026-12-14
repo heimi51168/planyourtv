@@ -227,9 +227,9 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        // A TV is identified by its token, not by an address DHCP may change. The two page
+        // A TV is identified by its token, not by an address DHCP may change. The page
         // types are separate rows that share one name, so a scan inherits the name from the
-        // same row, the sibling row, or the same TV before a reset instead of adding "TV N+1".
+        // same row, a sibling row, or the same TV before a reset instead of adding "TV N+1".
         val key = ParentDevices.entryKey(target.token, target.type)
         val inherited = devices.devices.firstOrNull { it.key == key }
             ?: devices.devices.firstOrNull { it.token == target.token }
@@ -250,8 +250,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The first "TV N" name no entry uses yet. Both pages of one TV share a name, so a second TV
-     * still gets "TV 2" after the first TV gained its Personalize row.
+     * The first "TV N" name no entry uses yet. All pages of one TV share a name, so a second TV
+     * still gets "TV 2" after the first TV gained its Personalize rows.
      */
     private fun nextDefaultName(): String {
         val used = devices.devices.mapTo(HashSet()) { it.name }
@@ -302,9 +302,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDevice(device: PairedDevice, announceTvName: Boolean = false) {
         val now = System.currentTimeMillis()
-        // A Personalize link carries a 16-character session the TV expires after 30 minutes.
-        // Refresh an old one in the background; current TVs reuse a session that is still
-        // valid, so refreshing early does not invalidate whatever another phone is using.
+        // A kids-wall Personalize link carries a 16-character session the TV expires after 30
+        // minutes. Refresh an old one in the background; current TVs reuse a session that is
+        // still valid, so refreshing early does not invalidate whatever another phone is using.
         val staleSession = device.type == PageType.PERSONALIZE &&
             now - device.lastUsedAt >= SESSION_REFRESH_AGE_MS
         val opened = device.copy(lastUsedAt = now)
@@ -468,7 +468,7 @@ class MainActivity : AppCompatActivity() {
         deviceListScroll = view.findViewById(R.id.deviceListScroll)
         deviceTabParent = view.findViewById(R.id.deviceTabParent)
         deviceTabPersonalize = view.findViewById(R.id.deviceTabPersonalize)
-        deviceListTab = devices.current()?.type ?: PageType.PARENT
+        deviceListTab = tabFor(devices.current()?.type ?: PageType.PARENT)
         deviceTabParent?.setOnClickListener { switchDeviceTab(PageType.PARENT) }
         deviceTabPersonalize?.setOnClickListener { switchDeviceTab(PageType.PERSONALIZE) }
         val dialog = AlertDialog.Builder(this)
@@ -526,7 +526,7 @@ class MainActivity : AppCompatActivity() {
         val container = deviceListContainer ?: return
         container.removeAllViews()
         val visible = ParentDevices.sorted(devices.devices, devices.currentKey)
-            .filter { it.type == deviceListTab }
+            .filter { tabFor(it.type) == deviceListTab }
         if (visible.isEmpty()) {
             container.addView(
                 TextView(this).apply {
@@ -574,10 +574,19 @@ class MainActivity : AppCompatActivity() {
         fitDeviceListHeight()
     }
 
+    /**
+     * The device-list tab that holds [type]. Aerial's Personalize page and the kids-wall page
+     * are both personalization entries, so they share the "Personalize" tab and are told apart
+     * by the per-row type label.
+     */
+    private fun tabFor(type: PageType): PageType =
+        if (type == PageType.AERIAL) PageType.PERSONALIZE else type
+
     private fun typeLabel(type: PageType): String = getString(
         when (type) {
             PageType.PARENT -> R.string.device_type_parent
             PageType.PERSONALIZE -> R.string.device_type_personalize
+            PageType.AERIAL -> R.string.device_type_parent_personalize
         },
     )
 
@@ -789,8 +798,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Copies this TV's saved Parent Center address. The address is the same one the
-     * TV's QR code carries, so it can be opened on another device or kept for later.
+     * Copies this TV page's saved address. It is the same one the TV's QR code carries, so it
+     * can be opened on another device or kept for later.
      */
     private fun copyCurrentLink() {
         val url = pairedUrl ?: return

@@ -216,7 +216,7 @@ android {
         // Raise productRevision for each product release; never reuse or decrease it.
         val aerialVersionName = "2.22"
         val aerialVersionCode = 174
-        val productRevision = 6
+        val productRevision = 7
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"
@@ -482,16 +482,17 @@ androidComponents {
     }
 }
 
-// The phone shell is a companion install, so it must stay small: the budget is 12 MiB
-// (measured 11.0 MiB with R8). Failing the build beats silently shipping an oversized APK.
-// Dev fast builds skip R8 and are bulkier by design; they are iteration artifacts, not
-// release candidates, so the gate only guards the minified release pipeline.
+// The phone build is a full companion product: since 2.22.007 it embeds the dictation theme
+// wallpapers and sound packs, so the budget is 20 MiB (measured 16.0 MiB with R8). Failing the
+// build beats silently shipping an oversized APK. Dev fast builds skip R8 and are bulkier by
+// design; they are iteration artifacts, not release candidates, so the gate only guards the
+// minified release pipeline.
 tasks.matching { it.name == "assemblePhoneRelease" }.configureEach {
     if (!tvFastDev) {
         // Capture plain values (not script properties) so the action stays serializable
         // under the configuration cache.
         val apkDir = layout.buildDirectory.dir("outputs/apk/phone/release").get().asFile
-        val limitBytes = 12L * 1024 * 1024
+        val limitBytes = 20L * 1024 * 1024
         doLast {
             val apks = apkDir
                 .listFiles { file -> file.isFile && file.extension == "apk" }
@@ -503,7 +504,7 @@ tasks.matching { it.name == "assemblePhoneRelease" }.configureEach {
                 if (apk.length() > limitBytes) {
                     throw GradleException(
                         "Phone release APK ${apk.name} is ${apk.length()} bytes; " +
-                            "the budget is $limitBytes bytes (12 MiB)",
+                            "the budget is $limitBytes bytes (20 MiB)",
                     )
                 }
                 logger.lifecycle("Phone release APK ${apk.name} is ${apk.length()} bytes (budget $limitBytes)")
