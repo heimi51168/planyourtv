@@ -579,6 +579,7 @@
     <string name="policy_quiz_dictation_loading_audio">Завантаження аудіо…</string>
     <string name="policy_quiz_dictation_audio_failed">Не вдалося завантажити аудіо. Спробуйте ще раз.</string>
     <string name="policy_quiz_speech_bing_failed">Озвучення Bing не працює. Увімкніть DeepSeek або віддалене керування.</string>
+    <string name="policy_quiz_speech_builtin_failed">Вбудоване мовлення телефона не працює. Перевірте системний мовний рушій.</string>
     <string name="policy_quiz_dictation_clear">Очистити</string>
     <string name="policy_quiz_dictation_submit">Відповісти</string>
     <string name="policy_quiz_dictation_your_answer">Ваша відповідь</string>

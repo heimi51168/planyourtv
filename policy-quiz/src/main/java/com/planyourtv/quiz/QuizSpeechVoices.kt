@@ -12,6 +12,14 @@ package com.planyourtv.quiz
 object QuizSpeechVoices {
     const val DEFAULT = "zh-CN-XiaoxiaoNeural"
 
+    /**
+     * Voices the speech service has retired. A saved id keeps working by mapping
+     * to its replacement before catalogue lookup.
+     */
+    private val LEGACY_ALIASES = mapOf(
+        "zh-cn-xiaoyanneural" to "zh-CN-XiaoyiNeural",
+    )
+
     data class Voice(
         val id: String,
         val gender: String,
@@ -22,7 +30,7 @@ object QuizSpeechVoices {
     val ALL: List<Voice> = listOf(
         Voice("zh-CN-XiaoxiaoNeural", "Female"),
         Voice("zh-CN-YunxiNeural", "Male"),
-        Voice("zh-CN-XiaoyanNeural", "Female"),
+        Voice("zh-CN-XiaoyiNeural", "Female"),
         Voice("zh-CN-YunxiaNeural", "Male"),
     )
 
@@ -34,7 +42,8 @@ object QuizSpeechVoices {
 
     fun voice(id: String?): Voice? {
         val normalized = id?.trim().orEmpty()
-        return (ALL + EN_ALL).firstOrNull { it.id.equals(normalized, ignoreCase = true) }
+        val mapped = LEGACY_ALIASES[normalized.lowercase()] ?: normalized
+        return (ALL + EN_ALL).firstOrNull { it.id.equals(mapped, ignoreCase = true) }
     }
 
     /** The stored voice id, or the default when the saved value is unknown. */

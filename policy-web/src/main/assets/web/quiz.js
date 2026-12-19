@@ -6063,9 +6063,13 @@ difficulty — тек easy, medium немесе hard.
       speechSourceBing: "Bing 在线语音",
       speechSourceDeepSeek: "DeepSeek",
       speechSourceBingHint: "默认来源，无需 API Key；朗读文本会发送到 Bing 语音服务，接口非官方，可能随时失效。",
+      speechSourceBuiltin: "手机内置语音",
+      speechSourceBuiltinHint: "使用手机系统自带的语音引擎在本机朗读，不联网、不把题目发送到任何服务器。仅手机版可选；朗读效果跟随系统语音设置。系统引擎不支持朗读时会提示失败，不会自动换用其他来源。",
+      speechBuiltinUnavailable: "当前设备不支持内置语音：只有手机版在安装系统语音引擎后才可选用。",
+      err_BUILTIN_TTS_UNAVAILABLE: "内置语音不可用，请检查手机的系统语音引擎，或改选 Bing。",
       speechBingNoticeTitle: "关于 Bing 在线语音",
       speechBingNoticeData: "题目、选项、答案和解题过程会发送到微软 Bing 服务器，仅用于合成语音。",
-      speechBingNoticeStability: "使用 Bing 翻译网页的非官方接口，不是微软开放 API；可能随时失效、限流或变更，朗读失败不影响答题。",
+      speechBingNoticeStability: "使用微软 Edge「大声朗读」功能的非官方接口，不是微软开放 API；可能随时失效、限流或变更，朗读失败不影响答题。",
       speechBingNoticePersonal: "请勿在题目内容中包含姓名、学校、电话、住址等个人信息。",
       speechBingNoticeRemoval: "如微软或相关权利方提出要求，我会停止使用并移除该来源。",
       speechSourceDeepSeekHint: "仅在你选择后使用；复用「AI 设置」中保存的 DeepSeek Key 和 stella 音色，按字符计费。",
@@ -6073,7 +6077,7 @@ difficulty — тек easy, medium немесе hard.
       speechVoiceLabel: "Bing 音色",
       speechVoiceXiaoxiao: "晓晓 · 女声",
       speechVoiceYunxi: "云希 · 男声",
-      speechVoiceXiaoyan: "晓颜 · 女童",
+      speechVoiceXiaoyi: "晓伊 · 女声",
       speechVoiceYunxia: "云夏 · 男童",
       speechPreview: "在电视上试听",
       speechPreviewStarting: "正在发送到电视…",
@@ -6095,9 +6099,13 @@ difficulty — тек easy, medium немесе hard.
       speechSourceBing: "Bing (online)",
       speechSourceDeepSeek: "DeepSeek",
       speechSourceBingHint: "Default source, no API key; the reading text is sent to Bing speech. The interface is unofficial and may stop working at any time.",
+      speechSourceBuiltin: "On-device voice",
+      speechSourceBuiltinHint: "Reads on the phone with its own system speech engine; no text is sent over the network. Offered on the phone app only, and the voice follows the system speech settings. If the engine cannot speak, the reading reports a failure and never switches to another source.",
+      speechBuiltinUnavailable: "The built-in voice is unavailable here: it needs the phone app with a system speech engine installed.",
+      err_BUILTIN_TTS_UNAVAILABLE: "Built-in speech is unavailable. Check the phone system speech engine or choose Bing.",
       speechBingNoticeTitle: "About Bing speech",
       speechBingNoticeData: "Question, option, answer and explanation text is sent to Microsoft Bing servers only to synthesize speech.",
-      speechBingNoticeStability: "Uses the unofficial interface behind the Bing Translator web page, not a Microsoft public API. It may fail, be rate-limited or change at any time; a speech failure never blocks answering.",
+      speechBingNoticeStability: "Uses the unofficial interface behind Microsoft Edge Read Aloud, not a Microsoft public API. It may fail, be rate-limited or change at any time; a speech failure never blocks answering.",
       speechBingNoticePersonal: "Do not include names, schools, phone numbers, addresses or other personal information in quiz content.",
       speechBingNoticeRemoval: "If Microsoft or a rights holder asks, I will stop using and remove this source.",
       speechSourceDeepSeekHint: "Used only after you select it; reuses the DeepSeek key saved in AI settings and the stella voice, billed by character.",
@@ -6105,7 +6113,7 @@ difficulty — тек easy, medium немесе hard.
       speechVoiceLabel: "Bing voice",
       speechVoiceXiaoxiao: "Xiaoxiao · Female",
       speechVoiceYunxi: "Yunxi · Male",
-      speechVoiceXiaoyan: "Xiaoyan · Girl",
+      speechVoiceXiaoyi: "Xiaoyi · Female",
       speechVoiceYunxia: "Yunxia · Boy",
       speechPreview: "Preview on TV",
       speechPreviewStarting: "Sending to the TV…",
@@ -6127,9 +6135,13 @@ difficulty — тек easy, medium немесе hard.
       speechSourceBing: "Bing (онлайн)",
       speechSourceDeepSeek: "DeepSeek",
       speechSourceBingHint: "Источник по умолчанию, ключ API не нужен; текст озвучивания отправляется в голосовой сервис Bing. Интерфейс неофициальный и может в любой момент перестать работать.",
+      speechSourceBuiltin: "Голос телефона",
+      speechSourceBuiltinHint: "Озвучивает на телефоне встроенным системным движком речи, без отправки текста в сеть. Доступно только в мобильном приложении; голос зависит от системных настроек речи. Если движок не может озвучить текст, будет показана ошибка, а не другой источник.",
+      speechBuiltinUnavailable: "Встроенный голос здесь недоступен: нужно мобильное приложение с системным речевым движком.",
+      err_BUILTIN_TTS_UNAVAILABLE: "Встроенная речь недоступна. Проверьте системный речевой движок телефона или выберите Bing.",
       speechBingNoticeTitle: "О голосе Bing",
       speechBingNoticeData: "Текст вопроса, вариантов, ответа и решения отправляется на серверы Microsoft Bing только для синтеза речи.",
-      speechBingNoticeStability: "Используется неофициальный интерфейс веб-страницы Bing Переводчик, а не публичный API Microsoft. Он может перестать работать, быть ограничен по частоте или измениться в любой момент; сбой озвучки не мешает отвечать.",
+      speechBingNoticeStability: "Используется неофициальный интерфейс функции «Чтение вслух» Microsoft Edge, а не публичный API Microsoft. Он может перестать работать, быть ограничен по частоте или измениться в любой момент; сбой озвучки не мешает отвечать.",
       speechBingNoticePersonal: "Не включайте в вопросы имена, школы, телефоны, адреса и другие личные данные.",
       speechBingNoticeRemoval: "Если Microsoft или правообладатель потребует, я прекращу использование и удалю этот источник.",
       speechSourceDeepSeekHint: "Используется только после выбора; ключ DeepSeek из настроек ИИ и голос stella, оплата по символам.",
@@ -6137,7 +6149,7 @@ difficulty — тек easy, medium немесе hard.
       speechVoiceLabel: "Голос Bing",
       speechVoiceXiaoxiao: "Xiaoxiao · женский",
       speechVoiceYunxi: "Yunxi · мужской",
-      speechVoiceXiaoyan: "Xiaoyan · девочка",
+      speechVoiceXiaoyi: "Xiaoyi · женский",
       speechVoiceYunxia: "Yunxia · мальчик",
       speechPreview: "Прослушать на телевизоре",
       speechPreviewStarting: "Отправка на телевизор…",
@@ -6159,9 +6171,13 @@ difficulty — тек easy, medium немесе hard.
       speechSourceBing: "Bing (онлайн)",
       speechSourceDeepSeek: "DeepSeek",
       speechSourceBingHint: "Типове джерело, ключ API не потрібен; текст озвучення надсилається до голосового сервісу Bing. Інтерфейс неофіційний і може будь-коли перестати працювати.",
+      speechSourceBuiltin: "Голос телефона",
+      speechSourceBuiltinHint: "Озвучує на телефоні вбудованим системним мовним рушієм, без надсилання тексту в мережу. Доступно лише в мобільному застосунку; голос залежить від системних налаштувань мовлення. Якщо рушій не може озвучити текст, буде показано помилку, а не інше джерело.",
+      speechBuiltinUnavailable: "Вбудований голос тут недоступний: потрібен мобільний застосунок із системним мовним рушієм.",
+      err_BUILTIN_TTS_UNAVAILABLE: "Вбудоване мовлення недоступне. Перевірте системний мовний рушій телефона або виберіть Bing.",
       speechBingNoticeTitle: "Про голос Bing",
       speechBingNoticeData: "Текст запитання, варіантів, відповіді та рішення надсилається на сервери Microsoft Bing лише для синтезу мовлення.",
-      speechBingNoticeStability: "Використовується неофіційний інтерфейс вебсторінки Bing Перекладач, а не публічний API Microsoft. Він може перестати працювати, бути обмеженим за частотою або змінитися будь-коли; збій озвучення не заважає відповідати.",
+      speechBingNoticeStability: "Використовується неофіційний інтерфейс функції «Читання вголос» Microsoft Edge, а не публічний API Microsoft. Він може перестати працювати, бути обмеженим за частотою або змінитися будь-коли; збій озвучення не заважає відповідати.",
       speechBingNoticePersonal: "Не додавайте до запитань імена, школи, телефони, адреси та інші особисті дані.",
       speechBingNoticeRemoval: "Якщо Microsoft або правовласник вимагатиме, я припиню використання та видалю це джерело.",
       speechSourceDeepSeekHint: "Використовується лише після вибору; ключ DeepSeek із налаштувань ШІ та голос stella, оплата за символами.",
@@ -6169,7 +6185,7 @@ difficulty — тек easy, medium немесе hard.
       speechVoiceLabel: "Голос Bing",
       speechVoiceXiaoxiao: "Xiaoxiao · жіночий",
       speechVoiceYunxi: "Yunxi · чоловічий",
-      speechVoiceXiaoyan: "Xiaoyan · дівчинка",
+      speechVoiceXiaoyi: "Xiaoyi · жіночий",
       speechVoiceYunxia: "Yunxia · хлопчик",
       speechPreview: "Прослухати на телевізорі",
       speechPreviewStarting: "Надсилання на телевізор…",
@@ -6191,9 +6207,13 @@ difficulty — тек easy, medium немесе hard.
       speechSourceBing: "Bing (онлайн)",
       speechSourceDeepSeek: "DeepSeek",
       speechSourceBingHint: "Әдепкі көз, API кілті қажет емес; оқылатын мәтін Bing дауыс қызметіне жіберіледі. Интерфейс ресми емес және кез келген уақытта істемей қалуы мүмкін.",
+      speechSourceBuiltin: "Телефонның дауысы",
+      speechSourceBuiltinHint: "Телефонда жүйелік сөйлеу қозғалтқышымен оқиды, мәтін желіге жіберілмейді. Тек мобильді қолданбада қолжетімді; дауыс жүйелік сөйлеу параметрлеріне тәуелді. Қозғалтқыш оқи алмаса, қате көрсетіледі, басқа көзге ауыспайды.",
+      speechBuiltinUnavailable: "Кіріктірілген дауыс мұнда қолжетімсіз: жүйелік сөйлеу қозғалтқышы орнатылған мобильді қолданба қажет.",
+      err_BUILTIN_TTS_UNAVAILABLE: "Кіріктірілген дауыс қолжетімсіз. Телефонның жүйелік сөйлеу қозғалтқышын тексеріңіз немесе Bing таңдаңыз.",
       speechBingNoticeTitle: "Bing дауысы туралы",
       speechBingNoticeData: "Сұрақ, нұсқалар, жауап және шешу мәтіні дауыс синтезі үшін ғана Microsoft Bing серверлеріне жіберіледі.",
-      speechBingNoticeStability: "Bing аудармашы веб-бетінің ресми емес интерфейсі пайдаланылады, Microsoft ашық API емес. Ол кез келген уақытта істемей қалуы, жиілік шектеуіне түсуі немесе өзгеруі мүмкін; дауыс қатесі жауап беруге кедергі келтірмейді.",
+      speechBingNoticeStability: "Microsoft Edge «Дауыстап оқу» мүмкіндігінің ресми емес интерфейсі пайдаланылады, Microsoft ашық API емес. Ол кез келген уақытта істемей қалуы, жиілік шектеуіне түсуі немесе өзгеруі мүмкін; дауыс қатесі жауап беруге кедергі келтірмейді.",
       speechBingNoticePersonal: "Сұрақ мазмұнына аты-жөні, мектеп, телефон, мекенжай және басқа жеке деректерді қоспаңыз.",
       speechBingNoticeRemoval: "Егер Microsoft немесе құқық иесі талап етсе, мен бұл көзді пайдалануды тоқтатып, жоямын.",
       speechSourceDeepSeekHint: "Тек таңдағаннан кейін қолданылады; AI параметрлеріндегі DeepSeek кілтін және stella дауысын пайдаланады, таңба бойынша төленеді.",
@@ -6201,7 +6221,7 @@ difficulty — тек easy, medium немесе hard.
       speechVoiceLabel: "Bing дауысы",
       speechVoiceXiaoxiao: "Xiaoxiao · әйел",
       speechVoiceYunxi: "Yunxi · ер",
-      speechVoiceXiaoyan: "Xiaoyan · қыз",
+      speechVoiceXiaoyi: "Xiaoyi · әйел",
       speechVoiceYunxia: "Yunxia · ұл",
       speechPreview: "Теледидарда тыңдау",
       speechPreviewStarting: "Теледидарға жіберілуде…",
@@ -7069,7 +7089,7 @@ difficulty — тек easy, medium немесе hard.
   const BING_VOICES = [
     { id: "zh-CN-XiaoxiaoNeural", labelKey: "speechVoiceXiaoxiao" },
     { id: "zh-CN-YunxiNeural", labelKey: "speechVoiceYunxi" },
-    { id: "zh-CN-XiaoyanNeural", labelKey: "speechVoiceXiaoyan" },
+    { id: "zh-CN-XiaoyiNeural", labelKey: "speechVoiceXiaoyi" },
     { id: "zh-CN-YunxiaNeural", labelKey: "speechVoiceYunxia" },
   ];
   const DEFAULT_SPEECH = {
@@ -7084,6 +7104,9 @@ difficulty — тек easy, medium немесе hard.
   let speechState = Object.assign({}, DEFAULT_SPEECH);
   let speechDirty = false;
   let speechDeepSeekAvailable = false;
+  // Built-in speech uses the phone's own system engine. Only the phone shell
+  // with an installed engine sets this true; on a TV the chip stays hidden.
+  let speechBuiltinAvailable = false;
   let speechDeepSeekIntent = false;
   let speechSaving = false;
   let speechPreviewTimer = 0;
@@ -9361,7 +9384,11 @@ let presetBank = { bankId: "", total: 0, available: 0 };
 
   function normalizeSpeech(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
-    const source = src.source === "deepseek" ? "deepseek" : "bing";
+    // Never rewrite an unknown or built-in source to Bing: the source is an
+    // explicit parent choice, not a fallback.
+    const source = src.source === "deepseek"
+      ? "deepseek"
+      : (src.source === "builtin" ? "builtin" : "bing");
     const knownVoice = BING_VOICES.some((voice) => voice.id === src.voice);
     return {
       initialized: src.initialized === true,
@@ -9375,7 +9402,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   }
 
   function speechSourceLabel(source) {
-    return t(source === "deepseek" ? "speechSourceDeepSeek" : "speechSourceBing");
+    if (source === "deepseek") return t("speechSourceDeepSeek");
+    if (source === "builtin") return t("speechSourceBuiltin");
+    return t("speechSourceBing");
   }
 
   function speechHasContent() {
@@ -9660,13 +9689,21 @@ let presetBank = { bankId: "", total: 0, available: 0 };
         button.dataset.speechSource === speechState.source ? "true" : "false",
       );
     }
+    // The built-in source only exists on the phone shell with a system speech
+    // engine; the TV page keeps its two original choices and never offers a
+    // source it cannot play.
+    const builtinChip = document.querySelector('[data-speech-source="builtin"]');
+    if (builtinChip) builtinChip.classList.toggle("hidden", !speechBuiltinAvailable);
     $("speechSourceHint").textContent = speechState.source === "deepseek"
       ? t(speechDeepSeekAvailable ? "speechSourceDeepSeekHint" : "speechDeepSeekUnavailable")
-      : t("speechSourceBingHint");
+      : (speechState.source === "builtin"
+        ? t(speechBuiltinAvailable ? "speechSourceBuiltinHint" : "speechBuiltinUnavailable")
+        : t("speechSourceBingHint"));
     $("speechBingNotice").classList.toggle("hidden", speechState.source !== "bing");
     $("speechVoiceBlock").classList.toggle("hidden", speechState.source !== "bing");
     $("speechPreview").disabled =
-      speechState.source === "deepseek" && !speechDeepSeekAvailable;
+      (speechState.source === "deepseek" && !speechDeepSeekAvailable) ||
+      (speechState.source === "builtin" && !speechBuiltinAvailable);
     renderSpeechBadge();
   }
 
@@ -9680,6 +9717,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     const data = await api("/api/quiz/admin/speech", { admin: true });
     speechState = normalizeSpeech(data.settings);
     speechDeepSeekAvailable = Boolean(data.deepSeekAvailable);
+    speechBuiltinAvailable = Boolean(data.builtinAvailable);
     speechDirty = false;
     renderSpeechPage();
   }
@@ -9750,6 +9788,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
   async function refreshSpeechAvailability() {
     const data = await api("/api/quiz/admin/speech", { admin: true });
     speechDeepSeekAvailable = Boolean(data.deepSeekAvailable);
+    speechBuiltinAvailable = Boolean(data.builtinAvailable);
     if (speechDeepSeekIntent) {
       if (speechDeepSeekAvailable) {
         speechState.source = "deepseek";
@@ -9784,6 +9823,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       });
       speechState = normalizeSpeech(data.settings);
       speechDeepSeekAvailable = Boolean(data.deepSeekAvailable);
+      speechBuiltinAvailable = Boolean(data.builtinAvailable);
       speechDirty = false;
       renderSpeechPage();
       // Return to the page the parent came from; its speech badge now shows
@@ -17309,6 +17349,9 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       button.addEventListener("click", () => {
         if (button.dataset.speechSource === "deepseek" && !speechDeepSeekAvailable) {
           openDeepSeekSpeechConfig();
+          return;
+        }
+        if (button.dataset.speechSource === "builtin" && !speechBuiltinAvailable) {
           return;
         }
         speechState.source = button.dataset.speechSource;

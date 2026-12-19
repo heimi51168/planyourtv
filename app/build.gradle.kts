@@ -216,7 +216,7 @@ android {
         // Raise productRevision for each product release; never reuse or decrease it.
         val aerialVersionName = "2.22"
         val aerialVersionCode = 174
-        val productRevision = 8
+        val productRevision = 9
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"
@@ -415,6 +415,8 @@ dependencies {
     // Phone setup page (a tiny LAN web server) and the QR code that opens it.
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
+    // Keyless Bing speech (Edge Read Aloud) needs a WebSocket client; the app has none.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 
 /**

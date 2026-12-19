@@ -4,22 +4,34 @@ import com.planyourtv.quiz.QuizSpeechVoices
 import com.planyourtv.quiz.QuizTtsCache
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
 
 /**
- * Keyless Bing speech synthesis.
+ * Keyless Bing speech synthesis over the Edge Read Aloud WebSocket service.
  *
- * The protocol is the same public `tfettts` flow used by the browser translator:
- * fetch the translator page for a short-lived token, then post one SSML phrase.
- * No API key or account is involved. The endpoint is not a documented, stable
- * API, so every failure stays local and voice is never a gate on answering.
+ * This is the same public endpoint the Edge browser extension uses; speech text is
+ * never gated on it. The translator `/tfettts` flow this replaced is now rejected
+ * for every non-browser client, so the old scrape-token approach was removed.
  *
- * Nothing here logs the question text, token, key or response body. Exceptions
- * carry a short code only.
+ * The service requires a `Sec-MS-GEC` v2 token derived from the current time (see
+ * [BingTtsDrm]). If the handshake fails and the server sends a `Date` header, the
+ * local clock is assumed skewed, the offset is applied and the request is retried
+ * once — token validity on cheap TV clocks depends on it.
+ *
+ * Nothing here logs the question text, token, connection id or response body;
+ * exceptions carry a short code only.
  */
 internal object BingTtsClient {
     const val DEFAULT_VOICE = QuizSpeechVoices.DEFAULT
@@ -33,173 +45,212 @@ internal object BingTtsClient {
 
     fun namespace(voiceId: String): String = QuizSpeechVoices.namespace(voiceId)
 
-    private const val AUTH_PATH = "/translator"
-    private const val TTS_PATH = "/tfettts?isVertical=1&&IG=%s&IID=%s&SFX=0"
-    private const val AUTH_TTL_MS = 3_000_000L
-    private const val AUTH_MARGIN_MS = 60_000L
-    private const val AUTH_MIN_BODY_CHARS = 20_000
-    private const val AUTH_MAX_BODY_BYTES = 2 * 1024 * 1024
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val AUTH_READ_TIMEOUT_MS = 8_000
-    private const val TTS_CONNECT_TIMEOUT_MS = 8_000
-    private const val TTS_READ_TIMEOUT_MS = 25_000
-    private const val MAX_AUDIO_BYTES = 2 * 1024 * 1024
+    private const val ENDPOINT =
+        "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+    private const val TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+
+    /** Must match the Chromium major in [USER_AGENT]; see edge-tts `constants.py`. */
+    private const val SEC_MS_GEC_VERSION = "2-143.0.3650.75"
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
+            "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
+    private const val ORIGIN = "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold"
     private const val ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8"
-    private const val ACCEPT_HTML = "text/html,application/xhtml+xml,*/*;q=0.8"
-
-    private val HOSTS = listOf("cn.bing.com", "www.bing.com")
-
-    private val ABUSE_RE = Regex(
-        """params_AbusePreventionHelper\s*=\s*\[\s*(\d+)\s*,\s*"([^"]+)"\s*,\s*(\d+)\s*\]""",
-    )
-    private val IG_RE = Regex("""IG\s*:\s*"([0-9A-Fa-f]{16,64})"""")
-    private val IID_RE = Regex("""data-iid\s*=\s*"([^"]+)"""")
-
-    private data class Auth(
-        val host: String,
-        val ig: String,
-        val iid: String,
-        val key: String,
-        val token: String,
-        val expiresAt: Long,
-    )
+    private const val AUDIO_FORMAT = "audio-24khz-48kbitrate-mono-mp3"
+    private const val MAX_AUDIO_BYTES = 2 * 1024 * 1024
+    private const val CONNECT_TIMEOUT_MS = 10_000L
+    private const val TOTAL_TIMEOUT_MS = 25_000L
+    private const val MAX_TEXT_CHARS = 2_000
 
     private val lock = Any()
-    @Volatile private var auth: Auth? = null
+
+    /** Negative/positive offset applied on top of the local clock for token times. */
+    @Volatile private var clockSkewMs = 0L
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .writeTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(TOTAL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+    }
 
     /** Synthesizes [text] into MP3 bytes, or throws a short-coded exception. */
     fun synthesize(text: String, voiceId: String = DEFAULT_VOICE): ByteArray {
         require(text.isNotBlank()) { "BING_TEXT_EMPTY" }
+        require(text.length <= MAX_TEXT_CHARS) { "BING_TEXT_TOO_LONG" }
         val voice = voice(voiceId) ?: throw IllegalArgumentException("BING_VOICE_INVALID")
-        val current = auth() ?: throw IOException("BING_AUTH")
-        val response = post(current, text, voice)
-        if (response.status in 401..403) {
-            // The token can expire early. Invalidate it and retry once with a
-            // fresh translator page; never retry on a normal audio error.
-            synchronized(lock) {
-                if (auth === current) auth = null
+        var retried = false
+        while (true) {
+            val outcome = attempt(text, voice)
+            when (outcome) {
+                is Outcome.Audio -> {
+                    QuizTtsCache.validateMp3(outcome.bytes)
+                    return outcome.bytes
+                }
+                is Outcome.HandshakeFailed -> {
+                    val skew = outcome.serverTimeMs?.let { it - System.currentTimeMillis() }
+                    val skewSuspect = outcome.status == 401 || outcome.status == 403
+                    if (!retried && skewSuspect && skew != null) {
+                        // The Sec-MS-GEC token is time-based; align with the server once.
+                        synchronized(lock) { clockSkewMs = skew }
+                        retried = true
+                        continue
+                    }
+                    throw IOException(outcome.code)
+                }
+                is Outcome.Failed -> throw IOException(outcome.code)
             }
-            val retry = auth() ?: throw IOException("BING_AUTH")
-            return audio(post(retry, text, voice))
-        }
-        return audio(response)
-    }
-
-    private fun audio(response: AudioResponse): ByteArray {
-        if (response.status !in 200..299) throw IOException("BING_HTTP_${response.status}")
-        return response.bytes
-    }
-
-    private data class AudioResponse(val status: Int, val bytes: ByteArray)
-
-    private fun auth(): Auth? {
-        val cached = auth
-        if (cached != null && cached.expiresAt > System.currentTimeMillis() + AUTH_MARGIN_MS) {
-            return cached
-        }
-        synchronized(lock) {
-            val again = auth
-            if (again != null && again.expiresAt > System.currentTimeMillis() + AUTH_MARGIN_MS) {
-                return again
-            }
-            auth = null
-            for (host in HOSTS) {
-                val fetched = fetchAuth(host) ?: continue
-                auth = fetched
-                return fetched
-            }
-            return null
         }
     }
 
-    private fun fetchAuth(host: String): Auth? {
-        val connection = (URL("https://$host$AUTH_PATH").openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = "GET"
-            connection.instanceFollowRedirects = true
-            connection.useCaches = false
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = AUTH_READ_TIMEOUT_MS
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            connection.setRequestProperty("Accept", ACCEPT_HTML)
-            connection.setRequestProperty("Accept-Language", ACCEPT_LANGUAGE)
-            if (connection.responseCode !in 200..299) return null
-            val body = connection.inputStream.use { readLimited(it, AUTH_MAX_BODY_BYTES) }
-                .toString(Charsets.UTF_8)
-            if (body.length < AUTH_MIN_BODY_CHARS) return null
-            val abuse = ABUSE_RE.find(body) ?: return null
-            val ig = IG_RE.find(body)?.groupValues?.get(1) ?: return null
-            val iid = IID_RE.find(body)?.groupValues?.get(1) ?: return null
-            if (iid.isBlank()) return null
-            return Auth(
-                host = host,
-                ig = ig,
-                iid = iid,
-                key = abuse.groupValues[1],
-                token = abuse.groupValues[2],
-                expiresAt = System.currentTimeMillis() + AUTH_TTL_MS,
-            )
-        } catch (e: Exception) {
-            return null
+    private sealed class Outcome {
+        class Audio(val bytes: ByteArray) : Outcome()
+        class Failed(val code: String) : Outcome()
+        class HandshakeFailed(
+            val status: Int,
+            val serverTimeMs: Long?,
+        ) : Outcome() {
+            val code: String get() = "BING_HTTP_$status"
+        }
+    }
+
+    private fun attempt(text: String, voice: QuizSpeechVoices.Voice): Outcome {
+        val connectionId = UUID.randomUUID().toString().replace("-", "")
+        val token = BingTtsDrm.generateSecMsGecV2(System.currentTimeMillis() + clockSkewMs)
+        val url = "$ENDPOINT?TrustedClientToken=$TRUSTED_CLIENT_TOKEN" +
+            "&ConnectionId=$connectionId" +
+            "&Sec-MS-GEC=$token" +
+            "&Sec-MS-GEC-Version=$SEC_MS_GEC_VERSION"
+        val request = Request.Builder()
+            .url(url)
+            .header("Pragma", "no-cache")
+            .header("Cache-Control", "no-cache")
+            .header("Origin", ORIGIN)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept-Language", ACCEPT_LANGUAGE)
+            .header("Accept-Encoding", "gzip, deflate, br, zstd")
+            .header("Cookie", "muid=" + UUID.randomUUID().toString().replace("-", "").uppercase())
+            .build()
+        val listener = SynthListener(text, voice)
+        val webSocket = client.newWebSocket(request, listener)
+        return try {
+            if (!listener.latch.await(TOTAL_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                webSocket.cancel()
+                Outcome.Failed("BING_TIMEOUT")
+            } else {
+                listener.outcome()
+            }
         } finally {
-            connection.disconnect()
+            webSocket.cancel()
         }
     }
 
-    private fun post(auth: Auth, text: String, voice: QuizSpeechVoices.Voice): AudioResponse {
-        val ssml = buildSsml(text, voice)
-        val body = (
-            "&ssml=" + encode(ssml) +
-                "&token=" + encode(auth.token) +
-                "&key=" + encode(auth.key)
-            ).toByteArray(Charsets.UTF_8)
-        val url = "https://${auth.host}" + String.format(
-            Locale.ROOT,
-            TTS_PATH,
-            encode(auth.ig),
-            encode(auth.iid),
-        )
-        val connection = (URL(url).openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.doInput = true
-            connection.doOutput = true
-            connection.connectTimeout = TTS_CONNECT_TIMEOUT_MS
-            connection.readTimeout = TTS_READ_TIMEOUT_MS
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            connection.setRequestProperty("Accept-Language", ACCEPT_LANGUAGE)
-            connection.setRequestProperty(
-                "Content-Type",
-                "application/x-www-form-urlencoded; charset=utf-8",
-            )
-            connection.setRequestProperty("Origin", "https://${auth.host}")
-            connection.setRequestProperty("Referer", "https://${auth.host}$AUTH_PATH")
-            connection.setFixedLengthStreamingMode(body.size)
-            connection.outputStream.use { it.write(body) }
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                return AudioResponse(status, ByteArray(0))
+    private class SynthListener(
+        private val text: String,
+        private val voice: QuizSpeechVoices.Voice,
+    ) : WebSocketListener() {
+        val latch = CountDownLatch(1)
+
+        private val audio = ByteArrayOutputStream()
+        @Volatile private var finished: Outcome? = null
+        @Volatile private var audioBytes = 0
+
+        fun outcome(): Outcome = finished ?: Outcome.Failed("BING_CLOSED")
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            val config = "X-Timestamp:${BingTtsClient.timestamp()}\r\n" +
+                "Content-Type:application/json; charset=utf-8\r\n" +
+                "Path:speech.config\r\n\r\n" +
+                "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":" +
+                "{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"}," +
+                "\"outputFormat\":\"$AUDIO_FORMAT\"}}}}\r\n"
+            val ssml = "X-RequestId:${UUID.randomUUID().toString().replace("-", "")}\r\n" +
+                "Content-Type:application/ssml+xml\r\n" +
+                "X-Timestamp:${BingTtsClient.timestamp()}Z\r\n" +
+                "Path:ssml\r\n\r\n" +
+                BingTtsClient.buildSsml(text, voice)
+            webSocket.send(config)
+            webSocket.send(ssml)
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val marker = text.indexOf("\r\n\r\n")
+            if (marker < 0) return
+            val headers = text.substring(0, marker)
+            if (headers.contains("\nPath:turn.end") || headers.startsWith("Path:turn.end")) {
+                complete(webSocket)
             }
-            val bytes = connection.inputStream.use { readLimited(it, MAX_AUDIO_BYTES) }
-            if (bytes.isEmpty()) throw IOException("BING_AUDIO_EMPTY")
-            QuizTtsCache.validateMp3(bytes)
-            return AudioResponse(status, bytes)
-        } finally {
-            connection.disconnect()
+        }
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            // Binary frame: two-byte big-endian header length, then headers, then audio.
+            if (bytes.size < 2) return
+            val headerLength = ((bytes[0].toInt() and 0xFF) shl 8) or
+                (bytes[1].toInt() and 0xFF)
+            if (headerLength > bytes.size - 2) {
+                fail(webSocket, "BING_TURN_FAILED")
+                return
+            }
+            val headers = bytes.substring(2, 2 + headerLength).utf8()
+            if (!headers.contains("Path:audio")) return
+            val data = bytes.substring(2 + headerLength)
+            if (audioBytes + data.size > MAX_AUDIO_BYTES) {
+                fail(webSocket, "BING_RESPONSE_TOO_LARGE")
+                return
+            }
+            audioBytes += data.size
+            audio.write(data.toByteArray())
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            // Only a completed turn.end may count as success; a close without one is a
+            // truncated stream and must not be cached and replayed.
+            fail(webSocket, "BING_CLOSED")
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            fail(webSocket, "BING_CLOSED")
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            if (finished != null) return
+            val status = response?.code
+            finished = if (status != null) {
+                Outcome.HandshakeFailed(
+                    status,
+                    response.header("Date")?.let { BingTtsClient.parseServerDateMs(it) },
+                )
+            } else {
+                Outcome.Failed("BING_CONNECT")
+            }
+            latch.countDown()
+        }
+
+        private fun complete(webSocket: WebSocket) {
+            if (finished != null) return
+            val bytes = audio.toByteArray()
+            finished = if (bytes.isEmpty()) Outcome.Failed("BING_AUDIO_EMPTY")
+            else Outcome.Audio(bytes)
+            latch.countDown()
+            webSocket.cancel()
+        }
+
+        private fun fail(webSocket: WebSocket, code: String) {
+            if (finished != null) return
+            finished = Outcome.Failed(code)
+            latch.countDown()
+            webSocket.cancel()
         }
     }
 
     internal fun buildSsml(text: String, voice: QuizSpeechVoices.Voice): String =
-        "<speak version='1.0' xml:lang='${voice.locale}'>" +
-            "<voice xml:lang='${voice.locale}' xml:gender='${voice.gender}' " +
-            "name='${voice.id}'>" +
-            "<prosody rate='-10%'>${escapeSsml(text)}</prosody>" +
-            "</voice></speak>"
+        "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>" +
+            "<voice name='${voice.id}'>" +
+            "<prosody pitch='+0Hz' rate='-10%' volume='+0%'>" +
+            escapeSsml(text) +
+            "</prosody></voice></speak>"
 
     internal fun escapeSsml(text: String): String = buildString(text.length + 16) {
         text.forEach { ch ->
@@ -214,24 +265,19 @@ internal object BingTtsClient {
         }
     }
 
-    private fun encode(value: String): String =
-        URLEncoder.encode(value, "UTF-8").replace("%7E", "~")
-
-    private fun readLimited(input: InputStream, limit: Int): ByteArray {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > limit) throw IOException("BING_RESPONSE_TOO_LARGE")
-            output.write(buffer, 0, read)
-        }
-        return output.toByteArray()
+    /** JavaScript-style timestamp used by the service's X-Timestamp headers. */
+    internal fun timestamp(now: Long = System.currentTimeMillis()): String {
+        val format = SimpleDateFormat(
+            "EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'",
+            Locale.US,
+        )
+        format.timeZone = TimeZone.getTimeZone("GMT")
+        return format.format(Date(now + clockSkewMs))
     }
 
-    internal fun clearAuth() {
-        synchronized(lock) { auth = null }
-    }
+    private fun parseServerDateMs(raw: String): Long? = runCatching {
+        val format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
+        format.timeZone = TimeZone.getTimeZone("GMT")
+        format.parse(raw)?.time
+    }.getOrNull()
 }

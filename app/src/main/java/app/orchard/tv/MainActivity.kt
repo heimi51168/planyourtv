@@ -62,6 +62,8 @@ import app.orchard.tv.policy.PolicyProduct
 import com.planyourtv.runtime.LockLaunchPermit
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyPanelRefresh
+import com.planyourtv.policy.PolicyMode
+import com.planyourtv.policy.PolicyModeStore
 import app.orchard.tv.apps.CustomIcons
 import app.orchard.tv.apps.IconLibrary
 import app.orchard.tv.apps.AppNames
@@ -69,6 +71,7 @@ import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.StandIn
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.apps.rewritesLauncher
+import app.orchard.tv.guard.BackgroundStartSelfTest
 import app.orchard.tv.guard.GuardForegroundService
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.guard.HomeGuardService
@@ -250,6 +253,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         super.onCreate(savedInstanceState)
+        BackgroundStartSelfTest.onIntent(intent)
         if (!ProductTraits.isPhone && savedInstanceState == null && reopenAsHome()) return
         if (!ProductTraits.isPhone) WhaleyBoot.turnOffPowerLight(this)
         startReal(savedInstanceState)
@@ -1145,6 +1149,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (locked) return
         DiagLog.i("onNewIntent ${intent.action}")
+        BackgroundStartSelfTest.onIntent(intent)
         if (intent.getBooleanExtra(EXTRA_WOKE, false)) openBootSource("brought back on wake")
         if (intent.getBooleanExtra(EXTRA_REOPEN_BOOT, false)) openBootSource("covered by the stock launcher", again = true)
         if (intent.action == ACTION_PREVIEW_SCREENSAVER) {
@@ -1283,6 +1288,9 @@ class MainActivity : ComponentActivity() {
 
     /** What onResume does once the user is unlocked; also run by a start that was locked before. */
     private fun resumeWork() {
+        // PHONE-SEAM: a resume just after the guard asked to come back means that start landed.
+        KeepAlive.noteForeground(this)
+        BackgroundStartSelfTest.onForeground()
         vm.resumed = true
         // Back in front by any route (Back from an app, Home, the app closing): no study app
         // opened from the lock desktop is the foreground any more.

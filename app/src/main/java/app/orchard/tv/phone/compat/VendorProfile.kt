@@ -14,22 +14,50 @@ enum class RouteKey(val id: String) {
 }
 
 /**
- * One explicit settings screen.
+ * An exact ROM range a route or manual step applies to.
  *
- * An action-only route (no [packageName]) is allowed but may match an unrelated app; the catalog
- * only gains entries measured on a real device, and the probe re-checks that the screen resolves.
+ * The family and major version come from [VendorVersion.parse] (the build display string). A
+ * condition with a family never matches a device whose display carries no family, and a
+ * condition with a major bound never matches an unparsable version: there is no "closest
+ * version" fallback, and an unmatched route is not tried.
+ */
+data class VendorOsCondition(
+    val families: Set<String> = emptySet(),
+    val majorMin: Int? = null,
+    val majorMax: Int? = null,
+) {
+    fun matches(version: VendorVersion): Boolean {
+        if (families.isNotEmpty()) {
+            val family = version.family ?: return false
+            if (families.none { it.equals(family, ignoreCase = true) }) return false
+        }
+        if (majorMin == null && majorMax == null) return true
+        val major = version.major ?: return false
+        if (majorMin != null && major < majorMin) return false
+        if (majorMax != null && major > majorMax) return false
+        return true
+    }
+}
+
+/**
+ * One candidate settings screen.
  *
- * [component] ("package/class") exists for OEM screens whose actions also match another screen in
- * the same package, where an action Intent always lands on a disambiguation chooser (Honor's
- * startup manager, measured on NDL-W09, MagicOS 10). A route may carry both [action] and
- * [component]: vendor account-center jump activities expect their action to be present even when
- * the component is explicit. [category] is optional and only valid together with an action.
+ * Candidates are tried in the order the table lists them; the probe re-checks that the screen
+ * resolves on this device before the UI offers it. [query] is the string the settings search
+ * page expects in its "query" extra. [data] and the values of [extras] may use the tokens
+ * `{package}` (this app) and `{popupPermission}` (the profile's
+ * [VendorBackgroundPopup.permission]); a candidate that needs a permission the profile does not
+ * define is skipped and logged, never started half-filled.
  */
 data class VendorRoute(
     val action: String?,
     val packageName: String?,
     val component: String?,
     val category: String? = null,
+    val query: String? = null,
+    val data: String? = null,
+    val extras: Map<String, String> = emptyMap(),
+    val os: VendorOsCondition? = null,
 )
 
 /**
@@ -40,7 +68,6 @@ data class VendorRoute(
  */
 data class VendorFlags(
     val resetsAccessibilityOnBoot: Boolean? = null,
-    val requiresBackgroundPopup: Boolean? = null,
 )
 
 /** Case-insensitive manufacturer/brand sets from the catalog. Empty sets never match. */
@@ -111,15 +138,65 @@ data class VendorPowerSave(
 }
 
 /**
+ * Whether the vendor needs its background-pop-up switch.
+ *
+ * [NO] is an explicit measured "the ROM has no such switch"; [UNKNOWN] means the vendor has not
+ * been measured and the UI must ask the parent to confirm instead of claiming either way.
+ */
+enum class BackgroundPopupRequirement(val id: String) {
+    YES("yes"),
+    NO("no"),
+    UNKNOWN("unknown");
+
+    companion object {
+        fun fromId(id: String): BackgroundPopupRequirement? =
+            entries.firstOrNull { it.id == id }
+    }
+}
+
+/**
+ * What the app can read about the background-pop-up grant.
+ *
+ * [GRANTED] and [DENIED] are only reported when the profile names a vendor permission whose
+ * state is really readable; everything else stays [UNKNOWN] rather than guessing.
+ */
+enum class BackgroundPopupState {
+    GRANTED,
+    DENIED,
+    NOT_REQUIRED,
+    UNKNOWN,
+}
+
+/** One manual step, optionally limited to a ROM range. */
+data class VendorManualStep(val text: String, val os: VendorOsCondition? = null)
+
+/**
+ * Everything the app knows about the background-pop-up switch.
+ *
+ * [permission] is the vendor permission whose grant state can be read (Huawei exposes one);
+ * null leaves the UI at "confirm"/"unreadable". [manual] is the guaranteed path and must not be
+ * empty when [required] is [BackgroundPopupRequirement.YES]: the switch has no public API.
+ * [verifiedOn] lists the device/ROM combinations the route and permission were measured on.
+ */
+data class VendorBackgroundPopup(
+    val required: BackgroundPopupRequirement,
+    val permission: String?,
+    val verifiedOn: List<String>,
+    val manual: List<VendorManualStep>,
+)
+
+/**
  * Everything the app knows about one vendor. Adding a brand normally means adding an entry to
  * `phone-vendors.json`, not a Kotlin class (feasibility §3.3).
  */
 data class VendorProfile(
     val vendor: PhoneVendor,
     val match: VendorMatch,
-    val routes: Map<RouteKey, VendorRoute>,
+    /** Candidate screens per route key, in table order. */
+    val routes: Map<RouteKey, List<VendorRoute>>,
     val flags: VendorFlags,
-    /** Shown only when a route cannot be resolved; never silently skipped. */
-    val manualSteps: List<String>,
+    /** Steps for routes without their own list (autostart / battery). */
+    val manual: List<VendorManualStep>,
+    val backgroundPopup: VendorBackgroundPopup,
     val powerSave: VendorPowerSave,
 )

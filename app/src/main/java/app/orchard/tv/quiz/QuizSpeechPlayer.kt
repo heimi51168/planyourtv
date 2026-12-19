@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.policy.PolicyVoicePlayer
 import app.orchard.tv.policy.QuizAudioGate
 import com.planyourtv.policy.quiz.QuizItem
@@ -33,6 +34,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -41,20 +43,26 @@ import kotlin.coroutines.resume
 /**
  * Why a reading produced no sound. [BING] means the keyless Bing voice failed
  * (its unofficial interface can stop working or be rate-limited); the pages
- * suggest DeepSeek or remote management next to the speaker control. [OTHER]
- * covers cloud clips and DeepSeek, where the generic retry hint applies.
+ * suggest DeepSeek or remote management next to the speaker control. [BUILTIN]
+ * means the phone's own speech engine was selected but could not speak; the
+ * pages ask the parent to check the system engine. [OTHER] covers cloud clips
+ * and DeepSeek, where the generic retry hint applies. No failure ever changes
+ * the source.
  */
-enum class QuizSpeechFailure { BING, OTHER }
+enum class QuizSpeechFailure { BING, BUILTIN, OTHER }
 
 /**
  * Reads a quiz question or a wrong-answer result.
  *
  * Local rounds follow the parent's explicit source choice. Bing needs no key
- * and caches its MP3 in [QuizTtsCache]; DeepSeek keeps the existing raw-PCM
- * path through [AudioTrack] instead of a WAV file through MediaPlayer, because
- * some TV firmware hands streamed WAV files to a vendor player that reports an
- * empty stream. The chosen source is never substituted for another: an
- * unavailable provider stays silent rather than uploading the text elsewhere.
+ * and caches its MP3 in [QuizTtsCache]; the built-in source (phone builds
+ * only) reads through the device's own system speech engine via
+ * [BuiltinTtsClient] with no network or cache; DeepSeek keeps the existing
+ * raw-PCM path through [AudioTrack] instead of a WAV file through MediaPlayer,
+ * because some TV firmware hands streamed WAV files to a vendor player that
+ * reports an empty stream. The chosen source is never substituted for another:
+ * an unavailable provider stays silent rather than uploading the text elsewhere
+ * or lending a different voice.
  *
  * Cloud rounds download QB-generated MP3 clips into [QuizTtsCache] and play the
  * local files. Playback therefore does not touch the network, and a clip cached
@@ -409,12 +417,19 @@ object QuizSpeechPlayer {
             return
         }
         val settings = QuizSessionStore.loadSpeechSettings()
-        when (settings.localPlaybackSource(deepSeekTtsAvailable())) {
+        when (settings.localPlaybackSource(deepSeekTtsAvailable(), builtinTtsAvailable(context))) {
             QuizSpeechSource.BING -> startBing(
                 context = context.applicationContext,
                 text = clean,
                 voice = QuizSpeechVoices.EN_ALL.first().id,
                 partName = partName,
+                reportFailure = true,
+                onFailure = onFailure,
+            )
+            QuizSpeechSource.BUILTIN -> startBuiltin(
+                context = context.applicationContext,
+                text = clean,
+                english = true,
                 reportFailure = true,
                 onFailure = onFailure,
             )
@@ -445,6 +460,10 @@ object QuizSpeechPlayer {
             stop()
             return
         }
+        if (source == QuizSpeechSource.BUILTIN && !builtinTtsAvailable(context)) {
+            stop()
+            return
+        }
         startLocal(
             context.applicationContext,
             QuizSpeechSettings(source = source, voice = voice),
@@ -460,6 +479,15 @@ object QuizSpeechPlayer {
     fun deepSeekTtsAvailable(): Boolean =
         QuizSessionStore.providerConfigured() &&
             QuizProviderMeta.isOfficialDeepSeek(QuizSessionStore.loadProviderMeta().baseUrl)
+
+    /**
+     * The built-in voice needs both this build and the phone's system engine:
+     * only the phone shell offers it, and a phone with no TTS engine installed
+     * keeps it unavailable. The TV app always reports false, so a built-in
+     * choice can never start there (and never falls back to another source).
+     */
+    fun builtinTtsAvailable(context: Context): Boolean =
+        ProductTraits.isPhone && BuiltinTtsClient.engineInstalled(context)
 
     /** Cancels synthesis or playback immediately. Safe to call repeatedly. */
     fun stop() {
@@ -507,11 +535,91 @@ object QuizSpeechPlayer {
         partName: String,
         reportFailure: Boolean = true,
     ) {
-        when (settings.localPlaybackSource(deepSeekTtsAvailable())) {
+        when (settings.localPlaybackSource(deepSeekTtsAvailable(), builtinTtsAvailable(context))) {
             QuizSpeechSource.BING ->
                 startBing(context, text, settings.voice, partName, reportFailure)
+            QuizSpeechSource.BUILTIN ->
+                startBuiltin(context, text, english = false, reportFailure)
             QuizSpeechSource.DEEPSEEK -> startDeepSeek(context, text, reportFailure)
             null -> stop()
+        }
+    }
+
+    /**
+     * Reads local text with the phone's own system speech engine. The parent
+     * must have selected this source explicitly; an unavailable engine stays
+     * silent instead of borrowing Bing or DeepSeek. Chinese narration uses a
+     * Chinese voice, while read-aloud and dictation clips use an English one,
+     * mirroring how the Bing source picks a Chinese or English voice.
+     */
+    private fun startBuiltin(
+        context: Context,
+        text: String,
+        english: Boolean,
+        reportFailure: Boolean,
+        onFailure: ((Throwable?) -> Unit)? = null,
+    ) {
+        stopAudio()
+        val request = generation.incrementAndGet()
+        _speaking.value = true
+        appContext = context
+        val locale = if (english) Locale.US else Locale.SIMPLIFIED_CHINESE
+        scope.launch {
+            var outcome: QuizSpeechFailure? = null
+            var cause: Throwable? = null
+            var played = false
+            try {
+                // The existing quiz cue ("correct", "wrong", ...) is short but uses
+                // the same speaker. Let it finish instead of stacking two voices.
+                if (!waitForCue(request)) return@launch
+                val hasFocus = requestFocus(context)
+                try {
+                    if (request != generation.get()) return@launch
+                    val error = suspendCancellableCoroutine<Throwable?> { continuation ->
+                        BuiltinTtsClient.speak(
+                            context = context,
+                            text = text,
+                            locale = locale,
+                            onDone = { if (continuation.isActive) continuation.resume(null) },
+                            onError = { failure ->
+                                if (continuation.isActive) {
+                                    continuation.resume(
+                                        failure ?: IOException("builtin tts failed"),
+                                    )
+                                }
+                            },
+                        )
+                        continuation.invokeOnCancellation { BuiltinTtsClient.stop() }
+                    }
+                    if (request != generation.get()) return@launch
+                    if (error == null) {
+                        played = true
+                    } else {
+                        Log.w(TAG, "builtin speech failed: ${error.javaClass.simpleName}")
+                        outcome = QuizSpeechFailure.BUILTIN
+                        cause = error
+                    }
+                } finally {
+                    if (hasFocus && request == generation.get()) abandonFocus(context)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "builtin speech failed: ${error.javaClass.simpleName}")
+                outcome = QuizSpeechFailure.BUILTIN
+                cause = error
+            } finally {
+                endSpeaking(request)
+                if (reportFailure && request == generation.get()) {
+                    when {
+                        outcome != null -> {
+                            _failure.value = outcome
+                            onFailure?.invoke(cause)
+                        }
+                        played -> _failure.value = null
+                    }
+                }
+            }
         }
     }
 
@@ -921,6 +1029,9 @@ object QuizSpeechPlayer {
     private fun stopAudio() {
         cloudJob?.cancel()
         cloudJob = null
+        // Completes a queued or active system-TTS utterance with an error so
+        // its coroutine stops even when no engine callback ever arrives.
+        BuiltinTtsClient.stop()
         // The playback coroutine owns the final release. Stopping here makes
         // cancellation immediate even before that coroutine resumes.
         runCatching { mediaPlayer?.stop() }

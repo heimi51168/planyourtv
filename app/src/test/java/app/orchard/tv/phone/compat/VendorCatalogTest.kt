@@ -2,6 +2,7 @@ package app.orchard.tv.phone.compat
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -12,22 +13,37 @@ class VendorCatalogTest {
         "powerSave": {"support":"unsupported","packages":[],"verifiedOn":[],"reason":"not measured"}
     """.trimIndent()
 
+    private val popupYes = """
+        "backgroundPopup": {"required":"yes","manual":["设置 → 允许"]}
+    """.trimIndent()
+
+    private val popupNo = """
+        "backgroundPopup": {"required":"no"}
+    """.trimIndent()
+
     private val minimal = """
         {
+          "schemaVersion": 2,
           "vendors": [
             {
               "id": "xiaomi",
               "match": { "manufacturer": ["xiaomi"], "brand": ["redmi"] },
               "routes": {
-                "autostart": { "action": "com.miui.securitycenter.AUTOSTART" }
+                "autostart": {
+                  "candidates": [
+                    { "action": "com.miui.securitycenter.AUTOSTART" }
+                  ]
+                }
               },
               "flags": { "resetsAccessibilityOnBoot": true },
               "manual": ["设置 → 授权管理 → 自启动"],
+              $popupYes,
               $powerSave
             },
             {
               "id": "generic",
               "match": { "manufacturer": [], "brand": [] },
+              $popupNo,
               $powerSave
             }
           ]
@@ -53,28 +69,115 @@ class VendorCatalogTest {
     @Test
     fun routeAndFlagsAreParsedExactly() {
         val xiaomi = VendorCatalog.parse(minimal).profileFor(PhoneVendor.XIAOMI)
-        val route = xiaomi.routes.getValue(RouteKey.AUTOSTART)
+        val route = xiaomi.routes.getValue(RouteKey.AUTOSTART).single()
         assertEquals("com.miui.securitycenter.AUTOSTART", route.action)
         assertNull(route.packageName)
         assertNull(route.component)
         assertNull(route.category)
+        assertNull(route.query)
+        assertNull(route.data)
+        assertTrue(route.extras.isEmpty())
+        assertNull(route.os)
         assertEquals(true, xiaomi.flags.resetsAccessibilityOnBoot)
-        assertNull(xiaomi.flags.requiresBackgroundPopup)
-        assertEquals(listOf("设置 → 授权管理 → 自启动"), xiaomi.manualSteps)
+        assertEquals(listOf("设置 → 授权管理 → 自启动"), xiaomi.manual.map { it.text })
+        assertEquals(BackgroundPopupRequirement.YES, xiaomi.backgroundPopup.required)
+    }
+
+    @Test
+    fun candidatesKeepTableOrderAndRomConditions() {
+        val json = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"honor","match":{"manufacturer":["honor"],"brand":[]},
+               "routes":{"backgroundPopup":{"candidates":[
+                 {"action":"android.settings.APP_SEARCH_SETTINGS","query":"后台弹出界面",
+                  "os":{"family":["MagicOS"],"majorMin":7,"majorMax":10}},
+                 {"action":"android.settings.APPLICATION_DETAILS_SETTINGS","data":"package:{package}"}
+               ]}},
+               $popupYes,
+               $powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
+            ]}
+        """.trimIndent()
+        val routes = VendorCatalog.parse(json).profileFor(PhoneVendor.HONOR)
+            .routes.getValue(RouteKey.BACKGROUND_POPUP)
+        assertEquals(2, routes.size)
+        assertEquals("后台弹出界面", routes[0].query)
+        assertEquals(setOf("MagicOS"), routes[0].os?.families)
+        assertEquals(7, routes[0].os?.majorMin)
+        assertEquals("package:{package}", routes[1].data)
+        assertNull(routes[1].os)
+    }
+
+    @Test
+    fun extrasKeepTheirTemplates() {
+        val json = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"huawei","match":{"manufacturer":["huawei"],"brand":[]},
+               "routes":{"backgroundPopup":{"candidates":[
+                 {"action":"android.intent.action.MANAGE_APP_PERMISSION",
+                  "component":"com.a/com.a.B",
+                  "extras":{"android.intent.extra.PACKAGE_NAME":"{package}",
+                            "android.intent.extra.PERMISSION_NAME":"{popupPermission}"}}
+               ]}},
+               "backgroundPopup":{"required":"yes",
+                 "permission":"com.huawei.permission.POPUP_BACKGROUND_WINDOW",
+                 "manual":["设置 → 允许"]},
+               $powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
+            ]}
+        """.trimIndent()
+        val popup = VendorCatalog.parse(json).profileFor(PhoneVendor.HUAWEI).backgroundPopup
+        assertEquals("com.huawei.permission.POPUP_BACKGROUND_WINDOW", popup.permission)
+        val extras = VendorCatalog.parse(json).profileFor(PhoneVendor.HUAWEI)
+            .routes.getValue(RouteKey.BACKGROUND_POPUP).single().extras
+        assertEquals("{package}", extras.getValue("android.intent.extra.PACKAGE_NAME"))
+        assertEquals("{popupPermission}", extras.getValue("android.intent.extra.PERMISSION_NAME"))
+    }
+
+    @Test
+    fun osConditionMatchesOnlyKnownFamiliesAndMajors() {
+        val magicOs = VendorVersion.parse("MagicOS 10.0.0")
+        val condition = VendorOsCondition(setOf("MagicOS"), majorMin = 7, majorMax = 10)
+        assertTrue(condition.matches(magicOs))
+        assertFalse(condition.matches(VendorVersion.parse("ColorOS 14")))
+        assertFalse(condition.matches(VendorVersion.UNKNOWN))
+        assertFalse(VendorOsCondition(majorMin = 7).matches(VendorVersion.UNKNOWN))
+        assertTrue(VendorOsCondition().matches(VendorVersion.UNKNOWN))
+    }
+
+    @Test
+    fun manualStepsCanCarryRomConditions() {
+        val json = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+               "manual":[
+                 {"text":"MagicOS 10: 设置 → 权限","os":{"family":["MagicOS"],"majorMin":10}},
+                 "通用步骤"
+               ],
+               $popupNo,$powerSave}
+            ]}
+        """.trimIndent()
+        val manual = VendorCatalog.parse(json).generic.manual
+        assertEquals(2, manual.size)
+        assertEquals("MagicOS 10: 设置 → 权限", manual[0].text)
+        assertEquals(setOf("MagicOS"), manual[0].os?.families)
+        assertEquals(10, manual[0].os?.majorMin)
+        assertNull(manual[1].os)
     }
 
     @Test
     fun powerSaveProfileIsParsedExactly() {
         val json = """
-            {"vendors":[
+            {"schemaVersion":2,"vendors":[
               {"id":"vivo","match":{"manufacturer":["vivo"],"brand":[]},
+               $popupNo,
                "powerSave":{"support":"verified",
                 "packages":["com.bbk.SuperPowerSave"],
                 "verifiedOn":["iQOO 12 / OriginOS 4"],
                 "models":["iQOO 12"],
                 "reason":"只屏蔽超级省电入口",
                 "manual":["设置 → 电池 → 关闭超级省电"]}},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         val save = VendorCatalog.parse(json).profileFor(PhoneVendor.VIVO).powerSave
@@ -110,22 +213,30 @@ class VendorCatalogTest {
 
     @Test
     fun missingGenericProfileIsRejected() {
-        val json = """{"vendors":[{"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},$powerSave}]}"""
+        val json = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},$popupYes,$powerSave}
+            ]}
+        """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
     }
 
     @Test
     fun genericProfileMustNotMatchAnything() {
-        val json = """{"vendors":[{"id":"generic","match":{"manufacturer":["xiaomi"],"brand":[]},$powerSave}]}"""
+        val json = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":["xiaomi"],"brand":[]},$popupNo,$powerSave}
+            ]}
+        """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
     }
 
     @Test
     fun duplicateVendorIsRejected() {
         val json = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
@@ -134,9 +245,9 @@ class VendorCatalogTest {
     @Test
     fun unknownVendorIdIsRejected() {
         val json = """
-            {"vendors":[
-              {"id":"oneplus","match":{"manufacturer":["oneplus"],"brand":[]},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+            {"schemaVersion":2,"vendors":[
+              {"id":"oneplus","match":{"manufacturer":["oneplus"],"brand":[]},$popupNo,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
@@ -145,10 +256,10 @@ class VendorCatalogTest {
     @Test
     fun unknownRouteKeyIsRejected() {
         val json = """
-            {"vendors":[
+            {"schemaVersion":2,"vendors":[
               {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},
-               "routes":{"autostar":{"action":"x"}},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+               "routes":{"autostar":{"candidates":[{"action":"x"}]}},$popupYes,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
@@ -157,10 +268,23 @@ class VendorCatalogTest {
     @Test
     fun routeWithoutActionOrComponentIsRejected() {
         val json = """
-            {"vendors":[
+            {"schemaVersion":2,"vendors":[
               {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},
-               "routes":{"autostart":{"package":"com.miui.securitycenter"}},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+               "routes":{"autostart":{"candidates":[{"package":"com.miui.securitycenter"}]}},
+               $popupYes,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
+    }
+
+    @Test
+    fun emptyCandidatesAreRejected() {
+        val json = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},
+               "routes":{"autostart":{"candidates":[]}},$popupYes,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
@@ -169,14 +293,16 @@ class VendorCatalogTest {
     @Test
     fun routeCanTargetAnExplicitComponent() {
         val json = """
-            {"vendors":[
+            {"schemaVersion":2,"vendors":[
               {"id":"honor","match":{"manufacturer":["honor"],"brand":[]},
-               "routes":{"autostart":{"component":"com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"}},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+               "routes":{"autostart":{"candidates":[
+                 {"component":"com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"}
+               ]}},$popupYes,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         val route = VendorCatalog.parse(json).profileFor(PhoneVendor.HONOR)
-            .routes.getValue(RouteKey.AUTOSTART)
+            .routes.getValue(RouteKey.AUTOSTART).single()
         assertNull(route.action)
         assertNull(route.packageName)
         assertEquals(
@@ -189,11 +315,9 @@ class VendorCatalogTest {
     fun routeCanCarryActionAndComponentTogether() {
         // Honor's account-center jump activity expects its action even with an explicit
         // component; both must survive parsing.
-        val route = VendorCatalog.parse(
-            catalogWithRoute(
-                """{"action":"com.hihonor.id.ACTION_MAIN_SETTINGS","component":"com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"}""",
-            ),
-        ).profileFor(PhoneVendor.HONOR).routes.getValue(RouteKey.AUTOSTART)
+        val route = parseSingleCandidate(
+            """{"action":"com.hihonor.id.ACTION_MAIN_SETTINGS","component":"com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"}""",
+        )
         assertEquals("com.hihonor.id.ACTION_MAIN_SETTINGS", route.action)
         assertNull(route.packageName)
         assertEquals(
@@ -205,44 +329,109 @@ class VendorCatalogTest {
 
     @Test
     fun categoryIsParsedWithActionAndRejectedWithoutIt() {
-        val withAction = VendorCatalog.parse(
-            catalogWithRoute(
-                """{"action":"com.usercenter.action.activity.firstin","category":"android.intent.category.DEFAULT","component":"com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"}""",
-            ),
-        ).profileFor(PhoneVendor.HONOR).routes.getValue(RouteKey.AUTOSTART)
+        val withAction = parseSingleCandidate(
+            """{"action":"com.usercenter.action.activity.firstin","category":"android.intent.category.DEFAULT","component":"com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"}""",
+        )
         assertEquals("android.intent.category.DEFAULT", withAction.category)
 
-        val withoutAction = catalogWithRoute(
+        val withoutAction = catalogWithCandidate(
             """{"component":"com.a/com.a.B","category":"android.intent.category.DEFAULT"}""",
         )
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(withoutAction) }
     }
 
     @Test
+    fun queryIsOnlyValidWithAction() {
+        val json = catalogWithCandidate(
+            """{"component":"com.a/com.a.B","query":"后台弹出界面"}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
+    }
+
+    @Test
     fun componentRoutesAreValidatedStrictly() {
-        val withPackage = catalogWithRoute("""{"component":"com.a/com.a.B","package":"com.a"}""")
+        val withPackage = catalogWithCandidate(
+            """{"component":"com.a/com.a.B","package":"com.a"}""",
+        )
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(withPackage) }
 
-        val notAClass = catalogWithRoute("""{"component":"StartupNormalAppListActivity"}""")
+        val notAClass = catalogWithCandidate("""{"component":"StartupNormalAppListActivity"}""")
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(notAClass) }
+    }
+
+    @Test
+    fun extrasMustBeNonEmptyStrings() {
+        val emptyValue = catalogWithCandidate(
+            """{"action":"a.B","extras":{"android.intent.extra.PACKAGE_NAME":""}}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(emptyValue) }
+
+        val wrongType = catalogWithCandidate(
+            """{"action":"a.B","extras":{"android.intent.extra.PACKAGE_NAME":1}}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(wrongType) }
+    }
+
+    @Test
+    fun osConditionMustBeExact() {
+        val empty = catalogWithCandidate("""{"action":"a.B","os":{}}""")
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(empty) }
+
+        val inverted = catalogWithCandidate(
+            """{"action":"a.B","os":{"majorMin":10,"majorMax":7}}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(inverted) }
+
+        val unknownKey = catalogWithCandidate(
+            """{"action":"a.B","os":{"family":"MagicOS","build":1}}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unknownKey) }
+    }
+
+    @Test
+    fun popupRequirementIsStrict() {
+        val missing = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(missing) }
+
+        val unknown = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+               "backgroundPopup":{"required":"maybe"},$powerSave}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unknown) }
+
+        val yesWithoutManual = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+               "backgroundPopup":{"required":"yes"},$powerSave}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(yesWithoutManual)
+        }
     }
 
     @Test
     fun flagMustBeABooleanAndKnown() {
         val wrongType = """
-            {"vendors":[
+            {"schemaVersion":2,"vendors":[
               {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},
-               "flags":{"resetsAccessibilityOnBoot":"true"},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+               "flags":{"resetsAccessibilityOnBoot":"true"},$popupYes,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(wrongType) }
 
         val unknownFlag = """
-            {"vendors":[
+            {"schemaVersion":2,"vendors":[
               {"id":"xiaomi","match":{"manufacturer":["xiaomi"],"brand":[]},
-               "flags":{"alwaysKillService":true},$powerSave},
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+               "flags":{"alwaysKillService":true},$popupYes,$powerSave},
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unknownFlag) }
@@ -250,83 +439,116 @@ class VendorCatalogTest {
 
     @Test
     fun powerSaveIsRequiredAndStrict() {
-        val missing = """{"vendors":[{"id":"generic","match":{"manufacturer":[],"brand":[]}}]}"""
+        val missing = """
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo}
+            ]}
+        """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(missing) }
 
         val unknownSupport = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"maybe","packages":[],"verifiedOn":[],"reason":"x"}}
             ]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unknownSupport) }
 
         val unsupportedWithPackage = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"unsupported","packages":["com.example"],"verifiedOn":[],"reason":"x"}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unsupportedWithPackage) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(unsupportedWithPackage)
+        }
 
         val verifiedWithoutDevice = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"verified","packages":["com.example"],"verifiedOn":[],"reason":"x"}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(verifiedWithoutDevice) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(verifiedWithoutDevice)
+        }
 
         val verifiedWithoutModel = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"verified","packages":["com.example"],
                 "verifiedOn":["Example 1"],"reason":"x"}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(verifiedWithoutModel) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(verifiedWithoutModel)
+        }
 
         val unsupportedWithModel = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"unsupported","packages":[],"verifiedOn":[],
                 "models":["Example 1"],"reason":"x"}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(unsupportedWithModel) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(unsupportedWithModel)
+        }
 
         val candidateWithModel = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"candidate","packages":["com.example"],"verifiedOn":[],
                 "models":["Example 1"],"reason":"x"}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(candidateWithModel) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(candidateWithModel)
+        }
 
         val candidateWithoutReason = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"candidate","packages":["com.example"],"verifiedOn":[]}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(candidateWithoutReason) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(candidateWithoutReason)
+        }
 
         val duplicatePackage = """
-            {"vendors":[
-              {"id":"generic","match":{"manufacturer":[],"brand":[]},
+            {"schemaVersion":2,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,
                "powerSave":{"support":"candidate","packages":["com.example","com.example"],"verifiedOn":[],"reason":"x"}}
             ]}
         """.trimIndent()
-        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(duplicatePackage) }
+        assertThrows(IllegalArgumentException::class.java) {
+            VendorCatalog.parse(duplicatePackage)
+        }
     }
 
     @Test
     fun unknownTopLevelKeyIsRejected() {
         val json = """
-            {"version":1,"vendors":[{"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}]}
+            {"version":1,"vendorList":[{"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}]}
         """.trimIndent()
         assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(json) }
+    }
+
+    @Test
+    fun schemaVersionIsRequiredAndExact() {
+        val missing = """
+            {"vendors":[{"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(missing) }
+
+        val wrong = """
+            {"schemaVersion":1,"vendors":[
+              {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
+            ]}
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) { VendorCatalog.parse(wrong) }
     }
 
     @Test
@@ -353,37 +575,103 @@ class VendorCatalogTest {
         )
         assertTrue(catalog.generic.routes.isEmpty())
         assertNull(catalog.generic.flags.resetsAccessibilityOnBoot)
-        assertNull(catalog.generic.flags.requiresBackgroundPopup)
-        assertTrue(catalog.generic.manualSteps.isEmpty())
+        assertTrue(catalog.generic.manual.isEmpty())
+        assertEquals(
+            BackgroundPopupRequirement.NO,
+            catalog.generic.backgroundPopup.required,
+        )
+        assertTrue(catalog.generic.backgroundPopup.manual.isNotEmpty())
         assertEquals(PowerSaveSupport.UNSUPPORTED, catalog.generic.powerSave.support)
 
         // Measured on Honor NDL-W09 (MagicOS 10): the startup action opens a disambiguation
-        // chooser, so the profile pins the screen; Settings search needs the package filter.
+        // chooser, so the profile pins the screen; Settings search needs the query extra.
         val honor = catalog.profileFor(PhoneVendor.HONOR)
         assertEquals(
             "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
-            honor.routes.getValue(RouteKey.AUTOSTART).component,
+            honor.routes.getValue(RouteKey.AUTOSTART).single().component,
+        )
+        val honorPopup = honor.routes.getValue(RouteKey.BACKGROUND_POPUP)
+        assertEquals("com.android.settings", honorPopup.first().packageName)
+        assertEquals("后台弹出界面", honorPopup.first().query)
+        assertEquals(setOf("MagicOS"), honorPopup.first().os?.families)
+        assertEquals(10, honorPopup.first().os?.majorMin)
+        // Measured on CLK-AN00 / MagicOS 8.0 (Android 14): this ROM has no 后台弹出界面 page;
+        // the overlay special access is what actually lets the guard start itself from the
+        // background (self-test passes with it, is blocked without it), so the row opens it.
+        assertEquals(
+            "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+            honorPopup[1].action,
+        )
+        assertEquals("package:{package}", honorPopup[1].data)
+        assertNull(honorPopup[1].os)
+        assertEquals(
+            "android.settings.APPLICATION_DETAILS_SETTINGS",
+            honorPopup[2].action,
+        )
+
+        // Measured on ELS-AN00 / HarmonyOS 4.2 (device 52): the app-details page is the only
+        // exported path to the switch, and Huawei exposes its grant as a vendor permission.
+        val huawei = catalog.profileFor(PhoneVendor.HUAWEI)
+        assertEquals(
+            "com.huawei.systemmanager/com.huawei.systemmanager.mainscreen.MainScreenActivity",
+            huawei.routes.getValue(RouteKey.AUTOSTART).single().component,
         )
         assertEquals(
-            "com.android.settings",
-            honor.routes.getValue(RouteKey.BACKGROUND_POPUP).packageName,
+            "com.huawei.permission.POPUP_BACKGROUND_WINDOW",
+            huawei.backgroundPopup.permission,
         )
+        assertEquals(BackgroundPopupRequirement.YES, huawei.backgroundPopup.required)
+        assertTrue(huawei.backgroundPopup.manual.isNotEmpty())
+        assertEquals(
+            "android.settings.APPLICATION_DETAILS_SETTINGS",
+            huawei.routes.getValue(RouteKey.BACKGROUND_POPUP).single().action,
+        )
+
+        // Measured on V2162A / OriginOS 4 (device 53): the permission-manager page is exported
+        // without a permission and lists 后台弹出界面 under its 权限 tab; the popup list itself
+        // (StartBgActivityControlActivity) needs the system-only ACCESS permission, and the
+        // grant is not readable, so the row stays on "需确认" with the app-details page as fallback.
+        val vivo = catalog.profileFor(PhoneVendor.VIVO)
+        assertEquals(
+            "com.iqoo.secure.BGSTARTUPMANAGER",
+            vivo.routes.getValue(RouteKey.AUTOSTART).first().action,
+        )
+        // Re-checked on V2162A / OriginOS 4 (device 53, 2026-12-15): the startup page lists one
+        // switch per app and shows 开机启动/后台启动 beside PlanYourTV once the switch is on.
+        assertTrue(vivo.manual.any { it.text.contains("开机启动") })
+        val vivoPopup = vivo.routes.getValue(RouteKey.BACKGROUND_POPUP)
+        assertEquals("com.iqoo.secure.PERMISSION_MANAGER", vivoPopup.first().action)
+        assertEquals("com.vivo.permissionmanager", vivoPopup.first().packageName)
+        assertEquals("android.settings.APPLICATION_DETAILS_SETTINGS", vivoPopup.last().action)
+        assertEquals(BackgroundPopupRequirement.YES, vivo.backgroundPopup.required)
+        assertNull(vivo.backgroundPopup.permission)
+        assertTrue(vivo.backgroundPopup.verifiedOn.isNotEmpty())
 
         // Account-center screens carried over from the guardian project, measured on the same
         // OEM builds (HyperOS 2 V816, MagicOS, ColorOS PJT110, OriginOS V2309A, ZUI TB350FU).
         assertEquals(
             "com.xiaomi.account/com.xiaomi.account.ui.AccountSettingsActivity",
-            catalog.profileFor(PhoneVendor.XIAOMI).routes.getValue(RouteKey.ACCOUNTS).component,
+            catalog.profileFor(PhoneVendor.XIAOMI)
+                .routes.getValue(RouteKey.ACCOUNTS).single().component,
         )
         val honorAccounts = catalog.profileFor(PhoneVendor.HONOR)
-            .routes.getValue(RouteKey.ACCOUNTS)
+            .routes.getValue(RouteKey.ACCOUNTS).single()
         assertEquals("com.hihonor.id.ACTION_MAIN_SETTINGS", honorAccounts.action)
         assertEquals(
             "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity",
             honorAccounts.component,
         )
         val oppoAccounts = catalog.profileFor(PhoneVendor.OPPO)
-            .routes.getValue(RouteKey.ACCOUNTS)
+            .routes.getValue(RouteKey.ACCOUNTS).single()
+        // Measured on PJT110 / ColorOS 16 (device 13): the startup row opens the app-details
+        // page, and 耗电管理 now offers a three-way choice whose 完全允许后台行为 is the grant.
+        val oppoAutostart = catalog.profileFor(PhoneVendor.OPPO)
+            .routes.getValue(RouteKey.AUTOSTART).single()
+        assertEquals("android.settings.APPLICATION_DETAILS_SETTINGS", oppoAutostart.action)
+        assertEquals("package:{package}", oppoAutostart.data)
+        assertTrue(
+            catalog.profileFor(PhoneVendor.OPPO).manual.any { it.text.contains("耗电管理") },
+        )
         assertEquals("com.usercenter.action.activity.firstin", oppoAccounts.action)
         assertEquals("android.intent.category.DEFAULT", oppoAccounts.category)
         assertEquals(
@@ -392,11 +680,13 @@ class VendorCatalogTest {
         )
         assertEquals(
             "com.bbk.account/com.bbk.account.activity.AccountMainActivity",
-            catalog.profileFor(PhoneVendor.VIVO).routes.getValue(RouteKey.ACCOUNTS).component,
+            catalog.profileFor(PhoneVendor.VIVO)
+                .routes.getValue(RouteKey.ACCOUNTS).single().component,
         )
         assertEquals(
             "com.lenovo.lsf/com.lenovo.lsf.lenovoid.ui.AccountSettingActivity",
-            catalog.profileFor(PhoneVendor.LENOVO).routes.getValue(RouteKey.ACCOUNTS).component,
+            catalog.profileFor(PhoneVendor.LENOVO)
+                .routes.getValue(RouteKey.ACCOUNTS).single().component,
         )
         // Huawei account center is not verified yet; the launcher uses the generic settings page.
         assertNull(catalog.profileFor(PhoneVendor.HUAWEI).routes[RouteKey.ACCOUNTS])
@@ -430,13 +720,23 @@ class VendorCatalogTest {
             PowerSaveSupport.UNSUPPORTED,
             catalog.profileFor(PhoneVendor.HUAWEI).powerSave.support,
         )
+        assertEquals(
+            BackgroundPopupRequirement.UNKNOWN,
+            catalog.profileFor(PhoneVendor.LENOVO).backgroundPopup.required,
+        )
     }
 
-    private fun catalogWithRoute(route: String) = """
-        {"vendors":[
+    private fun parseSingleCandidate(candidate: String): VendorRoute =
+        VendorCatalog.parse(catalogWithCandidate(candidate))
+            .profileFor(PhoneVendor.HONOR)
+            .routes.getValue(RouteKey.AUTOSTART)
+            .single()
+
+    private fun catalogWithCandidate(candidate: String) = """
+        {"schemaVersion":2,"vendors":[
           {"id":"honor","match":{"manufacturer":["honor"],"brand":[]},
-           "routes":{"autostart":$route},$powerSave},
-          {"id":"generic","match":{"manufacturer":[],"brand":[]},$powerSave}
+           "routes":{"autostart":{"candidates":[$candidate]}},$popupYes,$powerSave},
+          {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
         ]}
     """.trimIndent()
 }

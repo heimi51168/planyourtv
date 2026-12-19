@@ -2,8 +2,9 @@ package com.planyourtv.policy
 
 /**
  * The keyboard's Escape as the remote's Back in other apps, decided without Android so a unit
- * test can hold the rule still across Aerial merges. The device side is EscBackService in the
- * product package; it needs nothing from HomeGuardService or any other Aerial file.
+ * test can hold the rule still across Aerial merges. The device side is EscKeyFilter in the
+ * product package, called from HomeGuardService's onKeyEvent (the app's only accessibility
+ * service; see doc/AERIAL-MERGE-PLAYBOOK.md §13).
  */
 object EscBackPolicy {
     /** What to do with one Escape event; repeats and the lift go with the press. */

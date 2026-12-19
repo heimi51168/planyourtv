@@ -64,6 +64,7 @@ object ParentWebAdmin {
         val installed = WebHostHolder.installedOrNull() ?: return null
         if (!path.startsWith("/api/parent/") && path != "/parent.js" && path != "/parent.css" &&
             path != "/parent-kids-default.jpg" && path != PRESET_AVATAR_PATH &&
+            path != "/douyin-feedback-qr.png" &&
             path != "/dictation-theme.png" && path != "/dictation-preview.mp3"
         ) {
             return null
@@ -96,6 +97,14 @@ object ParentWebAdmin {
                         Response.Status.OK,
                         "image/jpeg",
                         context.assets.open("web/parent-kids-default.jpg").use { it.readBytes() },
+                    )
+                // 问题反馈 shows the same offline Douyin QR the StudySnake dialog ships; it is
+                // bundled artwork, served as bytes like the other image assets.
+                session.method == Method.GET && path == "/douyin-feedback-qr.png" ->
+                    bytes(
+                        Response.Status.OK,
+                        "image/png",
+                        context.assets.open("web/douyin-feedback-qr.png").use { it.readBytes() },
                     )
                 // The dictation pack is bundled with the app: its thumbnail and whole-song
                 // preview are public UI assets, not family data. Uploaded and cloud tracks

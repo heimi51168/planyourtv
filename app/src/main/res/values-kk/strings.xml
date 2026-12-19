@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="guard_name">PlanYourTV Home Guard</string>
-    <string name="guard_description">Басты экранды өзгертуге болмайтын теледидарларда PlanYourTV-ді басты экран ретінде сақтайды. Экран мазмұнын оқымайды.</string>
-    <string name="esc_back_name">PlanYourTV: пернетақтадан Back</string>
-    <string name="esc_back_description">Басқа қолданбаларда пернетақтадағы Escape пернесін қашықтан басқару пультінің «Артқа» түймесіне айналдырады. Экран мазмұнын оқымайды.</string>
+    <string name="guard_description">Басты экранды өзгертуге болмайтын теледидарларда PlanYourTV-ді басты экран ретінде сақтайды және басқа қолданбаларда пернетақтадағы Escape пернесін қашықтан басқару пультінің «Артқа» түймесіне айналдырады. Экран мазмұнын оқымайды.</string>
     <string name="guard_channel_name">Қорғаныс күйі</string>
     <string name="guard_channel_description">Жұмыс үстелі қорғанысының фонда жұмыс істеп тұрғанын көрсетеді.</string>
     <string name="guard_notification_title">PlanYourTV қорғанысы жұмыс істеп тұр</string>
@@ -155,6 +153,16 @@
     <string name="cc_status_autostart_hint">Қайта жүктеуден кейін қорғанысты сақтау үшін жүйе параметрлерінде осы қолданбаның автозапускына рұқсат беріп, батарея оңтайландыруын өшіріңіз.</string>
     <string name="cc_status_autostart_open">Автозапуск параметрлері</string>
     <string name="cc_status_autostart_failed">Бұл телефонның автозапуск параметрлерін оқу мүмкін болмады; оларды жүйе параметрлерінде қолмен қосыңыз.</string>
+    <string name="cc_status_autostart_guide">Баптаудан кейінгі көрініс (үлкейту үшін түртіңіз)</string>
+    <string name="cc_status_autostart_guide_open">Алдымен «Автозапускіні басқару» түймесін түртіңіз</string>
+    <string name="cc_status_autostart_guide_manual">PlanYourTV таңдап, суреттегідей етіп орнатыңыз</string>
+    <string name="cc_status_autostart_guide_power">Алдымен «Қуат тұтыну» түймесін түртіңіз</string>
+    <string name="cc_status_autostart_guide_allow_background">«Кез келген фондық әрекетке рұқсат беру» параметрін таңдап, «Рұқсат ету» түймесін түртіңіз</string>
+    <string name="cc_status_autostart_guide_switch">PlanYourTV жанындағы қосқышты қосыңыз; «Жүктелу кезінде іске қосу» және «Фонда іске қосу» көрінуі керек</string>
+    <string name="cc_status_autostart_guide_autostart_switch">«Автозапуск» қасындағы қосқышты қосыңыз</string>
+    <string name="cc_status_popup_guide_other">Алдымен «Басқа рұқсаттар» түймесін түртіңіз</string>
+    <string name="cc_status_popup_guide_item">«Фондық қалқымалы терезе» түймесін түртіңіз</string>
+    <string name="cc_status_popup_guide_allow">«Әрқашан рұқсат ету» параметрін таңдаңыз</string>
     <string name="cc_status_group_home">Жұмыс үстелі және қайта іске қосу</string>
     <string name="cc_status_group_permissions">Рұқсаттар</string>
     <string name="cc_status_group_extra">Қосымша қорғаныс</string>
@@ -193,6 +201,25 @@
     <string name="cc_status_background_popup_hint">Кейбір телефондар фондық қолданбаға қорғанысты ашуға рұқсат бермейді. Жүйе параметрлерінде PlanYourTV-ге фонда ашылуға рұқсат етіңіз.</string>
     <string name="cc_status_background_popup_open">Фондық терезе параметрлері</string>
     <string name="cc_status_background_popup_query">Фонда ашылатын терезелер</string>
+    <string name="cc_status_group_keepalive">Фонды жұмыс</string>
+    <string name="cc_status_keepalive_hint">Бұл қосқыштарды жүйе басқарады. Төмендегі қадамдармен қосыңыз.</string>
+    <string name="cc_status_go_settings">Параметрлерді ашу</string>
+    <string name="cc_status_needs_confirm">Растау</string>
+    <string name="cc_status_autostart">Автозапуск</string>
+    <string name="cc_status_background_popup">Фондық терезелер</string>
+    <string name="cc_status_background_popup_on">Қосулы</string>
+    <string name="cc_status_background_popup_off">Өшірулі</string>
+    <string name="cc_status_background_popup_not_needed">Қажет емес</string>
+    <string name="cc_status_background_popup_unreadable">Оқылмайды</string>
+    <string name="cc_status_keepalive_steps">Қалай қосу керек</string>
+    <string name="cc_status_selftest">Өзін-өзі тексеруді іске қосу</string>
+    <string name="cc_status_selftest_note">Қолданба аз уақытқа фонға өтіп, қайта оралуға тырысады.</string>
+    <string name="cc_status_selftest_ok">Соңғы өзін-өзі тексеру: фоннан оралу жұмыс істеді (%1$s)</string>
+    <string name="cc_status_selftest_failed">Соңғы өзін-өзі тексеру: фоннан оралу орындалмады (%1$s). Фондық терезелерді рұқсат етіп, қайталаңыз.</string>
+    <string name="cc_status_selftest_notify_title">Фоннан оралу өзін-өзі тексеруі өтпеді</string>
+    <string name="cc_status_selftest_notify_text">Жүйе параметрлерінде PlanYourTV үшін фондық терезелерге рұқсат беріп, қайта тексеріңіз.</string>
+    <string name="cc_status_bringback_blocked">Қорғаныс жақында фоннан орала алмады. Фондық терезелерге рұқсат берілгенін тексеріңіз.</string>
+    <string name="guard_selftest_channel_name">Фоннан оралуды тексеру</string>
     <string name="cc_status_navigation">Экрандық батырмалар навигациясы</string>
     <string name="cc_status_navigation_two_button">Өшірулі (екі батырмалы навигация)</string>
     <string name="cc_status_navigation_gesture">Өшірулі (ишаралы навигация)</string>

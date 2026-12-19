@@ -593,6 +593,7 @@
     <string name="policy_quiz_dictation_loading_audio">正在加载音频…</string>
     <string name="policy_quiz_dictation_audio_failed">音频加载失败，请重试。</string>
     <string name="policy_quiz_speech_bing_failed">Bing 语音调用失败，建议采用 DeepSeek 或者开启远程管理</string>
+    <string name="policy_quiz_speech_builtin_failed">内置语音播报失败，请检查手机的系统语音引擎。</string>
     <string name="policy_quiz_dictation_clear">清空</string>
     <string name="policy_quiz_dictation_submit">提交</string>
     <string name="policy_quiz_dictation_your_answer">你的答案</string>

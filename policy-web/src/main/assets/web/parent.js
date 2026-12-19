@@ -3527,6 +3527,11 @@
       keepHidden: "保持关闭",
       systemUpdates: "软件更新",
       systemUpdatesHint: "自动更新与当前版本",
+      systemFeedback: "问题反馈",
+      systemFeedbackHint: "抖音扫码联系「西瓜爸爸」",
+      feedbackLead: "遇到问题？用抖音扫一扫，向「西瓜爸爸」反馈",
+      feedbackNote: "也可截图保存二维码，打开抖音「扫一扫」",
+      feedbackQrAlt: "抖音二维码",
       entriesPageHint: "这个开关只影响电视上的入口，不改变已设定的规则。",
       familyPageHint: "点成员可修改称呼、年级和头像；新增成员从空白开始。",
       memberGradeLabel: "年级",
@@ -3621,6 +3626,11 @@
       keepHidden: "Keep off",
       systemUpdates: "Software update",
       systemUpdatesHint: "Automatic updates and current version",
+      systemFeedback: "Feedback",
+      systemFeedbackHint: "Scan with Douyin to contact the author",
+      feedbackLead: "Something wrong? Scan the code with Douyin and tell 西瓜爸爸 (the author).",
+      feedbackNote: "You can also screenshot the code and use “Scan” in Douyin.",
+      feedbackQrAlt: "Douyin QR code",
       entriesPageHint: "This switch only changes a TV entry point; saved rules stay as they are.",
       familyPageHint: "Tap a member to change the name, grade or avatar; a new member starts empty.",
       memberGradeLabel: "Grade",
@@ -3715,6 +3725,11 @@
       keepHidden: "Оставить выключенным",
       systemUpdates: "Обновление ПО",
       systemUpdatesHint: "Автообновление и текущая версия",
+      systemFeedback: "Обратная связь",
+      systemFeedbackHint: "Отсканируйте в Douyin, чтобы связаться с автором",
+      feedbackLead: "Возникла проблема? Отсканируйте код в Douyin и напишите «西瓜爸爸» (автору).",
+      feedbackNote: "Можно также сохранить снимок экрана и открыть «Сканировать» в Douyin.",
+      feedbackQrAlt: "QR-код Douyin",
       entriesPageHint: "Этот переключатель меняет только вход на ТВ; сохранённые правила не меняются.",
       familyPageHint: "Нажмите на члена, чтобы изменить имя, класс или аватар; новый член начинается с пустых настроек.",
       memberGradeLabel: "Класс",
@@ -3809,6 +3824,11 @@
       keepHidden: "Залишити вимкненим",
       systemUpdates: "Оновлення ПЗ",
       systemUpdatesHint: "Автооновлення й поточна версія",
+      systemFeedback: "Зворотний зв’язок",
+      systemFeedbackHint: "Відскануйте в Douyin, щоб зв’язатися з автором",
+      feedbackLead: "Виникла проблема? Відскануйте код у Douyin і напишіть «西瓜爸爸» (авторові).",
+      feedbackNote: "Можна також зберегти знімок екрана й відкрити «Сканувати» в Douyin.",
+      feedbackQrAlt: "QR-код Douyin",
       entriesPageHint: "Цей перемикач змінює лише вхід на ТБ; збережені правила не змінюються.",
       familyPageHint: "Натисніть на учасника, щоб змінити ім'я, клас чи аватар; новий учасник починає з порожніх налаштувань.",
       memberGradeLabel: "Клас",
@@ -3903,6 +3923,11 @@
       keepHidden: "Өшірулі қалдыру",
       systemUpdates: "Бағдарламаны жаңарту",
       systemUpdatesHint: "Автоматты жаңарту және ағымдағы нұсқа",
+      systemFeedback: "Кері байланыс",
+      systemFeedbackHint: "Автормен байланысу үшін Douyin-мен сканерлеңіз",
+      feedbackLead: "Мәселе шықты ма? Кодты Douyin-мен сканерлеп, «西瓜爸爸» (авторға) жазыңыз.",
+      feedbackNote: "Скриншот сақтап, Douyin қолданбасында «Сканерлеу» арқылы да ашуға болады.",
+      feedbackQrAlt: "Douyin QR коды",
       entriesPageHint: "Бұл қосқыш тек ТВ кіруін өзгертеді; сақталған ережелер өзгермейді.",
       familyPageHint: "Атын, сыныбын немесе аватарын өзгерту үшін мүшені түртіңіз; жаңа мүше бос параметрлерден басталады.",
       memberGradeLabel: "Сынып",
@@ -6951,6 +6976,7 @@
       if (subpage === "device") return renderDevicePage();
       if (subpage === "entries") return renderEntriesPage();
       if (subpage === "updates") return renderUpdatesPage();
+      if (subpage === "feedback") return renderFeedbackPage();
       if (subpage === "password") return renderPassword();
       return renderSystemIndex();
     }
@@ -8280,6 +8306,20 @@
     const content = el("div", "parent-content parent-more-content");
     content.appendChild(noticeArea());
 
+    // Feedback is the entry parents look for when something is wrong, so it sits
+    // above the family group with the page's accent tint instead of blending into
+    // the account group at the bottom.
+    const feedbackCard = el("div", "parent-card parent-feedback-card");
+    const feedbackEntry = row(
+      t("systemFeedback"),
+      t("systemFeedbackHint"),
+      t("viewAction"),
+      () => openSystemSubpage("feedback")
+    );
+    feedbackEntry.classList.add("parent-feedback-entry");
+    feedbackCard.appendChild(feedbackEntry);
+    content.appendChild(feedbackCard);
+
     content.appendChild(systemGroup(t("systemGroupFamilyTv"), [
       row(
         t("systemFamily"),
@@ -8529,6 +8569,34 @@
       snap.update && snap.update.current ? "v" + snap.update.current : null,
       openUpdateSheet
     ));
+    content.appendChild(card);
+    shell.appendChild(content);
+    root.appendChild(shell);
+  }
+
+  /**
+   * 问题反馈: the same offline Douyin QR the StudySnake feedback dialog ships
+   * (`douyin-feedback-qr.png` bundled in the web assets). The page never calls the
+   * network; a load failure is logged, not replaced with a placeholder.
+   */
+  function renderFeedbackPage() {
+    const root = $(ROOT_ID);
+    if (!root) return;
+    clear(root);
+    const shell = el("div", "parent-shell");
+    shell.appendChild(barNode(t("systemFeedback"), moreStatusText(), backToRoot));
+    const content = el("div", "parent-content");
+    content.appendChild(noticeArea());
+    content.appendChild(el("p", "parent-hint", t("feedbackLead")));
+    const card = el("div", "parent-card");
+    const img = el("img", "parent-qr");
+    img.src = "douyin-feedback-qr.png";
+    img.alt = t("feedbackQrAlt");
+    img.addEventListener("error", () => {
+      console.error("[parent] 抖音二维码加载失败", img.src);
+    });
+    card.appendChild(img);
+    card.appendChild(el("p", "parent-hint parent-feedback-note", t("feedbackNote")));
     content.appendChild(card);
     shell.appendChild(content);
     root.appendChild(shell);

@@ -206,8 +206,10 @@ object QuizWebAdmin {
                 session.method == Method.DELETE && path == READ_ALOUD_KEY_PATH -> clearReadAloudKey(session)
                 session.method == Method.POST && path == READ_ALOUD_KEY_TEST_PATH ->
                     testReadAloudKey(context, session)
-                session.method == Method.GET && path == "/api/quiz/admin/speech" -> readSpeech(session)
-                session.method == Method.POST && path == "/api/quiz/admin/speech" -> saveSpeech(session)
+                session.method == Method.GET && path == "/api/quiz/admin/speech" ->
+                    readSpeech(context, session)
+                session.method == Method.POST && path == "/api/quiz/admin/speech" ->
+                    saveSpeech(context, session)
                 session.method == Method.POST && path == "/api/quiz/admin/speech/preview" ->
                     previewSpeech(context, session)
                 session.method == Method.GET && path == "/api/quiz/admin/generate/prefs" -> readGenerationPrefs(session)
@@ -2509,9 +2511,9 @@ object QuizWebAdmin {
         return json(Response.Status.OK, providerJson())
     }
 
-    private fun readSpeech(session: IHTTPSession): Response {
+    private fun readSpeech(context: Context, session: IHTTPSession): Response {
         adminError(session)?.let { return it }
-        return json(Response.Status.OK, speechJson())
+        return json(Response.Status.OK, speechJson(context))
     }
 
     /**
@@ -2521,10 +2523,12 @@ object QuizWebAdmin {
      * different provider when the chosen one is unavailable. Saving Bing marks
      * the one-time Bing notice as seen, because the page shows the same data
      * and stability disclosure above the voice chips; a DeepSeek-only save
-     * does not, since the page hides the Bing notice. Remote-management speech
-     * is unaffected.
+     * does not, since the page hides the Bing notice. The built-in source is
+     * only accepted on a phone shell whose system speech engine is present;
+     * TV shells reject it instead of silently saving a choice that cannot
+     * play, and no choice is ever rewritten to another source.
      */
-    private fun saveSpeech(session: IHTTPSession): Response {
+    private fun saveSpeech(context: Context, session: IHTTPSession): Response {
         adminError(session)?.let { return it }
         val body = jsonBody(session) ?: return error(Response.Status.BAD_REQUEST, "INVALID_JSON")
         val current = QuizSessionStore.loadSpeechSettings()
@@ -2535,10 +2539,16 @@ object QuizWebAdmin {
         if (!speech.hasContent) {
             return error(Response.Status.BAD_REQUEST, "SPEECH_CONTENT_REQUIRED")
         }
+        val host = WebHostHolder.require()
         if (speech.source == QuizSpeechSource.DEEPSEEK &&
-            !WebHostHolder.require().quizDeepSeekTtsAvailable()
+            !host.quizDeepSeekTtsAvailable()
         ) {
             return error(Response.Status.CONFLICT, "DEEPSEEK_TTS_UNAVAILABLE")
+        }
+        if (speech.source == QuizSpeechSource.BUILTIN &&
+            !host.quizBuiltinTtsAvailable(context)
+        ) {
+            return error(Response.Status.CONFLICT, "BUILTIN_TTS_UNAVAILABLE")
         }
         if (!QuizSessionStore.saveSpeechSettings(speech)) {
             return error(Response.Status.INTERNAL_ERROR, "STORAGE_ERROR")
@@ -2546,7 +2556,7 @@ object QuizWebAdmin {
         if (speech.source == QuizSpeechSource.BING) {
             QuizSessionStore.acceptSpeechNotice()
         }
-        return json(Response.Status.OK, speechJson())
+        return json(Response.Status.OK, speechJson(context))
     }
 
     /**
@@ -2564,6 +2574,9 @@ object QuizWebAdmin {
         val host = WebHostHolder.require()
         if (source == QuizSpeechSource.DEEPSEEK && !host.quizDeepSeekTtsAvailable()) {
             return error(Response.Status.CONFLICT, "DEEPSEEK_TTS_UNAVAILABLE")
+        }
+        if (source == QuizSpeechSource.BUILTIN && !host.quizBuiltinTtsAvailable(context)) {
+            return error(Response.Status.CONFLICT, "BUILTIN_TTS_UNAVAILABLE")
         }
         host.previewQuizSpeech(context, source, voice)
         return json(Response.Status.OK, JSONObject().put("ok", true).put("started", true))
@@ -3070,12 +3083,16 @@ object QuizWebAdmin {
             .put("model", meta.model)
     }
 
-    private fun speechJson(): JSONObject {
+    private fun speechJson(context: Context): JSONObject {
         val settings = QuizSessionStore.loadSpeechSettings()
+        val host = WebHostHolder.require()
         return JSONObject()
             .put("ok", true)
             .put("settings", settings.toJson())
-            .put("deepSeekAvailable", WebHostHolder.require().quizDeepSeekTtsAvailable())
+            .put("deepSeekAvailable", host.quizDeepSeekTtsAvailable())
+            // Only phone shells with an installed system engine offer the
+            // built-in source; the page hides the chip when this is false.
+            .put("builtinAvailable", host.quizBuiltinTtsAvailable(context))
             .put("defaultVoice", QuizSpeechVoices.DEFAULT)
             .put(
                 "voices",

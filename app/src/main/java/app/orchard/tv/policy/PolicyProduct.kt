@@ -7,7 +7,6 @@ import app.orchard.tv.apps.LayoutStore
 import app.orchard.tv.policy.media.HostedMediaStore
 import app.orchard.tv.policy.media.PolicyMediaSubject
 import app.orchard.tv.policy.media.PolicyVideoLibrary
-import app.orchard.tv.policy.esc.EscBackSetup
 import app.orchard.tv.policy.web.KidsWallLibraryHost
 import app.orchard.tv.policy.web.ParentWebCenter
 import app.orchard.tv.quiz.TvQuizHost
@@ -63,9 +62,6 @@ object PolicyProduct {
 
     fun install(context: Context) {
         appContext = context.applicationContext
-        // The keyboard-Escape service is product-owned and knows nothing of Aerial's own code;
-        // turn it on with the guard path instead of teaching Aerial files about it.
-        EscBackSetup.ensure(context.applicationContext)
         // The shared quiz stores read the mode and the parent-page session through this seam;
         // install it before any quiz key is resolved.
         QuizHostHolder.install(TvQuizHost)

@@ -145,6 +145,9 @@ class TvWebHost : WebHost {
     override fun quizDeepSeekTtsAvailable(): Boolean =
         QuizSpeechPlayer.deepSeekTtsAvailable()
 
+    override fun quizBuiltinTtsAvailable(context: Context): Boolean =
+        QuizSpeechPlayer.builtinTtsAvailable(context)
+
     override fun previewQuizSpeech(
         context: Context,
         source: QuizSpeechSource,

@@ -1,12 +1,17 @@
 package app.orchard.tv.ui.control
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,15 +56,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.orchard.tv.HomeViewModel
 import app.orchard.tv.R
+import app.orchard.tv.guard.BackgroundStartSelfTest
 import app.orchard.tv.guard.GuardForegroundService
 import app.orchard.tv.guard.GuardHealth
 import app.orchard.tv.owner.OwnerStatus
 import app.orchard.tv.owner.UninstallProtectionActivity
+import app.orchard.tv.phone.compat.BackgroundPopupRequirement
+import app.orchard.tv.phone.compat.BackgroundPopupState
 import app.orchard.tv.phone.compat.PowerSaveGuard
 import app.orchard.tv.phone.compat.PowerSaveState
 import app.orchard.tv.phone.compat.SettingsRoute
@@ -68,6 +81,9 @@ import app.orchard.tv.ui.phone.PhoneLightColors
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Type
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val TAG = "PhoneGuardStatus"
 
@@ -84,6 +100,15 @@ private const val TAG = "PhoneGuardStatus"
 internal fun PhoneGuardStatusPage(vm: HomeViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     var micGranted by remember { mutableStateOf(recordAudioGranted(context)) }
+    // Same single entry point as the read-aloud page: the first taps ask the system, and only a
+    // "don't ask again" grant goes to app settings (the dialog no longer appears by then).
+    var micDenied by remember { mutableStateOf(false) }
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        micGranted = granted
+        if (!granted) micDenied = true
+    }
     var installAllowed by remember { mutableStateOf(installAppsAllowed(context)) }
     // GuardHealth can be structurally equal after a manual settings change (for example only the
     // quick-settings tile list moved), so the page-local reads below also key on this tick.
@@ -119,7 +144,9 @@ internal fun PhoneGuardStatusPage(vm: HomeViewModel, onBack: () -> Unit) {
     val notificationsPage = remember { GuardHealth.notificationSettingsIntent(context) }
     val batteryPage = remember { GuardHealth.batterySettingsIntent(context) }
     val navigationPage = remember { PhoneNavigation.settingsIntent(context) }
-    val vendor = rememberPhoneVendorState()
+    // Re-read the vendor table and the background-pop-up grant on every resume: the parent may
+    // have changed the switch on the page they were just sent to.
+    val vendor = rememberPhoneVendorState(refreshTick)
     val checking = vm.guardHealthChecking
 
     Box(
@@ -214,9 +241,14 @@ internal fun PhoneGuardStatusPage(vm: HomeViewModel, onBack: () -> Unit) {
                         onClick = revival?.let { intent -> { open(intent) } },
                         showDivider = false,
                     )
-
-                    PhoneVendorRows(vendor = vendor, onOpen = open)
                 }
+                Spacer(Modifier.height(14.dp))
+                PhoneKeepAliveCard(
+                    vendor = vendor,
+                    health = health,
+                    onOpen = open,
+                    refreshTick = refreshTick,
+                )
                 Spacer(Modifier.height(14.dp))
                 PhoneStatusCard(stringResource(R.string.cc_status_group_permissions)) {
                     val notifications = health?.notifications
@@ -309,8 +341,22 @@ internal fun PhoneGuardStatusPage(vm: HomeViewModel, onBack: () -> Unit) {
                         title = stringResource(R.string.cc_status_microphone),
                         value = onOffValue(micGranted),
                         tone = toneOf(micGranted),
-                        onClick = appDetailsIntent(context).takeIf { !micGranted }?.let { intent ->
-                            { open(intent) }
+                        onClick = if (!micGranted) {
+                            {
+                                val activity = context.findActivity()
+                                val canAsk = activity != null &&
+                                    ActivityCompat.shouldShowRequestPermissionRationale(
+                                        activity,
+                                        Manifest.permission.RECORD_AUDIO,
+                                    )
+                                if (micDenied && !canAsk) {
+                                    open(appDetailsIntent(context))
+                                } else {
+                                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        } else {
+                            null
                         },
                         hint = stringResource(R.string.cc_status_microphone_hint)
                             .takeIf { !micGranted },
@@ -601,41 +647,286 @@ private fun CardDivider(start: androidx.compose.ui.unit.Dp) {
     )
 }
 
-/** A row that only opens a page: the vendor switches have no readable state. */
+/**
+ * PHONE-SEAM: the two vendor switches that decide whether the guard survives a restart and can
+ * come back from the background. Neither has a readable state on most ROMs, so the card offers the
+ * measured settings page plus the vendor's own manual steps; a vendor permission (Huawei) is the
+ * one state that really reads. Unknown is never painted green.
+ */
 @Composable
-private fun PhoneActionRow(
-    glyph: Glyph,
-    title: String,
-    onClick: () -> Unit,
-    showDivider: Boolean = false,
+private fun PhoneKeepAliveCard(
+    vendor: PhoneVendorState,
+    health: GuardHealth?,
+    onOpen: (Intent) -> Unit,
+    refreshTick: Int,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PhoneRowGlyph(glyph, PhoneLightColors.Accent)
-            Spacer(Modifier.width(12.dp))
-            BasicText(
-                title,
-                style = Type.Body.copy(fontSize = 16.sp, color = PhoneLightColors.Ink),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+    PhoneStatusCard(stringResource(R.string.cc_status_group_keepalive)) {
+        CardCaption(stringResource(R.string.cc_status_keepalive_hint), top = 4)
+        when (vendor) {
+            PhoneVendorState.Loading -> Unit
+            PhoneVendorState.Failed -> CardCaption(
+                stringResource(R.string.cc_status_autostart_failed),
+                PhoneLightColors.Warning,
+                top = 4,
             )
-            Spacer(Modifier.width(8.dp))
-            Image(
-                painter = painterResource(R.drawable.ic_up_chevron),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                colorFilter = ColorFilter.tint(PhoneLightColors.Secondary),
-            )
+            is PhoneVendorState.Loaded -> {
+                // No vendor ROM reports its auto-start grant back to apps: the row never claims a
+                // state, the parent checks the vendor page and compares it with the sample below.
+                val autostart = vendor.autostart as? SettingsRoute.Available
+                PhoneStatusRow(
+                    glyph = Glyph.Power,
+                    title = stringResource(R.string.cc_status_autostart),
+                    value = stringResource(R.string.cc_status_needs_confirm),
+                    tone = PhoneLightColors.Warning,
+                    onClick = autostart?.let { route -> { onOpen(route.intent) } },
+                )
+                PhoneManualSteps(vendor.autostartSteps)
+                PhoneAutostartGuide(vendor.profile.vendor.id)
+
+                val popup = vendor.backgroundPopup as? SettingsRoute.Available
+                val (popupValue, popupTone) = backgroundPopupValue(
+                    state = vendor.backgroundPopupState,
+                    required = vendor.profile.backgroundPopup.required,
+                )
+                PhoneStatusRow(
+                    glyph = Glyph.Switches,
+                    title = stringResource(R.string.cc_status_background_popup),
+                    value = popupValue,
+                    tone = popupTone,
+                    onClick = popup?.let { route -> { onOpen(route.intent) } },
+                    showDivider = false,
+                )
+                if (vendor.backgroundPopupState != BackgroundPopupState.GRANTED &&
+                    vendor.profile.backgroundPopup.required != BackgroundPopupRequirement.NO
+                ) {
+                    CardCaption(
+                        stringResource(R.string.cc_status_keepalive_steps),
+                        PhoneLightColors.Ink,
+                        top = 6,
+                    )
+                    PhoneManualSteps(vendor.backgroundPopupSteps)
+                    PhonePopupGuide(vendor.profile.vendor.id)
+                }
+                if (health?.bringBackBlocked == true) {
+                    CardCaption(
+                        stringResource(R.string.cc_status_bringback_blocked),
+                        PhoneLightColors.Warning,
+                        top = 6,
+                    )
+                }
+                PhoneSelfTestSection(refreshTick)
+            }
         }
-        if (showDivider) CardDivider(start = 58.dp)
     }
+}
+
+/** One pill per state; only a readable grant is green, and an unknown requirement is not. */
+@Composable
+private fun backgroundPopupValue(
+    state: BackgroundPopupState,
+    required: BackgroundPopupRequirement,
+): Pair<String, Color> = when (state) {
+    BackgroundPopupState.GRANTED ->
+        stringResource(R.string.cc_status_background_popup_on) to PhoneLightColors.Success
+    BackgroundPopupState.DENIED ->
+        stringResource(R.string.cc_status_background_popup_off) to PhoneLightColors.Warning
+    BackgroundPopupState.NOT_REQUIRED ->
+        stringResource(R.string.cc_status_background_popup_not_needed) to PhoneLightColors.Secondary
+    BackgroundPopupState.UNKNOWN ->
+        if (required == BackgroundPopupRequirement.YES) {
+            stringResource(R.string.cc_status_needs_confirm) to PhoneLightColors.Warning
+        } else {
+            stringResource(R.string.cc_status_background_popup_unreadable) to
+                PhoneLightColors.Secondary
+        }
+}
+
+@Composable
+private fun PhoneManualSteps(steps: List<String>) {
+    steps.forEach { step ->
+        BasicText(
+            "• $step",
+            style = Type.Caption.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = PhoneLightColors.Secondary,
+            ),
+            modifier = Modifier.padding(start = 58.dp, end = 16.dp, bottom = 4.dp),
+        )
+    }
+}
+
+/**
+ * No vendor ROM reports its auto-start or background-popup grant back to apps (Honor/Huawei/OPPO/…),
+ * so the rows stay on "需确认" and each vendor ships screenshots of the measured path; the parent
+ * compares the phone against them. Autostart art is `autostart_<vendor>[_<step>]`, popup art is
+ * `background_popup_<vendor>_<step>` (Xiaomi: 权限管理 → 其他权限 → 始终允许). Missing art is
+ * logged, never guessed.
+ */
+private data class VendorGuideStep(val drawable: String, val caption: Int)
+
+private fun autostartGuideSteps(vendorId: String): List<VendorGuideStep> = when (vendorId) {
+    "huawei" -> listOf(
+        VendorGuideStep("autostart_huawei", R.string.cc_status_autostart_guide_open),
+        VendorGuideStep("autostart_honor", R.string.cc_status_autostart_guide_manual),
+    )
+    "oppo" -> listOf(
+        VendorGuideStep("autostart_oppo", R.string.cc_status_autostart_guide_power),
+        VendorGuideStep(
+            "autostart_oppo_power",
+            R.string.cc_status_autostart_guide_allow_background,
+        ),
+    )
+    "vivo" -> listOf(
+        VendorGuideStep("autostart_vivo", R.string.cc_status_autostart_guide_switch),
+    )
+    // HyperOS opens the app-info page (com.miui.securitycenter ApplicationsDetailsActivity)
+    // whose 权限相关 card carries the 自启动 switch itself (measured on 23046RP50C / OS3.0).
+    "xiaomi" -> listOf(
+        VendorGuideStep(
+            "autostart_xiaomi",
+            R.string.cc_status_autostart_guide_autostart_switch,
+        ),
+    )
+    else -> listOf(
+        VendorGuideStep("autostart_$vendorId", R.string.cc_status_autostart_guide),
+    )
+}
+
+/**
+ * Measured on 23046RP50C / HyperOS 3.0.7 (device 10): the row's direct route lands on the
+ * permission editor (miui.intent.action.APP_PERM_EDITOR); 其他权限 → 后台弹出界面 → 始终允许
+ * finishes the grant. The final page (PermissionAppsModifyActivity) takes a Parcelable extra,
+ * so three screenshots walk the path instead of one deep link.
+ */
+private fun popupGuideSteps(vendorId: String): List<VendorGuideStep> = when (vendorId) {
+    "xiaomi" -> listOf(
+        VendorGuideStep("background_popup_xiaomi_other", R.string.cc_status_popup_guide_other),
+        VendorGuideStep("background_popup_xiaomi_item", R.string.cc_status_popup_guide_item),
+        VendorGuideStep("background_popup_xiaomi_allow", R.string.cc_status_popup_guide_allow),
+    )
+    else -> emptyList()
+}
+
+@Composable
+private fun PhoneAutostartGuide(vendorId: String) {
+    PhoneGuideSteps(vendorId, "autostart", autostartGuideSteps(vendorId))
+}
+
+@Composable
+private fun PhonePopupGuide(vendorId: String) {
+    PhoneGuideSteps(vendorId, "popup", popupGuideSteps(vendorId))
+}
+
+@Composable
+private fun PhoneGuideSteps(vendorId: String, kind: String, steps: List<VendorGuideStep>) {
+    if (steps.isEmpty()) return
+    val context = LocalContext.current
+    val resolved = remember(vendorId, kind) {
+        steps.mapNotNull { step ->
+            val drawableId = context.resources
+                .getIdentifier(step.drawable, "drawable", context.packageName)
+            if (drawableId == 0) {
+                Log.i(TAG, "no $kind guide ${step.drawable} for vendor=$vendorId")
+                null
+            } else {
+                step to drawableId
+            }
+        }
+    }
+    if (resolved.isEmpty()) return
+    var enlarged by remember { mutableStateOf<Pair<VendorGuideStep, Int>?>(null) }
+    resolved.forEach { entry ->
+        val (step, drawableId) = entry
+        CardCaption(stringResource(step.caption), top = 6)
+        Image(
+            painter = painterResource(drawableId),
+            contentDescription = stringResource(step.caption),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { enlarged = entry },
+        )
+    }
+    enlarged?.let { (step, drawableId) ->
+        Dialog(
+            onDismissRequest = { enlarged = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { enlarged = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(drawableId),
+                    contentDescription = stringResource(step.caption),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The self-test is the only proof this page can offer: it moves the shell to the background and
+ * back, exactly the start the guard uses. The result is stored by [BackgroundStartSelfTest]; a
+ * failure also posts a notification because the parent is looking at the other app by then.
+ */
+@Composable
+private fun PhoneSelfTestSection(refreshTick: Int) {
+    val context = LocalContext.current
+    val result = remember(refreshTick) { BackgroundStartSelfTest.lastResult(context) }
+    Spacer(Modifier.height(6.dp))
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(PhoneLightColors.Accent.copy(alpha = 0.12f))
+            .clickable(role = Role.Button) {
+                val activity = context.findActivity() ?: return@clickable
+                BackgroundStartSelfTest.start(activity)
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            stringResource(R.string.cc_status_selftest),
+            style = Type.Body.copy(fontSize = 14.sp, color = PhoneLightColors.Accent),
+        )
+    }
+    CardCaption(stringResource(R.string.cc_status_selftest_note), top = 6)
+    if (result != null) {
+        val time = remember(result.at) {
+            SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(result.at))
+        }
+        CardCaption(
+            stringResource(
+                if (result.ok) {
+                    R.string.cc_status_selftest_ok
+                } else {
+                    R.string.cc_status_selftest_failed
+                },
+                time,
+            ),
+            if (result.ok) PhoneLightColors.Success else PhoneLightColors.Warning,
+            top = 4,
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -645,76 +936,6 @@ private fun CardCaption(text: String, tone: Color = PhoneLightColors.Secondary, 
         style = Type.Caption.copy(fontSize = 12.sp, lineHeight = 16.sp, color = tone),
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = top.dp, bottom = 8.dp),
     )
-}
-
-/**
- * PHONE-SEAM: autostart and background pop-ups have no readable state; the vendor table either
- * has a measured route or its manual steps. A table that cannot be read is said so, never
- * silently dropped.
- */
-@Composable
-private fun PhoneVendorRows(vendor: PhoneVendorState, onOpen: (Intent) -> Unit) {
-    when (vendor) {
-        PhoneVendorState.Loading -> Unit
-        PhoneVendorState.Failed -> {
-            Spacer(Modifier.height(10.dp))
-            CardCaption(stringResource(R.string.cc_status_autostart_failed), PhoneLightColors.Warning)
-        }
-        is PhoneVendorState.Loaded -> {
-            Spacer(Modifier.height(10.dp))
-            CardCaption(stringResource(R.string.cc_status_autostart_hint))
-            val autostart = vendor.autostart
-            if (autostart is SettingsRoute.Available) {
-                PhoneActionRow(
-                    glyph = Glyph.Power,
-                    title = stringResource(R.string.cc_status_autostart_open),
-                    onClick = { onOpen(autostart.intent) },
-                )
-            }
-            val popupShown = vendor.profile.flags.requiresBackgroundPopup != false
-            val popup = vendor.backgroundPopup
-            if (popupShown) {
-                CardCaption(
-                    stringResource(R.string.cc_status_background_popup_hint),
-                    top = 4,
-                )
-                val searchQuery = stringResource(R.string.cc_status_background_popup_query)
-                if (popup is SettingsRoute.Available) {
-                    PhoneActionRow(
-                        glyph = Glyph.Switches,
-                        title = stringResource(R.string.cc_status_background_popup_open),
-                        onClick = {
-                            onOpen(Intent(popup.intent).putExtra("query", searchQuery))
-                        },
-                    )
-                }
-            }
-            val needsManual = autostart is SettingsRoute.Unavailable ||
-                (popupShown && popup is SettingsRoute.Unavailable)
-            if (needsManual) {
-                BasicText(
-                    stringResource(R.string.cc_status_page_manual_steps),
-                    style = Type.Caption.copy(
-                        fontSize = 12.sp,
-                        color = PhoneLightColors.Ink,
-                    ),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-                )
-                vendor.profile.manualSteps.forEach { step ->
-                    BasicText(
-                        "• $step",
-                        style = Type.Caption.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = PhoneLightColors.Secondary,
-                        ),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-    }
 }
 
 @Composable

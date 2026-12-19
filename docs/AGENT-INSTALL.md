@@ -116,6 +116,8 @@ adb shell dumpsys accessibility | grep -i -E 'PlanYourTV|HomeGuardService'
 
 回读缺 `HomeGuardService` 或系统未绑定，就让用户到 设置 → 无障碍 → 已安装的服务 →「PlanYourTV 桌面守护」开启。发现被其他家长控制类应用改写时，先停用冲突应用再重试，不要循环硬写。
 
+PlanYourTV 只声明一个无障碍服务（桌面守护）：键盘 Esc 当返回也由同一个服务处理，不存在也不需要开启第二个无障碍服务。
+
 **3.3 虚拟按键导航**
 
 ```bash
@@ -604,6 +606,7 @@ adb shell cmd package compile -m speed -f com.planyourtv.tv
 2. 系统询问「使用哪个应用」时，选择 **PlanYourTV**，再选「始终」或「总是」。
 3. 如果固件仍然回到自带桌面，请用户在电视的 **无障碍 / 辅助功能** 设置里启用 PlanYourTV 的 **Home Guard**。不要停用自带桌面。
 4. 如果电视的无障碍设置里没有入口，可以让用户先打开 PlanYourTV 的家长中心，按屏幕提示启用桌面守护。
+5. PlanYourTV 只声明一个无障碍服务：开启「PlanYourTV 桌面守护」/「Home Guard」一项即可；键盘 Esc 当返回也由同一个服务处理，没有第二个无障碍开关需要开启。
 
 在用户明确同意的情况下，也可以用 ADB 把 Home Guard 追加到现有无障碍服务列表（**不要覆盖其他服务**）：
 

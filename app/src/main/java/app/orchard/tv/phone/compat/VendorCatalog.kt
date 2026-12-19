@@ -32,11 +32,21 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
     companion object {
         const val ASSET_PATH = "phone-vendors.json"
 
-        private val PROFILE_KEYS = setOf("id", "match", "routes", "flags", "manual", "powerSave")
+        /** Bumped whenever the schema below changes; a mismatch is a data error, not a guess. */
+        const val SCHEMA_VERSION = 2
+
+        private val ROOT_KEYS = setOf("schemaVersion", "vendors")
+        private val PROFILE_KEYS =
+            setOf("id", "match", "routes", "flags", "manual", "backgroundPopup", "powerSave")
         private val MATCH_KEYS = setOf("manufacturer", "brand")
-        private val ROUTE_KEYS = setOf("action", "package", "component", "category")
+        private val ROUTE_KEYS = setOf("candidates")
+        private val CANDIDATE_KEYS =
+            setOf("action", "package", "component", "category", "query", "data", "extras", "os")
+        private val OS_KEYS = setOf("family", "majorMin", "majorMax")
+        private val FLAG_KEYS = setOf("resetsAccessibilityOnBoot")
+        private val POPUP_KEYS = setOf("required", "permission", "verifiedOn", "manual")
+        private val MANUAL_STEP_KEYS = setOf("text", "os")
         private val ROUTE_IDS = RouteKey.entries.map { it.id }.toSet()
-        private val FLAG_KEYS = setOf("resetsAccessibilityOnBoot", "requiresBackgroundPopup")
         private val POWER_SAVE_KEYS = setOf(
             "support",
             "packages",
@@ -59,7 +69,13 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                     cause,
                 )
             }
-            root.rejectUnknownKeys("vendor catalog", setOf("vendors"))
+            root.rejectUnknownKeys("vendor catalog", ROOT_KEYS)
+            val schemaVersion = root.opt("schemaVersion")
+            if (schemaVersion !is Int || schemaVersion != SCHEMA_VERSION) {
+                throw IllegalArgumentException(
+                    "phone-vendors.json schemaVersion must be $SCHEMA_VERSION",
+                )
+            }
             val array = root.optJSONArray("vendors")
                 ?: throw IllegalArgumentException("phone-vendors.json has no vendors array")
             val profiles = ArrayList<VendorProfile>(array.length())
@@ -94,20 +110,30 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
             if (vendor == PhoneVendor.GENERIC && (manufacturers.isNotEmpty() || brands.isNotEmpty())) {
                 throw IllegalArgumentException("the generic profile must not match any device")
             }
+            val popup = parseBackgroundPopup(
+                item.optJSONObject("backgroundPopup"),
+                "vendors[$index].backgroundPopup",
+            )
+            if (popup.required == BackgroundPopupRequirement.YES && popup.manual.isEmpty()) {
+                throw IllegalArgumentException(
+                    "vendors[$index].backgroundPopup.manual is required when required is yes",
+                )
+            }
             return VendorProfile(
                 vendor = vendor,
                 match = VendorMatch(manufacturers, brands),
                 routes = parseRoutes(item.optJSONObject("routes"), index),
                 flags = parseFlags(item.optJSONObject("flags"), index),
-                manualSteps = parseManual(item.optJSONArray("manual"), index),
+                manual = parseManual(item.optJSONArray("manual"), "vendors[$index].manual"),
+                backgroundPopup = popup,
                 powerSave = parsePowerSave(item.optJSONObject("powerSave"), index),
             )
         }
 
-        private fun parseRoutes(json: JSONObject?, index: Int): Map<RouteKey, VendorRoute> {
+        private fun parseRoutes(json: JSONObject?, index: Int): Map<RouteKey, List<VendorRoute>> {
             if (json == null) return emptyMap()
             json.rejectUnknownKeys("vendors[$index].routes", ROUTE_IDS)
-            val routes = LinkedHashMap<RouteKey, VendorRoute>()
+            val routes = LinkedHashMap<RouteKey, List<VendorRoute>>()
             val keys = json.keys()
             while (keys.hasNext()) {
                 val keyText = keys.next()
@@ -120,66 +146,130 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                         "vendors[$index].routes.$keyText is not an object",
                     )
                 routeJson.rejectUnknownKeys("vendors[$index].routes.$keyText", ROUTE_KEYS)
-                val action = routeJson.optString("action", "").trim()
-                val component = routeJson.optString("component", "").trim()
-                if (action.isEmpty() && component.isEmpty()) {
+                val array = routeJson.optJSONArray("candidates")
+                    ?: throw IllegalArgumentException(
+                        "vendors[$index].routes.$keyText.candidates must be an array",
+                    )
+                if (array.length() == 0) {
                     throw IllegalArgumentException(
-                        "vendors[$index].routes.$keyText needs action or component",
+                        "vendors[$index].routes.$keyText.candidates must not be empty",
                     )
                 }
-                if (component.isNotEmpty()) {
-                    if (routeJson.has("package")) {
-                        throw IllegalArgumentException(
-                            "vendors[$index].routes.$keyText.package is not valid with component",
+                val candidates = ArrayList<VendorRoute>(array.length())
+                for (candidateIndex in 0 until array.length()) {
+                    val candidate = array.optJSONObject(candidateIndex)
+                        ?: throw IllegalArgumentException(
+                            "vendors[$index].routes.$keyText.candidates[$candidateIndex] " +
+                                "is not an object",
                         )
-                    }
-                    // Pure string validation: the catalog also parses in local unit tests, where
-                    // framework methods are stubs. The probe re-parses at runtime with
-                    // ComponentName and reports the route unavailable if it fails there.
-                    val slash = component.indexOf('/')
-                    if (slash <= 0 || slash == component.length - 1 ||
-                        component.indexOf('/', slash + 1) >= 0
-                    ) {
-                        throw IllegalArgumentException(
-                            "vendors[$index].routes.$keyText.component is not package/class",
-                        )
-                    }
-                }
-                val packageName = if (routeJson.has("package")) {
-                    val raw = routeJson.opt("package")
-                    if (raw !is String || raw.trim().isEmpty()) {
-                        throw IllegalArgumentException(
-                            "vendors[$index].routes.$keyText.package must be a non-empty string",
-                        )
-                    }
-                    raw.trim()
-                } else {
-                    null
-                }
-                val category = routeJson.optionalNonEmptyString(
-                    "category",
-                    "vendors[$index].routes.$keyText",
-                )
-                if (category != null && action.isEmpty()) {
-                    throw IllegalArgumentException(
-                        "vendors[$index].routes.$keyText.category is only valid with action",
+                    candidates.add(
+                        parseCandidate(
+                            candidate,
+                            "vendors[$index].routes.$keyText.candidates[$candidateIndex]",
+                        ),
                     )
                 }
-                routes[key] = VendorRoute(
-                    action = action.ifEmpty { null },
-                    packageName = packageName,
-                    component = component.ifEmpty { null },
-                    category = category,
-                )
+                routes[key] = candidates
             }
             return routes
+        }
+
+        private fun parseCandidate(json: JSONObject, context: String): VendorRoute {
+            json.rejectUnknownKeys(context, CANDIDATE_KEYS)
+            val action = json.optString("action", "").trim()
+            val component = json.optString("component", "").trim()
+            if (action.isEmpty() && component.isEmpty()) {
+                throw IllegalArgumentException("$context needs action or component")
+            }
+            if (component.isNotEmpty()) {
+                if (json.has("package")) {
+                    throw IllegalArgumentException("$context.package is not valid with component")
+                }
+                // Pure string validation: the catalog also parses in local unit tests, where
+                // framework methods are stubs. The probe re-parses at runtime with ComponentName
+                // and reports the route unavailable if it fails there.
+                val slash = component.indexOf('/')
+                if (slash <= 0 || slash == component.length - 1 ||
+                    component.indexOf('/', slash + 1) >= 0
+                ) {
+                    throw IllegalArgumentException("$context.component is not package/class")
+                }
+            }
+            val packageName = if (json.has("package")) {
+                val raw = json.opt("package")
+                if (raw !is String || raw.trim().isEmpty()) {
+                    throw IllegalArgumentException("$context.package must be a non-empty string")
+                }
+                raw.trim()
+            } else {
+                null
+            }
+            val category = json.optionalNonEmptyString("category", context)
+            if (category != null && action.isEmpty()) {
+                throw IllegalArgumentException("$context.category is only valid with action")
+            }
+            val query = json.optionalNonEmptyString("query", context)
+            if (query != null && action.isEmpty()) {
+                throw IllegalArgumentException("$context.query is only valid with action")
+            }
+            val data = json.optionalNonEmptyString("data", context)
+            val extras = parseExtras(json.optJSONObject("extras"), "$context.extras")
+            return VendorRoute(
+                action = action.ifEmpty { null },
+                packageName = packageName,
+                component = component.ifEmpty { null },
+                category = category,
+                query = query,
+                data = data,
+                extras = extras,
+                os = parseOs(json.optJSONObject("os"), "$context.os"),
+            )
+        }
+
+        private fun parseExtras(json: JSONObject?, context: String): Map<String, String> {
+            if (json == null) return emptyMap()
+            val extras = LinkedHashMap<String, String>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (key.trim().isEmpty()) {
+                    throw IllegalArgumentException("$context has an empty key")
+                }
+                val raw = json.opt(key)
+                if (raw !is String || raw.isEmpty()) {
+                    throw IllegalArgumentException("$context.$key must be a non-empty string")
+                }
+                extras[key] = raw
+            }
+            return extras
+        }
+
+        private fun parseOs(json: JSONObject?, context: String): VendorOsCondition? {
+            if (json == null) return null
+            json.rejectUnknownKeys(context, OS_KEYS)
+            if (json.length() == 0) {
+                throw IllegalArgumentException("$context must not be empty")
+            }
+            val families = when (val raw = json.opt("family")) {
+                null -> emptySet()
+                is String -> setOf(raw.trim())
+                is JSONArray -> parseStringSet(raw, "$context.family")
+                else -> throw IllegalArgumentException(
+                    "$context.family must be a string or an array of strings",
+                )
+            }
+            val majorMin = json.optionalInt("majorMin", context)
+            val majorMax = json.optionalInt("majorMax", context)
+            if (majorMin != null && majorMax != null && majorMin > majorMax) {
+                throw IllegalArgumentException("$context.majorMin must not exceed majorMax")
+            }
+            return VendorOsCondition(families, majorMin, majorMax)
         }
 
         private fun parseFlags(json: JSONObject?, index: Int): VendorFlags {
             if (json == null) return VendorFlags()
             json.rejectUnknownKeys("vendors[$index].flags", FLAG_KEYS)
             var resetsAccessibilityOnBoot: Boolean? = null
-            var requiresBackgroundPopup: Boolean? = null
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -191,13 +281,63 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
                 }
                 when (key) {
                     "resetsAccessibilityOnBoot" -> resetsAccessibilityOnBoot = raw
-                    "requiresBackgroundPopup" -> requiresBackgroundPopup = raw
                     else -> throw IllegalArgumentException(
                         "vendors[$index].flags has unknown key '$key'",
                     )
                 }
             }
-            return VendorFlags(resetsAccessibilityOnBoot, requiresBackgroundPopup)
+            return VendorFlags(resetsAccessibilityOnBoot)
+        }
+
+        private fun parseBackgroundPopup(json: JSONObject?, context: String): VendorBackgroundPopup {
+            val item = json ?: throw IllegalArgumentException("$context must be an object")
+            item.rejectUnknownKeys(context, POPUP_KEYS)
+            val requiredText = item.requireNonEmptyString("required", context)
+            val required = BackgroundPopupRequirement.fromId(requiredText)
+                ?: throw IllegalArgumentException(
+                    "$context.required has unknown value '$requiredText'",
+                )
+            val permission = item.optionalNonEmptyString("permission", context)
+            val verifiedOn = parseStringList(item.optJSONArray("verifiedOn"), "$context.verifiedOn")
+            val manual = parseManual(item.optJSONArray("manual"), "$context.manual")
+            return VendorBackgroundPopup(required, permission, verifiedOn, manual)
+        }
+
+        private fun parseManual(json: JSONArray?, context: String): List<VendorManualStep> {
+            if (json == null) return emptyList()
+            val steps = ArrayList<VendorManualStep>(json.length())
+            val seen = HashSet<String>()
+            for (index in 0 until json.length()) {
+                when (val raw = json.opt(index)) {
+                    is String -> {
+                        val text = raw.trim()
+                        if (text.isEmpty()) {
+                            throw IllegalArgumentException("$context[$index] must not be empty")
+                        }
+                        if (!seen.add(text)) {
+                            throw IllegalArgumentException("$context repeats '$text'")
+                        }
+                        steps.add(VendorManualStep(text))
+                    }
+                    is JSONObject -> {
+                        raw.rejectUnknownKeys("$context[$index]", MANUAL_STEP_KEYS)
+                        val text = raw.requireNonEmptyString("text", "$context[$index]")
+                        if (!seen.add(text)) {
+                            throw IllegalArgumentException("$context repeats '$text'")
+                        }
+                        steps.add(
+                            VendorManualStep(
+                                text,
+                                parseOs(raw.optJSONObject("os"), "$context[$index].os"),
+                            ),
+                        )
+                    }
+                    else -> throw IllegalArgumentException(
+                        "$context[$index] must be a string or an object",
+                    )
+                }
+            }
+            return steps
         }
 
         private fun parsePowerSave(json: JSONObject?, index: Int): VendorPowerSave {
@@ -283,9 +423,6 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
             )
         }
 
-        private fun parseManual(json: JSONArray?, index: Int): List<String> =
-            parseStringList(json, "vendors[$index].manual")
-
         private fun parseStringList(json: JSONArray?, context: String): List<String> {
             if (json == null) return emptyList()
             val values = ArrayList<String>(json.length())
@@ -329,20 +466,31 @@ class VendorCatalog private constructor(private val profiles: List<VendorProfile
             return raw.trim()
         }
 
+        private fun JSONObject.optionalInt(key: String, context: String): Int? {
+            if (!has(key)) return null
+            val raw = opt(key)
+            if (raw !is Int) {
+                throw IllegalArgumentException("$context.$key must be an integer")
+            }
+            return raw
+        }
+
         private fun JSONObject.requireStringSet(key: String, context: String): Set<String> {
             val array = optJSONArray(key)
                 ?: throw IllegalArgumentException("$context.$key must be an array")
+            return parseStringSet(array, "$context.$key")
+        }
+
+        private fun parseStringSet(array: JSONArray, context: String): Set<String> {
             val values = LinkedHashSet<String>()
             for (index in 0 until array.length()) {
                 val raw = array.opt(index)
                 if (raw !is String || raw.trim().isEmpty()) {
-                    throw IllegalArgumentException(
-                        "$context.$key[$index] must be a non-empty string",
-                    )
+                    throw IllegalArgumentException("$context[$index] must be a non-empty string")
                 }
-                val value = raw.trim().lowercase()
+                val value = raw.trim()
                 if (!values.add(value)) {
-                    throw IllegalArgumentException("$context.$key repeats '$value'")
+                    throw IllegalArgumentException("$context repeats '$value'")
                 }
             }
             return values

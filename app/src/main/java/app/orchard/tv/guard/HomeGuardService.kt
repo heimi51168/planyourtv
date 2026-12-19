@@ -43,6 +43,7 @@ import app.orchard.tv.system.DeviceProfile
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.SystemProbe
 import app.orchard.tv.policy.PolicyProduct
+import app.orchard.tv.policy.esc.EscKeyFilter
 import com.planyourtv.runtime.LockLaunchPermit
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyCountdownOverlay
@@ -1796,8 +1797,18 @@ class HomeGuardService : AccessibilityService() {
         // held volume key still repeating, so the filter never came on (issue #1462).
         val homeWanted = wanted && (!isDefaultHome() || defaultHomeNeedsHomeFilter || always)
         val cecWanted = !screenOff && !mouseHang && CecHome.active(this, lastWindow?.first)
-        filteringForCecOnly = cecWanted && !homeWanted
-        var want = if (homeWanted || cecWanted) info.flags or flag else info.flags and flag.inv()
+        // Product hook: with a typing keyboard attached, Escape has to reach this service even
+        // where Home does not — EscKeyFilter (the merge playbook allows exactly this reading).
+        // It keeps the VIDAA, mouse and unlock valves. A gamepad holds it back only on Xiaomi's
+        // input stack, where filtering a pad hung system_server (#774): a TV remote that lists
+        // SOURCE_GAMEPAD (common on boxes) counts as one here, and stopping Escape for it would
+        // leave Esc dead in every third-party app (HK1RBOX-X50 smoke, 2026-12-17). The old
+        // separate Esc service filtered regardless of a gamepad; this must not be stricter.
+        val escWanted = !keysPassThrough && !screenOff && !mouseHang && !(padGameNow && xiaomiInput) &&
+            GuardSetup.isUserUnlocked(this) && EscKeyFilter.wanted(this)
+        // With Escape the only key the product takes, volume and the rest stay the firmware's.
+        filteringForCecOnly = !homeWanted && (cecWanted || escWanted)
+        var want = if (homeWanted || cecWanted || escWanted) info.flags or flag else info.flags and flag.inv()
         if (GuardSetup.isUserUnlocked(this) && DeviceProfile.current(this).neverFilterKeys) want = want and flag.inv()
         if (keyFilterRival) want = want and AccessibilityServiceInfo.DEFAULT.inv()
         if (want == info.flags) return
@@ -1928,6 +1939,9 @@ class HomeGuardService : AccessibilityService() {
         if (ProductTraits.isPhone) return false
         keySeen = true
         if (!GuardSetup.isUserUnlocked(this)) return false
+        // Product hook: a keyboard's Escape as the remote's Back (EscKeyFilter). The merge
+        // playbook allows this one call and nothing else product-owned in this file.
+        if (EscKeyFilter.onKeyEvent(this, event)) return true
         if (event.keyCode in VOLUME_KEYS) {
             // A volume press may show the system volume panel; its window can look like an app
             // to the take-over paths. Keep those quiet for a moment (VOLUME_QUIET_MS).
@@ -2825,7 +2839,22 @@ class HomeGuardService : AccessibilityService() {
             Log.i(TAG, "quick standby; leaving Home alone")
             return
         }
+        // PHONE-SEAM: with the shell as the system Home, the accessibility Home action re-opens
+        // it without an activity start from the background. Several ROMs drop that start unless
+        // their pop-up switch is on, so this path is the one that always works.
+        if (ProductTraits.isPhone && !woke && !reopenBoot && isDefaultHome() &&
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        ) {
+            broughtBackAt = SystemClock.uptimeMillis()
+            Log.i(TAG, "Home role; brought the shell back through the accessibility Home action")
+            return
+        }
         broughtBackAt = SystemClock.uptimeMillis()
+        if (ProductTraits.isPhone && !aerialResumed) {
+            // The start may be dropped silently; the next resume (or its absence) is the only
+            // evidence the status page can report.
+            KeepAlive.noteBringBackAttempt(this)
+        }
         runCatching {
             val intent = MainActivity.bringBackIntent(this).putExtra(MainActivity.EXTRA_WOKE, woke)
                 .putExtra(MainActivity.EXTRA_REOPEN_BOOT, reopenBoot)

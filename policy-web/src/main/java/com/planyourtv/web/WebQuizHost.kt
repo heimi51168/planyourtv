@@ -44,6 +44,14 @@ interface WebQuizHost {
     /** Whether the shell has a configured DeepSeek speech credential. */
     fun quizDeepSeekTtsAvailable(): Boolean
 
+    /**
+     * Whether this shell can read local quiz text with the phone's own system
+     * speech engine ("built-in" source). Only phone shells with an installed
+     * engine offer it; TV shells keep the default refusal so the source is
+     * neither shown nor savable there.
+     */
+    fun quizBuiltinTtsAvailable(context: Context): Boolean = false
+
     /** Plays one preview utterance through the shell's audio pipeline. */
     fun previewQuizSpeech(context: Context, source: QuizSpeechSource, voiceId: String)
 

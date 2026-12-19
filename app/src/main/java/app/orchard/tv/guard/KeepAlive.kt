@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.owner.OwnerStatus
 import app.orchard.tv.system.DiagLog
 
@@ -18,6 +19,58 @@ import app.orchard.tv.system.DiagLog
  * reliable way, so they live in the vendor catalog's settings routes instead.
  */
 object KeepAlive {
+    private const val PREFS = "guard_keepalive"
+    private const val KEY_BRING_BACK_ATTEMPT_AT = "bringBack.attemptAt"
+    private const val KEY_BRING_BACK_SUCCESS_AT = "bringBack.successAt"
+
+    /** A resume this soon after an attempt is that attempt succeeding; later ones are manual. */
+    private const val BRING_BACK_GRACE_MS = 10_000L
+
+    /** Older evidence is no longer attributed; the row must not stay yellow forever. */
+    private const val BRING_BACK_EVIDENCE_MS = 24 * 60 * 60_000L
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * PHONE-SEAM: the guard just asked Android to open the shell from the background.
+     *
+     * On several ROMs that start is dropped without an exception when the vendor pop-up switch
+     * is off. Recording the attempt is the only way to report that honestly: the switch itself
+     * has no readable state on those vendors.
+     */
+    fun noteBringBackAttempt(context: Context) {
+        if (!ProductTraits.isPhone) return
+        prefs(context).edit()
+            .putLong(KEY_BRING_BACK_ATTEMPT_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Called from every resume; a resume inside [BRING_BACK_GRACE_MS] marks the attempt good. */
+    fun noteForeground(context: Context) {
+        if (!ProductTraits.isPhone) return
+        val prefs = prefs(context)
+        val attempt = prefs.getLong(KEY_BRING_BACK_ATTEMPT_AT, 0L)
+        if (attempt == 0L) return
+        val now = System.currentTimeMillis()
+        if (now >= attempt && now - attempt <= BRING_BACK_GRACE_MS) {
+            prefs.edit().putLong(KEY_BRING_BACK_SUCCESS_AT, now).apply()
+        }
+    }
+
+    /**
+     * True when the latest bring-back attempt was followed by no resume: the system dropped the
+     * start. Null until the guard has tried at least once, and false once the evidence is a day
+     * old so a single failure does not stay on the page forever.
+     */
+    fun bringBackBlocked(context: Context): Boolean? {
+        if (!ProductTraits.isPhone) return null
+        val prefs = prefs(context)
+        val attempt = prefs.getLong(KEY_BRING_BACK_ATTEMPT_AT, 0L)
+        if (attempt == 0L) return null
+        if (System.currentTimeMillis() - attempt > BRING_BACK_EVIDENCE_MS) return false
+        return attempt > prefs.getLong(KEY_BRING_BACK_SUCCESS_AT, 0L)
+    }
     /** Before Android 13 a foreground service needs no notification permission. */
     fun notificationsGranted(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||

@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="guard_name">PlanYourTV Home Guard</string>
-    <string name="guard_description">Оставляет PlanYourTV главным экраном на телевизорах, где его нельзя сменить. Не читает содержимое экрана.</string>
-    <string name="esc_back_name">PlanYourTV: Back с клавиатуры</string>
-    <string name="esc_back_description">Превращает Escape на клавиатуре в кнопку «Назад» пульта в других приложениях. Не читает содержимое экрана.</string>
+    <string name="guard_description">Оставляет PlanYourTV главным экраном на телевизорах, где его нельзя сменить, и превращает Escape на клавиатуре в кнопку «Назад» пульта в других приложениях. Не читает содержимое экрана.</string>
     <string name="guard_channel_name">Состояние защиты</string>
     <string name="guard_channel_description">Показывает, что защита рабочего стола работает в фоне.</string>
     <string name="guard_notification_title">Защита PlanYourTV работает</string>
@@ -155,6 +153,16 @@
     <string name="cc_status_autostart_hint">Чтобы защита сохранялась после перезагрузки, разрешите автозапуск этого приложения в настройках системы и отключите оптимизацию батареи.</string>
     <string name="cc_status_autostart_open">Настройки автозапуска</string>
     <string name="cc_status_autostart_failed">Не удалось прочитать настройки автозапуска этого телефона; включите их вручную в настройках системы.</string>
+    <string name="cc_status_autostart_guide">Как должно выглядеть после настройки (нажмите, чтобы увеличить)</string>
+    <string name="cc_status_autostart_guide_open">Сначала нажмите «Управление автозапуском»</string>
+    <string name="cc_status_autostart_guide_manual">Выберите PlanYourTV и настройте, как на рисунке</string>
+    <string name="cc_status_autostart_guide_power">Сначала нажмите «Энергопотребление»</string>
+    <string name="cc_status_autostart_guide_allow_background">Выберите «Разрешить любую фоновую активность», затем «Разрешить»</string>
+    <string name="cc_status_autostart_guide_switch">Включите переключатель рядом с PlanYourTV; должны появиться «Запуск при загрузке» и «Запуск в фоне»</string>
+    <string name="cc_status_autostart_guide_autostart_switch">Включите переключатель рядом с «Автозапуск»</string>
+    <string name="cc_status_popup_guide_other">Сначала нажмите «Другие разрешения»</string>
+    <string name="cc_status_popup_guide_item">Нажмите «Фоновое всплывающее окно»</string>
+    <string name="cc_status_popup_guide_allow">Выберите «Всегда разрешать»</string>
     <string name="cc_status_group_home">Рабочий стол и перезапуск</string>
     <string name="cc_status_group_permissions">Разрешения</string>
     <string name="cc_status_group_extra">Дополнительная защита</string>
@@ -193,6 +201,25 @@
     <string name="cc_status_background_popup_hint">Некоторые телефоны не дают фоновым приложениям открывать защиту. Разрешите PlanYourTV всплывать в фоне в настройках системы.</string>
     <string name="cc_status_background_popup_open">Настройки фоновых окон</string>
     <string name="cc_status_background_popup_query">Всплывающие окна в фоне</string>
+    <string name="cc_status_group_keepalive">Работа в фоне</string>
+    <string name="cc_status_keepalive_hint">Эти переключатели управляются системой. Включите их по шагам ниже.</string>
+    <string name="cc_status_go_settings">Открыть настройки</string>
+    <string name="cc_status_needs_confirm">Проверить</string>
+    <string name="cc_status_autostart">Автозапуск</string>
+    <string name="cc_status_background_popup">Фоновые всплывающие окна</string>
+    <string name="cc_status_background_popup_on">Включено</string>
+    <string name="cc_status_background_popup_off">Выключено</string>
+    <string name="cc_status_background_popup_not_needed">Не требуется</string>
+    <string name="cc_status_background_popup_unreadable">Не читается</string>
+    <string name="cc_status_keepalive_steps">Как включить</string>
+    <string name="cc_status_selftest">Запустить самопроверку</string>
+    <string name="cc_status_selftest_note">Приложение на короткое время уйдёт в фон и попытается вернуться.</string>
+    <string name="cc_status_selftest_ok">Последняя самопроверка: возврат из фона работает (%1$s)</string>
+    <string name="cc_status_selftest_failed">Последняя самопроверка: возврат из фона не сработал (%1$s). Разрешите фоновые всплывающие окна и повторите.</string>
+    <string name="cc_status_selftest_notify_title">Самопроверка возврата из фона не пройдена</string>
+    <string name="cc_status_selftest_notify_text">Разрешите PlanYourTV всплывать в фоне в настройках системы и повторите проверку.</string>
+    <string name="cc_status_bringback_blocked">Защита недавно не смогла вернуться из фона. Проверьте, что фоновые всплывающие окна разрешены.</string>
+    <string name="guard_selftest_channel_name">Проверка возврата из фона</string>
     <string name="cc_status_navigation">Навигация экранными кнопками</string>
     <string name="cc_status_navigation_two_button">Выкл. (навигация двумя кнопками)</string>
     <string name="cc_status_navigation_gesture">Выкл. (жестовая навигация)</string>

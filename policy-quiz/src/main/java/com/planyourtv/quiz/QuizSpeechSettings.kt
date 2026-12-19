@@ -3,9 +3,15 @@ package com.planyourtv.quiz
 import org.json.JSONObject
 import java.util.Locale
 
-/** Local quiz voice source. The cloud QB bank does not use this choice. */
+/**
+ * Local quiz voice source. The cloud QB bank does not use this choice.
+ * [BUILTIN] reads with the phone's own system speech engine and is offered by
+ * phone builds only; the TV app never makes it selectable. It sits after Bing
+ * in the parent page's source order.
+ */
 enum class QuizSpeechSource(val wire: String) {
     BING("bing"),
+    BUILTIN("builtin"),
     DEEPSEEK("deepseek");
 
     companion object {
@@ -66,13 +72,21 @@ data class QuizSpeechSettings(
      * The source a local reading must use, or null when it has to stay silent.
      *
      * Every local page resolves the source here: the explicit Bing choice always
-     * plays, DeepSeek plays only while its key and official host are available,
-     * and an unavailable DeepSeek choice never falls back to another provider.
-     * Question, answer, read-aloud and dictation clips all share this rule; the
-     * cloud branches above do not consult it.
+     * plays, the built-in phone voice plays only when this build offers it (the
+     * phone shell with a system speech engine), DeepSeek plays only while its
+     * key and official host are available, and an unavailable choice never
+     * falls back to another provider. The built-in source exists only after the
+     * parent selects and saves it; it is never an automatic fallback for Bing
+     * or DeepSeek. Question, answer, read-aloud and dictation clips all share
+     * this rule; the cloud branches above do not consult it.
      */
-    fun localPlaybackSource(deepSeekAvailable: Boolean): QuizSpeechSource? = when (source) {
+    fun localPlaybackSource(
+        deepSeekAvailable: Boolean,
+        builtinAvailable: Boolean,
+    ): QuizSpeechSource? = when (source) {
         QuizSpeechSource.BING -> QuizSpeechSource.BING
+        QuizSpeechSource.BUILTIN ->
+            QuizSpeechSource.BUILTIN.takeIf { builtinAvailable }
         QuizSpeechSource.DEEPSEEK ->
             QuizSpeechSource.DEEPSEEK.takeIf { deepSeekAvailable }
     }

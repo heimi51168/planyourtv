@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="guard_name">PlanYourTV 桌面守护</string>
-    <string name="guard_description">在不允许更换桌面的电视上，让 PlanYourTV 保持为主屏幕。不会读取任何屏幕内容。</string>
-    <string name="esc_back_name">PlanYourTV 键盘返回键</string>
-    <string name="esc_back_description">在其他应用中把键盘的 Esc 键当作遥控器的返回键。不会读取任何屏幕内容。</string>
+    <string name="guard_description">在不允许更换桌面的电视上，让 PlanYourTV 保持为主屏幕，并在其他应用中把键盘的 Esc 键当作遥控器的返回键。不会读取任何屏幕内容。</string>
     <string name="guard_channel_name">守护运行状态</string>
     <string name="guard_channel_description">显示桌面守护正在后台运行。</string>
     <string name="guard_notification_title">PlanYourTV 桌面守护运行中</string>
@@ -156,6 +154,16 @@
     <string name="cc_status_autostart_hint">重启后要保留守护，请在系统设置中允许本应用自启动，并关闭电池优化。</string>
     <string name="cc_status_autostart_open">自启动设置</string>
     <string name="cc_status_autostart_failed">读取本机自启动配置失败，请在系统设置中手动开启。</string>
+    <string name="cc_status_autostart_guide">设置完成后的样子（点按放大）</string>
+    <string name="cc_status_autostart_guide_open">先点击「应用启动管理」</string>
+    <string name="cc_status_autostart_guide_manual">选择 PlanYourTV，设置成如图的状态即可</string>
+    <string name="cc_status_autostart_guide_power">先点击「耗电管理」</string>
+    <string name="cc_status_autostart_guide_allow_background">选择「完全允许后台行为」，再点「允许」</string>
+    <string name="cc_status_autostart_guide_switch">打开 PlanYourTV 右侧的开关，显示「开机启动 后台启动」即可</string>
+    <string name="cc_status_autostart_guide_autostart_switch">打开「自启动」右侧的开关</string>
+    <string name="cc_status_popup_guide_other">先点击「其他权限」</string>
+    <string name="cc_status_popup_guide_item">点击「后台弹出界面」</string>
+    <string name="cc_status_popup_guide_allow">选择「始终允许」</string>
     <string name="cc_status_group_home">桌面与重启</string>
     <string name="cc_status_group_permissions">权限</string>
     <string name="cc_status_group_extra">增强保护</string>
@@ -194,6 +202,25 @@
     <string name="cc_status_background_popup_hint">部分手机会阻止后台应用拉起守护，请在系统设置中允许 PlanYourTV 后台弹出界面。</string>
     <string name="cc_status_background_popup_open">后台弹出界面设置</string>
     <string name="cc_status_background_popup_query">后台弹出界面</string>
+    <string name="cc_status_group_keepalive">保活与后台运行</string>
+    <string name="cc_status_keepalive_hint">这些开关由系统管理，请按下面的路径手动开启。</string>
+    <string name="cc_status_go_settings">去设置</string>
+    <string name="cc_status_needs_confirm">需确认</string>
+    <string name="cc_status_autostart">自启动</string>
+    <string name="cc_status_background_popup">后台弹出界面</string>
+    <string name="cc_status_background_popup_on">已开启</string>
+    <string name="cc_status_background_popup_off">未开启</string>
+    <string name="cc_status_background_popup_not_needed">无需设置</string>
+    <string name="cc_status_background_popup_unreadable">无法读取</string>
+    <string name="cc_status_keepalive_steps">如何开启</string>
+    <string name="cc_status_selftest">运行自检</string>
+    <string name="cc_status_selftest_note">自检会暂时把应用切到后台再自动拉回，用来验证系统是否允许后台拉起。</string>
+    <string name="cc_status_selftest_ok">上次自检：后台拉起正常（%1$s）</string>
+    <string name="cc_status_selftest_failed">上次自检：后台拉起未生效（%1$s），请开启后台弹出界面后重试</string>
+    <string name="cc_status_selftest_notify_title">后台拉起自检未通过</string>
+    <string name="cc_status_selftest_notify_text">请在系统设置中允许 PlanYourTV 后台弹出界面，然后重新自检。</string>
+    <string name="cc_status_bringback_blocked">最近一次后台拉回未生效，请确认「后台弹出界面」已开启。</string>
+    <string name="guard_selftest_channel_name">后台拉起自检</string>
     <string name="cc_status_navigation">虚拟按键导航</string>
     <string name="cc_status_navigation_two_button">未开启（双按键导航）</string>
     <string name="cc_status_navigation_gesture">未开启（手势导航）</string>

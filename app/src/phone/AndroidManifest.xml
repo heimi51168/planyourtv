@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Asked on the status page; the app never requests it as a dialog. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Huawei exposes the per-app "background pop-ups" switch as this vendor permission. It is
+         user-granted from the app's 其他权限 page (HarmonyOS 4.2 / device 52); declaring it lets
+         the system list this app there and lets the status page read the grant. Other ROMs do not
+         define it, and an unknown permission is ignored. -->
+    <uses-permission android:name="com.huawei.permission.POPUP_BACKGROUND_WINDOW" />
     <!-- English read-aloud questions record one clip locally and score it; the TV shells never ask. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

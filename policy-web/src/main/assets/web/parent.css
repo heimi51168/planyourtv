@@ -364,6 +364,18 @@ body.parent-open .modal-root { z-index: 80; }
 
 .parent-card + .parent-card { margin-top: 10px; }
 
+/* The feedback entry tops the system page (above the family group): accent-tinted
+   and haloed so it is found at a glance when something is wrong. Geometry stays
+   identical to an ordinary card so the row rhythm below is unchanged. */
+.parent-feedback-card {
+  margin-top: 8px;
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: linear-gradient(180deg, var(--accent-soft) 0, var(--surface) 82%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.parent-feedback-entry .parent-row-title { color: var(--accent); font-weight: 620; }
+.parent-feedback-entry .chevron { color: var(--accent); }
+
 /* The user tab edits one member while the TV may be running another. When a switch is
    possible, this card is the one action that makes the page editable, so it carries the
    only blue-tinted card on the screen. The halo and tint do not change the row geometry. */
@@ -2355,6 +2367,9 @@ body.parent-open .modal-root { z-index: 80; }
   border-radius: 12px;
   background: #fff;
 }
+
+/* 问题反馈页：二维码下方的提示居中，与卡片底部留白对齐（覆盖 .parent-hint 的默认边距）。 */
+.parent-feedback-note { text-align: center; margin: 0 14px 14px; }
 
 .parent-kv {
   display: flex;

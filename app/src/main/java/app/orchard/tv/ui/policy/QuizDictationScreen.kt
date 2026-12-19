@@ -802,6 +802,7 @@ internal fun QuizDictationQuestionPage(
 
         val failureHint = when (speechFailure) {
             QuizSpeechFailure.BING -> stringResource(R.string.policy_quiz_speech_bing_failed)
+            QuizSpeechFailure.BUILTIN -> stringResource(R.string.policy_quiz_speech_builtin_failed)
             QuizSpeechFailure.OTHER -> stringResource(R.string.policy_quiz_dictation_audio_failed)
             null -> null
         }

@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 2,
   "vendors": [
     {
       "id": "xiaomi",
@@ -7,12 +8,37 @@
         "brand": ["xiaomi", "redmi", "poco"]
       },
       "routes": {
+        "autostart": {
+          "candidates": [
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        },
+        "backgroundPopup": {
+          "candidates": [
+            { "action": "miui.intent.action.APP_PERM_EDITOR", "extras": { "extra_pkgname": "{package}" } },
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        },
         "accounts": {
-          "component": "com.xiaomi.account/com.xiaomi.account.ui.AccountSettingsActivity"
+          "candidates": [
+            { "component": "com.xiaomi.account/com.xiaomi.account.ui.AccountSettingsActivity" }
+          ]
         }
       },
       "flags": {},
-      "manual": [],
+      "manual": [
+        "应用信息 →「权限相关」→ 打开「自启动」开关（开关变蓝即开启）"
+      ],
+      "backgroundPopup": {
+        "required": "yes",
+        "verifiedOn": [
+          "23046RP50C / HyperOS 3.0.7（10 号机；miui.intent.action.APP_PERM_EDITOR 直达权限管理页，其他权限 → 后台弹出界面 → 始终允许）"
+        ],
+        "manual": [
+          "「其他权限」→「后台弹出界面」→ 选择「始终允许」",
+          "找不到时在设置顶部搜索「后台弹出」"
+        ]
+      },
       "powerSave": {
         "support": "unsupported",
         "packages": [],
@@ -29,19 +55,50 @@
       },
       "routes": {
         "autostart": {
-          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+          "candidates": [
+            { "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity" }
+          ]
         },
         "backgroundPopup": {
-          "action": "android.settings.APP_SEARCH_SETTINGS",
-          "package": "com.android.settings"
+          "candidates": [
+            {
+              "action": "android.settings.APP_SEARCH_SETTINGS",
+              "package": "com.android.settings",
+              "query": "后台弹出界面",
+              "os": {"family": ["MagicOS"], "majorMin": 10}
+            },
+            {
+              "action": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+              "data": "package:{package}"
+            },
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
         },
         "accounts": {
-          "action": "com.hihonor.id.ACTION_MAIN_SETTINGS",
-          "component": "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"
+          "candidates": [
+            {
+              "action": "com.hihonor.id.ACTION_MAIN_SETTINGS",
+              "component": "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"
+            }
+          ]
         }
       },
       "flags": {},
-      "manual": [],
+      "manual": [
+        "手机管家 → 应用启动管理 → PlanYourTV → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动"
+      ],
+      "backgroundPopup": {
+        "required": "yes",
+        "verifiedOn": [
+          "NDL-W09 / MagicOS 10（自启动页与设置搜索）",
+          "CLK-AN00 / MagicOS 8.0 / Android 14（显示在其他应用的上层实测：开→自检通过，关→被拦截；应用启动管理与电池白名单不能放行）"
+        ],
+        "manual": [
+          "MagicOS 8：打开「显示在其他应用的上层」→ PlanYourTV → 允许",
+          "MagicOS 10：设置中搜索「后台弹出界面」→ PlanYourTV → 允许",
+          "搜不到时：设置 → 应用 → 权限管理 → 右上角菜单 → 关闭「权限精简显示」，再搜索该项"
+        ]
+      },
       "powerSave": {
         "support": "unsupported",
         "packages": [],
@@ -56,9 +113,31 @@
         "manufacturer": ["huawei"],
         "brand": ["huawei"]
       },
-      "routes": {},
+      "routes": {
+        "autostart": {
+          "candidates": [
+            { "component": "com.huawei.systemmanager/com.huawei.systemmanager.mainscreen.MainScreenActivity" }
+          ]
+        },
+        "backgroundPopup": {
+          "candidates": [
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        }
+      },
       "flags": {},
-      "manual": [],
+      "manual": [
+        "打开手机管家 → 应用启动管理 → PlanYourTV → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动"
+      ],
+      "backgroundPopup": {
+        "required": "yes",
+        "permission": "com.huawei.permission.POPUP_BACKGROUND_WINDOW",
+        "verifiedOn": ["ELS-AN00 / HarmonyOS 4.2（52 号机实测）"],
+        "manual": [
+          "设置 → 应用 → 应用管理 → PlanYourTV → 其他权限 → 后台弹窗 → 允许",
+          "「其他权限」里没有该项时，在设置顶部搜索「后台弹窗」"
+        ]
+      },
       "powerSave": {
         "support": "unsupported",
         "packages": [],
@@ -74,14 +153,42 @@
         "brand": ["oppo", "realme", "oneplus"]
       },
       "routes": {
+        "autostart": {
+          "candidates": [
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        },
+        "backgroundPopup": {
+          "candidates": [
+            {
+              "action": "android.settings.APP_SEARCH_SETTINGS",
+              "query": "后台弹出界面"
+            },
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        },
         "accounts": {
-          "action": "com.usercenter.action.activity.firstin",
-          "category": "android.intent.category.DEFAULT",
-          "component": "com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"
+          "candidates": [
+            {
+              "action": "com.usercenter.action.activity.firstin",
+              "category": "android.intent.category.DEFAULT",
+              "component": "com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"
+            }
+          ]
         }
       },
       "flags": {},
-      "manual": [],
+      "manual": [
+        "应用详情 → 耗电管理 → 选择「完全允许后台行为」→ 确认「允许」"
+      ],
+      "backgroundPopup": {
+        "required": "yes",
+        "verifiedOn": ["ColorOS 14（parent_control 用户实测，PlanYourTV 待复测）"],
+        "manual": [
+          "设置 → 应用 → 特殊应用权限 → 后台弹出界面 → PlanYourTV → 允许",
+          "找不到该项时在设置顶部搜索「后台弹出界面」；部分 ColorOS 版本没有这个开关，说明系统未限制"
+        ]
+      },
       "powerSave": {
         "support": "unsupported",
         "packages": [],
@@ -100,19 +207,43 @@
       },
       "routes": {
         "autostart": {
-          "action": "com.iqoo.secure.BGSTARTUPMANAGER",
-          "package": "com.vivo.permissionmanager"
+          "candidates": [
+            {
+              "action": "com.iqoo.secure.BGSTARTUPMANAGER",
+              "package": "com.vivo.permissionmanager"
+            },
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
         },
-        "battery": {
-          "action": "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
-          "package": "com.android.settings"
+        "backgroundPopup": {
+          "candidates": [
+            {
+              "action": "com.iqoo.secure.PERMISSION_MANAGER",
+              "package": "com.vivo.permissionmanager"
+            },
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
         },
         "accounts": {
-          "component": "com.bbk.account/com.bbk.account.activity.AccountMainActivity"
+          "candidates": [
+            { "component": "com.bbk.account/com.bbk.account.activity.AccountMainActivity" }
+          ]
         }
       },
       "flags": {},
-      "manual": [],
+      "manual": [
+        "自启动管理 → 搜索「PlanYourTV」→ 打开右侧开关（显示「开机启动 后台启动」）"
+      ],
+      "backgroundPopup": {
+        "required": "yes",
+        "verifiedOn": [
+          "V2162A / OriginOS 4（Funtouch 14.1）/ Android 14（53 号机实测：开启时自检可拉回，关闭时被拦截）"
+        ],
+        "manual": [
+          "设置 → 应用与权限 → 权限管理 → 权限 → 后台弹出界面 → PlanYourTV → 允许",
+          "或：应用信息 → 权限 → 所有权限 → 后台弹出界面"
+        ]
+      },
       "powerSave": {
         "support": "candidate",
         "packages": ["com.bbk.SuperPowerSave"],
@@ -128,12 +259,34 @@
         "brand": ["lenovo"]
       },
       "routes": {
+        "autostart": {
+          "candidates": [
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        },
+        "backgroundPopup": {
+          "candidates": [
+            { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+          ]
+        },
         "accounts": {
-          "component": "com.lenovo.lsf/com.lenovo.lsf.lenovoid.ui.AccountSettingActivity"
+          "candidates": [
+            { "component": "com.lenovo.lsf/com.lenovo.lsf.lenovoid.ui.AccountSettingActivity" }
+          ]
         }
       },
       "flags": {},
-      "manual": [],
+      "manual": [
+        "设置 → 应用管理 → PlanYourTV → 自启动 → 允许"
+      ],
+      "backgroundPopup": {
+        "required": "unknown",
+        "verifiedOn": [],
+        "manual": [
+          "设置 → 应用管理 → PlanYourTV → 权限 → 后台弹出界面 → 允许",
+          "ZUI 若没有「后台弹出界面」这一项，说明系统未限制后台拉起"
+        ]
+      },
       "powerSave": {
         "support": "unsupported",
         "packages": [],
@@ -151,6 +304,13 @@
       "routes": {},
       "flags": {},
       "manual": [],
+      "backgroundPopup": {
+        "required": "no",
+        "verifiedOn": [],
+        "manual": [
+          "原生 Android 没有「后台弹出界面」开关；后台拉起由悬浮窗权限放行，请检查上面的「悬浮窗」一项。"
+        ]
+      },
       "powerSave": {
         "support": "unsupported",
         "packages": [],

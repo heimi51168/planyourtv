@@ -579,6 +579,7 @@
     <string name="policy_quiz_dictation_loading_audio">Загрузка аудио…</string>
     <string name="policy_quiz_dictation_audio_failed">Не удалось загрузить аудио. Повторите попытку.</string>
     <string name="policy_quiz_speech_bing_failed">Озвучка Bing не работает. Включите DeepSeek или удалённое управление.</string>
+    <string name="policy_quiz_speech_builtin_failed">Встроенная речь телефона не работает. Проверьте системный речевой движок.</string>
     <string name="policy_quiz_dictation_clear">Очистить</string>
     <string name="policy_quiz_dictation_submit">Ответить</string>
     <string name="policy_quiz_dictation_your_answer">Ваш ответ</string>

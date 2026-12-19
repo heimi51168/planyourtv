@@ -110,11 +110,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.orchard.tv.guard.GuardForegroundService
 import app.orchard.tv.guard.GuardHealth
+import app.orchard.tv.phone.compat.BackgroundPopupRequirement
+import app.orchard.tv.phone.compat.BackgroundPopupState
 import app.orchard.tv.phone.compat.PowerSaveGuard
 import app.orchard.tv.phone.compat.PowerSaveState
 import app.orchard.tv.phone.compat.RouteKey
 import app.orchard.tv.phone.compat.SettingsRoute
 import app.orchard.tv.phone.compat.VendorCatalog
+import app.orchard.tv.phone.compat.VendorDevice
 import app.orchard.tv.phone.compat.VendorProbe
 import app.orchard.tv.phone.compat.VendorProfile
 import app.orchard.tv.phone.nav.NavigationMode
@@ -1335,8 +1338,9 @@ internal fun recordAudioGranted(context: android.content.Context): Boolean =
 
 /**
  * App details is the route that can also recover a "don't ask again" grant on
- * every OEM. The row never requests the permission in place: the read-aloud
- * page owns its own rationale and request.
+ * every OEM. The status page asks the system in place first (the same
+ * rationale/request flow as the read-aloud page) and only falls back here when
+ * the system will no longer show its dialog.
  */
 internal fun appDetailsIntent(context: android.content.Context): Intent =
     Intent(
@@ -1355,13 +1359,13 @@ internal sealed interface PhoneVendorState {
         val profile: VendorProfile,
         val autostart: SettingsRoute,
         val backgroundPopup: SettingsRoute,
+        val backgroundPopupState: BackgroundPopupState,
+        val autostartSteps: List<String>,
+        val backgroundPopupSteps: List<String>,
     ) : PhoneVendorState
 }
 
 private const val AUTOSTART_TAG = "PhoneAutostart"
-
-/** String extra consumed by the Settings search page opened by `android.settings.APP_SEARCH_SETTINGS`. */
-private const val SEARCH_QUERY_EXTRA = "query"
 
 /**
  * PHONE-SEAM: a phone keeps the guard across restarts through the system's autostart switch,
@@ -1370,23 +1374,31 @@ private const val SEARCH_QUERY_EXTRA = "query"
  * is reported rather than shown as "no route".
  *
  * Background pop-ups are the second vendor switch that decides whether the guard can come back
- * on its own. Its flag is null until measured on a vendor, and only a measured false hides the
- * step; an unmeasured vendor keeps the row instead of assuming it is not needed.
+ * on its own. A vendor permission (Huawei) is read when the table names one; everything else
+ * stays confirm/unreadable instead of being guessed.
  */
 @Composable
-internal fun rememberPhoneVendorState(): PhoneVendorState {
+internal fun rememberPhoneVendorState(refreshKey: Int = 0): PhoneVendorState {
     val context = LocalContext.current
     var state by remember { mutableStateOf<PhoneVendorState>(PhoneVendorState.Loading) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshKey) {
         state = withContext(Dispatchers.IO) {
             try {
                 val catalog = VendorCatalog.load(context.assets)
                 val probe = VendorProbe(context, catalog)
-                val profile = probe.profileFor()
+                val device = VendorDevice.current()
+                val profile = probe.profileFor(device)
                 PhoneVendorState.Loaded(
                     profile = profile,
-                    autostart = probe.resolve(profile, RouteKey.AUTOSTART),
-                    backgroundPopup = probe.resolve(profile, RouteKey.BACKGROUND_POPUP),
+                    autostart = probe.resolve(profile, RouteKey.AUTOSTART, device),
+                    backgroundPopup = probe.resolve(profile, RouteKey.BACKGROUND_POPUP, device),
+                    backgroundPopupState = probe.backgroundPopupState(profile),
+                    autostartSteps = probe.manualSteps(profile, RouteKey.AUTOSTART, device),
+                    backgroundPopupSteps = probe.manualSteps(
+                        profile,
+                        RouteKey.BACKGROUND_POPUP,
+                        device,
+                    ),
                 )
             } catch (e: Exception) {
                 Log.e(AUTOSTART_TAG, "phone vendor catalog could not be read", e)
@@ -1414,7 +1426,8 @@ private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Inte
         )
         is PhoneVendorState.Loaded -> {
             VendorRouteRow(vm, onOpen, current.autostart, Glyph.Power, R.string.cc_status_autostart_open)
-            val popupShown = current.profile.flags.requiresBackgroundPopup != false
+            val popupShown =
+                current.profile.backgroundPopup.required != BackgroundPopupRequirement.NO
             if (popupShown) {
                 BasicText(
                     stringResource(R.string.cc_status_background_popup_hint),
@@ -1427,21 +1440,46 @@ private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Inte
                     current.backgroundPopup,
                     Glyph.Switches,
                     R.string.cc_status_background_popup_open,
-                    // Settings search is the only measured route to the background-popup switch
-                    // on Honor; its search box needs a query or it opens on an empty result page.
-                    searchQuery = stringResource(R.string.cc_status_background_popup_query),
+                )
+                val popupState = when (current.backgroundPopupState) {
+                    BackgroundPopupState.GRANTED ->
+                        stringResource(R.string.cc_status_background_popup_on)
+                    BackgroundPopupState.DENIED ->
+                        stringResource(R.string.cc_status_background_popup_off)
+                    BackgroundPopupState.NOT_REQUIRED ->
+                        stringResource(R.string.cc_status_background_popup_not_needed)
+                    BackgroundPopupState.UNKNOWN ->
+                        stringResource(
+                            if (current.profile.backgroundPopup.required ==
+                                BackgroundPopupRequirement.YES
+                            ) {
+                                R.string.cc_status_needs_confirm
+                            } else {
+                                R.string.cc_status_background_popup_unreadable
+                            },
+                        )
+                }
+                BasicText(
+                    popupState,
+                    style = Type.Caption,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                 )
             }
-            val needsManual = current.autostart is SettingsRoute.Unavailable ||
-                (popupShown && current.backgroundPopup is SettingsRoute.Unavailable)
-            if (needsManual) {
-                current.profile.manualSteps.forEach { step ->
-                    BasicText(
-                        step,
-                        style = Type.Caption,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                    )
-                }
+            val autostartManual = current.autostart is SettingsRoute.Unavailable
+            val popupManual = popupShown &&
+                (current.backgroundPopup is SettingsRoute.Unavailable ||
+                    current.backgroundPopupState == BackgroundPopupState.DENIED ||
+                    current.backgroundPopupState == BackgroundPopupState.UNKNOWN)
+            val steps = buildList {
+                if (autostartManual) addAll(current.autostartSteps)
+                if (popupManual) addAll(current.backgroundPopupSteps)
+            }.distinct()
+            steps.forEach { step ->
+                BasicText(
+                    step,
+                    style = Type.Caption,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                )
             }
         }
     }
@@ -1455,20 +1493,12 @@ private fun VendorRouteRow(
     route: SettingsRoute,
     glyph: Glyph,
     openLabel: Int,
-    searchQuery: String? = null,
 ) {
     if (route !is SettingsRoute.Available) return
     MenuRow(
         glyph,
         stringResource(openLabel),
-        onClick = {
-            val intent = if (searchQuery.isNullOrEmpty()) {
-                route.intent
-            } else {
-                android.content.Intent(route.intent).putExtra(SEARCH_QUERY_EXTRA, searchQuery)
-            }
-            vm.whenUnlocked { onOpen(intent) }
-        },
+        onClick = { vm.whenUnlocked { onOpen(route.intent) } },
         trailing = "›",
     )
 }

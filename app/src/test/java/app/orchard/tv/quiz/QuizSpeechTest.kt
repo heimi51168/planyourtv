@@ -91,18 +91,60 @@ class QuizSpeechTest {
     fun everyLocalClipFollowsTheSameSourceRule() {
         // Question pages and the read-aloud / dictation prompt clips resolve
         // through this one rule, so an English clip cannot keep using Bing
-        // after the parent chose DeepSeek.
+        // after the parent chose DeepSeek or the built-in voice.
         val bing = QuizSpeechSettings()
-        assertEquals(QuizSpeechSource.BING, bing.localPlaybackSource(deepSeekAvailable = true))
-        assertEquals(QuizSpeechSource.BING, bing.localPlaybackSource(deepSeekAvailable = false))
+        assertEquals(
+            QuizSpeechSource.BING,
+            bing.localPlaybackSource(deepSeekAvailable = true, builtinAvailable = true),
+        )
+        assertEquals(
+            QuizSpeechSource.BING,
+            bing.localPlaybackSource(deepSeekAvailable = false, builtinAvailable = false),
+        )
 
         val deepSeek = QuizSpeechSettings(source = QuizSpeechSource.DEEPSEEK)
         assertEquals(
             QuizSpeechSource.DEEPSEEK,
-            deepSeek.localPlaybackSource(deepSeekAvailable = true),
+            deepSeek.localPlaybackSource(deepSeekAvailable = true, builtinAvailable = true),
         )
         // The chosen provider is never substituted: no key/host means silence.
-        assertNull(deepSeek.localPlaybackSource(deepSeekAvailable = false))
+        assertNull(deepSeek.localPlaybackSource(deepSeekAvailable = false, builtinAvailable = true))
+    }
+
+    @Test
+    fun builtinSourcePlaysOnlyWhenExplicitlyChosenAndAvailable() {
+        // The built-in voice is a manual choice, never a default or a stand-in.
+        assertEquals(QuizSpeechSource.BING, QuizSpeechSettings().source)
+
+        val builtin = QuizSpeechSettings(source = QuizSpeechSource.BUILTIN)
+        assertEquals(
+            QuizSpeechSource.BUILTIN,
+            builtin.localPlaybackSource(deepSeekAvailable = false, builtinAvailable = true),
+        )
+        // Without a phone system engine (and on every TV build) the choice stays
+        // silent instead of dropping to Bing or DeepSeek.
+        assertNull(
+            builtin.localPlaybackSource(deepSeekAvailable = true, builtinAvailable = false),
+        )
+    }
+
+    @Test
+    fun builtinSourceSurvivesJsonRoundTrip() {
+        val saved = QuizSpeechSettings(
+            initialized = true,
+            source = QuizSpeechSource.BUILTIN,
+            voice = "zh-CN-YunxiNeural",
+        )
+        assertEquals(saved, QuizSpeechSettings.fromJson(saved.toJson()))
+        assertEquals(
+            QuizSpeechSource.BUILTIN,
+            QuizSpeechSource.fromWire(" BUILTIN "),
+        )
+        // A record with an unknown source keeps the keyless Bing default.
+        assertEquals(
+            QuizSpeechSource.BING,
+            QuizSpeechSettings.fromJson(JSONObject().put("source", "other")).source,
+        )
     }
 
     @Test
@@ -133,6 +175,12 @@ class QuizSpeechTest {
             BingTtsClient.normalizeVoice(" ZH-CN-YUNXIANEURAL "),
         )
         assertNull(BingTtsClient.voice("not-a-voice"))
+        // The retired girl voice resolves to its replacement for old saved settings.
+        assertEquals(
+            "zh-CN-XiaoyiNeural",
+            BingTtsClient.normalizeVoice("zh-CN-XiaoyanNeural"),
+        )
+        assertEquals("zh-CN-XiaoyiNeural", BingTtsClient.voice("zh-CN-XiaoyanNeural")?.id)
     }
 
     @Test
@@ -140,7 +188,6 @@ class QuizSpeechTest {
         val voice = requireNotNull(BingTtsClient.voice("zh-CN-YunxiNeural"))
         val ssml = BingTtsClient.buildSsml("1 < 2 & \"好\"\n下一行", voice)
         assertTrue(ssml.contains("name='zh-CN-YunxiNeural'"))
-        assertTrue(ssml.contains("xml:gender='Male'"))
         assertTrue(ssml.contains("1 &lt; 2 &amp; \"好\""))
         assertTrue(ssml.contains("\n下一行"))
         assertFalse(ssml.contains("1 < 2"))

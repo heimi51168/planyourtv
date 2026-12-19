@@ -67,6 +67,11 @@ data class GuardHealth(
      * never counted as virtual buttons.
      */
     val navigation: PhoneNavigationState? = null,
+    /**
+     * PHONE-SEAM: the last background bring-back attempt did not come back (evidence recorded by
+     * [KeepAlive]). Null until the guard has tried, so a fresh install is not yellow by default.
+     */
+    val bringBackBlocked: Boolean? = null,
 ) {
     /** Home is either the default launcher or covered by the running guard. */
     val homeReady: Boolean get() = homeDefault == true || guardRunning
@@ -89,6 +94,7 @@ data class GuardHealth(
             notifications == false,
             batteryExempt == false,
             navigation?.threeButton == false,
+            bringBackBlocked == true,
         ).count { it }
 
     val issues: Int get() = coreIssues + warningIssues
@@ -98,7 +104,7 @@ data class GuardHealth(
     /** Every required item was read and is on. Unknown states are never green. */
     val healthy: Boolean get() =
         !coreBroken && revival == true && usageAccess == true && overlay != false &&
-            notifications != false && batteryExempt != false &&
+            notifications != false && batteryExempt != false && bringBackBlocked != true &&
             (navigation == null || navigation.threeButton == true)
 
     companion object {
@@ -151,6 +157,7 @@ data class GuardHealth(
                 batteryExempt = if (phone) KeepAlive.batteryExempt(context) else null,
                 foregroundService = if (phone) GuardForegroundService.isRunning() else null,
                 navigation = if (phone) PhoneNavigation.read(context) else null,
+                bringBackBlocked = if (phone) KeepAlive.bringBackBlocked(context) else null,
             )
         }
 

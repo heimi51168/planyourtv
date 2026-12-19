@@ -3,6 +3,40 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.22.009] - 2026-12-19
+
+Phone/tablet guard setup gains measured vendor guides for autostart and background popups
+(Xiaomi/HyperOS included), the status check asks for the microphone grant in place, and local
+quiz prompts can use the phone's built-in speech. Every build now declares a single accessibility
+service. Version code `174009`. The optional parent app is unchanged at `1.2.8` / `14`.
+
+### Added
+
+- **Phone guard status check: background popup and self-test.** The keep-alive card gains a
+  background-popup row and a "run self-test" button; measured manual paths ship for Huawei,
+  Honor, vivo, OPPO and Xiaomi. Huawei's grant stays readable as a vendor permission; other ROMs
+  keep "confirm" and the parent compares the phone with a reference screenshot.
+- **Autostart picture guides per vendor.** Huawei, OPPO, vivo, Honor and Xiaomi each get a direct
+  settings shortcut plus screenshots of the finished state (Xiaomi: the switch sits on the app
+  info page's 权限相关 card).
+- **Xiaomi/HyperOS background popup route.** The row opens the permission editor directly
+  (`miui.intent.action.APP_PERM_EDITOR`), one tap from 其他权限 → 后台弹出界面 → 始终允许; the app
+  info page stays as the fallback route.
+- **Built-in phone speech for quizzes.** Local quiz prompts can use the phone's built-in TTS
+  source (Lenovo engines included), next to the existing Bing / DeepSeek choices.
+- **Parent web feedback and Douyin QR.** System settings gained a feedback entry and a Douyin QR
+  code; the feedback entry moved up and stands out more.
+
+### Changed
+
+- **Microphone permission.** Tapping the microphone row in the phone status check now shows the
+  system permission dialog (the same flow as English read-aloud); app settings opens only after
+  "don't ask again".
+- **Bing speech via Edge Read Aloud.** Bing-sourced prompts use the Edge Read Aloud protocol,
+  fixing silent prompts when the old endpoint is blocked.
+- **One accessibility service.** Every build declares a single Home Guard service; keyboard
+  Esc-as-back is handled by the same service, and agent.md says only one switch needs enabling.
+
 ## [2.22.008] - 2026-12-14
 
 English read-aloud and dictation prompts follow the configured speech source: once the parent
