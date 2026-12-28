@@ -14,6 +14,7 @@ import com.planyourtv.policy.SavedStudyRound
 import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.policy.SessionState
 import com.planyourtv.policy.TvStore
+import com.planyourtv.policy.UnlockRouteReason
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -424,5 +425,55 @@ class StudyRoundRuntimeTest {
             result,
         )
         assertNull(state().studyRound)
+    }
+
+    @Test
+    fun aRoundStoppedByTheStudyQuotaPublishesAOneShotEndedNotice() {
+        // One-minute quota and a five-minute reward threshold: the tick's limit check wins
+        // before the reward attempt, so the round completes with no reward and the lock screen
+        // must be able to explain why (2026-12-20).
+        startRuntime(rules(studyLimit = 1, studyMinutes = 5, rewardMinutes = 1))
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+        assertEquals(60L, state().studyRound?.remainingSeconds)
+        assertEquals(0L, state().studyQuotaEndedAtEpochMs)
+
+        repeat(60) { LocalPolicyRuntime.onTick() }
+
+        assertNull(state().studyRound)
+        assertEquals(60L, state().studyDailyUsedSeconds)
+        assertFalse(state().studyLimitUnlimited)
+        assertEquals(0L, state().studyRemainingSeconds)
+        assertTrue(state().studyQuotaEndedAtEpochMs > 0L)
+
+        LocalPolicyRuntime.clearStudyQuotaEndedNotice()
+        assertEquals(0L, state().studyQuotaEndedAtEpochMs)
+    }
+
+    @Test
+    fun anExhaustedEntertainmentQuotaMarksTheStudyRewardBlocked() {
+        // The live plan reports BUSY for its own round, so the runtime clears that state and
+        // publishes the underlying refusal: the focus desktop must not promise a reward the
+        // attempt cannot pay (2026-12-20).
+        startRuntime(rules(entertainmentLimit = 0, studyLimit = 5, studyMinutes = 1, rewardMinutes = 1))
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+
+        assertEquals(UnlockRouteReason.QUOTA_EXHAUSTED, state().studyRewardBlockedReason)
+    }
+
+    @Test
+    fun anAvailableEntertainmentQuotaKeepsTheStudyRewardPromise() {
+        startRuntime(rules(entertainmentLimit = 60, studyLimit = 5, studyMinutes = 1, rewardMinutes = 1))
+        assertEquals(
+            SessionStartResult.Started,
+            LocalPolicyRuntime.startStudyRound(studyPackage, videoPackage),
+        )
+
+        assertNull(state().studyRewardBlockedReason)
     }
 }

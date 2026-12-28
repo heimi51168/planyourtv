@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PHONE-SEAM: phone launch screen colors. Lavender-white matches the launcher icon plate
+         (#F1EFF8); the warmer top stop gives the pre-Android 12 window a soft morning gradient. -->
+    <color name="phone_splash_bg">#FFF3EFFA</color>
+    <color name="phone_splash_bg_top">#FFFFF8EF</color>
+    <color name="phone_splash_bg_bottom">#FFF0EDF9</color>
+</resources>

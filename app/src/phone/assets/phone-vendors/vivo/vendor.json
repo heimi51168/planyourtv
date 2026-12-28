@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 3,
+  "id": "vivo",
+  "match": {
+    "manufacturer": [
+      "vivo",
+      "iqoo"
+    ],
+    "brand": [
+      "vivo",
+      "iqoo"
+    ]
+  },
+  "hooksClass": "app.orchard.tv.phone.vendor.vivo.VivoVendorHooks",
+  "routes": {
+    "autostart": {
+      "candidates": [
+        {
+          "action": "com.iqoo.secure.BGSTARTUPMANAGER",
+          "package": "com.vivo.permissionmanager"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "backgroundPopup": {
+      "candidates": [
+        {
+          "action": "com.iqoo.secure.PERMISSION_MANAGER",
+          "package": "com.vivo.permissionmanager"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "accessibility": {
+      "candidates": [
+        {
+          "action": "vivo.intent.action.ACCESSIBILITY_SETTINGS",
+          "component": "com.android.settings/com.android.settings.Settings$AccessibilitySettingsActivity",
+          "extras": {
+            "selected_service": "{package}/app.orchard.tv.guard.HomeGuardService"
+          }
+        },
+        {
+          "action": "android.settings.ACCESSIBILITY_SETTINGS"
+        }
+      ]
+    },
+    "accounts": {
+      "candidates": [
+        {
+          "component": "com.bbk.account/com.bbk.account.activity.AccountMainActivity"
+        }
+      ]
+    }
+  },
+  "flags": {
+    "requiresDeveloperOptions": true
+  },
+  "manual": [
+    "自启动管理 → 搜索「PlanYourTV」→ 打开右侧开关（显示「开机启动 后台启动」）"
+  ],
+  "backgroundPopup": {
+    "required": "yes",
+    "verifiedOn": [
+      "V2162A / OriginOS 4（Funtouch 14.1）/ Android 14（53 号机实测：开启时自检可拉回，关闭时被拦截）"
+    ],
+    "manual": [
+      "设置 → 应用与权限 → 权限管理 → 权限 → 后台弹出界面 → PlanYourTV → 允许",
+      "或：应用信息 → 权限 → 所有权限 → 后台弹出界面"
+    ]
+  },
+  "powerSave": {
+    "support": "candidate",
+    "packages": [
+      "com.bbk.SuperPowerSave"
+    ],
+    "verifiedOn": [],
+    "reason": "vivo/iQOO 的超级省电专用包尚未在 PlanYourTV 真机验证，暂不自动屏蔽。",
+    "manual": [
+      "设置 → 电池 → 关闭超级省电"
+    ]
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages -d | grep '^package:com\\.vivo\\.ai\\.copilot$'",
+        "expect": "package:com.vivo.ai.copilot"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm disable-user --user 0 com.vivo.ai.copilot",
+              "verify": "pm list packages -d | grep -q '^package:com\\.vivo\\.ai\\.copilot$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在系统设置 → 应用 → 应用管理中停用「蓝心小V」",
+            "语音唤醒受系统保护，无法自动停用；请在「蓝心小V」→ 语音唤醒设置中关闭"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "V2309A / Android 16 / OriginOS 6（84 号机：com.vivo.ai.copilot 已 enabled=3 停用；com.vivo.voicewakeup 受系统保护，语音唤醒需手动关闭）"
+      ]
+    }
+  },
+  "packageRoles": {
+    "stockLaunchers": [
+      "com.vivo.launcher",
+      "com.bbk.launcher2"
+    ],
+    "recentTasksHosts": [],
+    "brandPackageKeywords": [
+      "vivo",
+      "iqoo",
+      "originos"
+    ]
+  },
+  "navigation": {
+    "reads": [
+      {
+        "setting": "secure:navigation_gesture_on",
+        "values": {
+          "0": "threeButton",
+          "*": "gesture"
+        },
+        "os": {
+          "family": [
+            "OriginOS"
+          ],
+          "majorMax": 4
+        },
+        "stopOnUnknown": true
+      },
+      {
+        "setting": "secure:navigation_gesture_on",
+        "values": {
+          "0": "threeButton",
+          "*": "gesture"
+        },
+        "onlyIfPresent": true
+      },
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "ifSettingPresent": "secure:navigation_gesture_on",
+        "setting": "secure:navigation_gesture_on",
+        "value": "0"
+      },
+      {
+        "os": {
+          "family": [
+            "OriginOS"
+          ],
+          "majorMax": 4
+        },
+        "setting": "secure:navigation_gesture_on",
+        "value": "0"
+      },
+      {
+        "setting": "secure:navigation_mode",
+        "value": "0"
+      }
+    ],
+    "route": {
+      "candidates": [
+        {
+          "component": "com.vivo.upslide/com.vivo.upslide.navigation.settings.settings.NavigationSettingsActivity"
+        },
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ]
+    },
+    "manual": [
+      "设置 → 系统导航 → 导航方式 → 三键导航"
+    ],
+    "verifiedOn": []
+  }
+}

@@ -50,12 +50,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyProduct
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.ui.home.ShelfClock
 import app.orchard.tv.ui.home.rememberNow
 import app.orchard.tv.ui.home.timeText
 import app.orchard.tv.policy.media.PolicyMediaKind
 import app.orchard.tv.ui.policy.lockdesktop.LockDesktopBackdrop
 import app.orchard.tv.ui.policy.lockdesktop.PolicyLockFilm
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phoneTopChromeTop
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -170,7 +173,13 @@ internal fun PolicyForceLockScreen(
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
         ShelfClock(
             now = now,
-            modifier = Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 32.dp),
+            phoneTimeStyle = ProductTraits.isPhone,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    start = if (ProductTraits.isPhone && !phoneIsTablet()) 20.dp else 48.dp,
+                    top = phoneTopChromeTop(base = 32.dp, gap = 0.dp),
+                ),
         )
         Column(
             modifier = Modifier.align(Alignment.Center),

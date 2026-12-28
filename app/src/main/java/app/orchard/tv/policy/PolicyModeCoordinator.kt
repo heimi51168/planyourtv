@@ -25,6 +25,7 @@ import app.orchard.tv.quiz.QuizResultReporter
 import com.planyourtv.quiz.QuizRuntime
 import com.planyourtv.policy.AccessMode
 import com.planyourtv.policy.Activation
+import com.planyourtv.policy.ExclusiveSystemModes
 import com.planyourtv.policy.ForceLockEndReason
 import com.planyourtv.policy.ForceLockRejectReason
 import com.planyourtv.policy.ForceLockStartResult
@@ -263,10 +264,10 @@ object PolicyModeCoordinator {
         // Before the user is unlocked, credential-protected storage is unavailable. Do not
         // decide a mode here: the boot receiver would otherwise save a guess.
         if (!TvStore.isReady) return
-        // PHONE-SEAM: the phone shell hard-codes the Youxiaobei Orchard app and the device's
-        // emergency apps (dialer, SMS, contacts) as unlimited apps. The runtime receives an
-        // empty set on TV flavors, so their published scope is unchanged. Setting it before
-        // initialize() also covers the first publish.
+        // PHONE-SEAM: the phone shell hard-codes the Youxiaobei Orchard app and six kinds of
+        // system app (dialer when telephony/SIM exists, messages, alarm clock, calendar, camera,
+        // gallery) as unlimited apps. The runtime receives an empty set on TV flavors, so their
+        // published scope is unchanged. Setting it before initialize() also covers the first publish.
         applyPhonePlatformUnlimited(app)
         // The session object exists before the store is ready; restore the persisted proof now
         // that reads are real. The guard check below still drops it unless it is still unlocked.
@@ -367,10 +368,12 @@ object PolicyModeCoordinator {
 
     /**
      * PHONE-SEAM: publish the platform-level unlimited set. The garden app is always exempt;
-     * the phone shell adds the device's default dialer / SMS / contacts so emergency calls are
-     * never blocked by child mode. Resolved from the system defaults (no permissions, no
-     * per-brand table); recomputed on start and on the mode heartbeat so a changed default
-     * app takes effect without an app restart. TV flavors never reach this.
+     * the phone shell adds the device's system dialer (when telephony/SIM exists), messages,
+     * alarm clock, calendar, camera and gallery so these utilities are never blocked by child
+     * mode. Resolved from the system defaults and accepted only when the resolved package is a
+     * system or current-brand app (no permissions, no per-brand table); recomputed on start and
+     * on the mode heartbeat so a changed default app takes effect without an app restart. TV
+     * flavors never reach this.
      */
     private fun applyPhonePlatformUnlimited(app: Context) {
         if (!ProductTraits.isPhone) return
@@ -390,7 +393,11 @@ object PolicyModeCoordinator {
                     // Read the live state: a slow collector can still be handling the previous
                     // RUNNING emission after submitPin has already moved the engine to PAUSED.
                     if (!ruleGuardActive) parentAuth.onGuardStatus(PolicyRuntime.state.value.guardState)
-                    _state.value = if (ruleGuardActive) ruleCloudState(cloud) else cloudState(cloud)
+                    // Always go through the composed state: the raw rule/cloud copies lack the
+                    // device-level extras (device name for the quota guide, entry visibility,
+                    // switch protection) that currentEngineState overlays. Assigning the raw
+                    // copies here used to wipe them on every tick (2026-12-20).
+                    _state.value = currentEngineState()
                 }
             }
         }
@@ -401,9 +408,10 @@ object PolicyModeCoordinator {
                     parentAuth.onGuardStatus(LocalPolicyRuntime.state.value.guardState)
                 }
                 when {
-                    mode == PolicyMode.LOCAL -> _state.value = local.copy(mode = PolicyMode.LOCAL)
+                    // Same reason as the cloud collector above: keep the overlays.
+                    mode == PolicyMode.LOCAL -> _state.value = currentEngineState()
                     mode == PolicyMode.CLOUD && ruleGuardActive ->
-                        _state.value = ruleCloudState(PolicyRuntime.state.value)
+                        _state.value = currentEngineState()
                 }
                 // The phone reads the device row, not this flow. Mirror every lease transition
                 // (start, remote unlock, natural expiry, restored lease) into the backend.
@@ -575,6 +583,9 @@ object PolicyModeCoordinator {
         return base.copy(
             sourceEntryVisible = remote?.sourceEntryVisible ?: true,
             quizEntryVisible = remote?.quizEntryVisible ?: true,
+            // 设备名称（2026-12-20）：额度用完弹框按家长起的真实名字（如「客厅电视」）
+            // 引导家长在屏幕守护里找到这台设备；旧后端不下发时为空，弹框用通用叫法。
+            deviceName = remote?.deviceName.orEmpty(),
             // 切换用户密码 + 免密时段（2026-11-25）：只在 CLOUD 模式投影。null（旧后端）
             // 保持历史行为（云端切换不校验）；LOCAL 模式由 SwitchProtectionSettings 负责。
             switchProtection = remote?.switchProtection,
@@ -604,6 +615,17 @@ object PolicyModeCoordinator {
             // screen never sees studyRound, so leaving the study app fell back to the kids
             // desktop while every unlock route still reported BUSY (2026-11-26).
             studyRound = local.studyRound,
+            // The daily study quota is executed by the local runtime in hosted mode too. Without
+            // these copies the lock screen would read defaults (unlimited=false, remaining=0)
+            // and wrongly prompt "study time is used up" on every study entry (2026-12-20).
+            studyDailyUsedSeconds = local.studyDailyUsedSeconds,
+            studyDailyLimitSeconds = local.studyDailyLimitSeconds,
+            studyRemainingSeconds = local.studyRemainingSeconds,
+            studyLimitUnlimited = local.studyLimitUnlimited,
+            studyQuotaEndedAtEpochMs = local.studyQuotaEndedAtEpochMs,
+            // Same reason: the hosted focus desktop reads this to avoid promising a reward the
+            // planner refuses (the live plan reports BUSY for its own round).
+            studyRewardBlockedReason = local.studyRewardBlockedReason,
             quizGateEnabled = local.quizGateEnabled,
             studyEarnEnabled = local.studyEarnEnabled,
             directStartEnabled = local.directStartEnabled,
@@ -1008,8 +1030,18 @@ object PolicyModeCoordinator {
         PolicyMode.NONE -> false
     }
 
+    /**
+     * A maker child environment (kids mode / study space / education center) is never usable
+     * while this guard owns the surface. The app is itself a launcher that replaces the child
+     * desktop, so letting it stay in front would leave the child outside every rule. It stays
+     * visible and launchable once the parent temporarily leaves child mode.
+     */
+    fun isChildModeExclusive(packageName: String): Boolean =
+        ExclusiveSystemModes.isExclusive(packageName) && (isLockScreen() || isEnabled())
+
     fun shouldBlock(context: Context, packageName: String): Boolean {
         if (packageName == context.packageName) return false
+        if (isChildModeExclusive(packageName)) return true
         if (mode == PolicyMode.LOCAL && SystemEntryCatalog.isSystemEntry(packageName)) {
             if (systemEntriesRestricted() && SystemEntryCatalog.blocksLaunch(packageName)) return true
             if (systemEntriesReleased() && SystemEntryCatalog.blocksLaunch(packageName)) return false
@@ -1028,6 +1060,7 @@ object PolicyModeCoordinator {
 
     /** Desktop presentation filter; APPS specific hides sources/inputs. */
     fun allowsHomePackage(packageName: String): Boolean {
+        if (isChildModeExclusive(packageName)) return false
         if (mode == PolicyMode.LOCAL && SystemEntryCatalog.isSystemEntry(packageName)) {
             if (systemEntriesRestricted()) return false
             if (systemEntriesReleased()) return true
@@ -1135,10 +1168,37 @@ object PolicyModeCoordinator {
             SystemEntrySettings.isVisible()
     }
 
+    /**
+     * PHONE-SEAM: the apps the locked child desktop draws: the configured entertainment,
+     * study and unlimited lists. The phone lock desktop only shows those tiles, while the
+     * launcher's LayoutStore keeps a cell for every app it is handed; in the locked state no
+     * session app scope is active, so HomeViewModel used to hand it every installed app.
+     * Invisible apps kept their cells and the desktop drew those cells as empty, so drops onto
+     * them were refused (118, 2026-12-26). Returns null outside that surface (parent override,
+     * active session, study mode, force lock, study round, legacy cloud, policy off), where the
+     * existing Home visibility stays authoritative.
+     */
+    internal fun lockDesktopLayoutPackages(
+        state: PolicyUiState = LocalPolicyRuntime.state.value,
+    ): Set<String>? {
+        if (!state.loaded) return null
+        if (mode == PolicyMode.NONE) return null
+        if (mode == PolicyMode.CLOUD && !ruleGuardActive) return null
+        if (state.guardState != GuardStatus.ENFORCING) return null
+        if (state.sessionState == SessionState.ACTIVE) return null
+        if (state.forceLocked || state.studyRound != null) return null
+        return state.allowedPackages + state.studyPackages + state.unlimitedPackages
+    }
+
     /** Stable fingerprint of what the desktop should currently show, used by the readiness gate. */
     fun accessFingerprint(state: PolicyUiState = _state.value): String {
         if (state.mode == PolicyMode.NONE) return "ALL"
         if (state.guardState == GuardStatus.PARENT_OVERRIDE) return "ALL"
+        // The locked child desktop is filtered to the configured lists; its layout must reload
+        // when those lists change, exactly like the active session scope below.
+        lockDesktopLayoutPackages(state)?.let { packages ->
+            return "LOCK:" + packages.sorted().joinToString(",")
+        }
         // Study mode has no session but still replaces the visible app scope.
         if (state.sessionState != SessionState.ACTIVE &&
             state.guardState != GuardStatus.STUDY_MODE
@@ -1645,6 +1705,13 @@ object PolicyModeCoordinator {
             publishCurrent()
         }
         return paused
+    }
+
+    /** Consumes the one-shot study-quota-ended notice after the lock screen showed its prompt. */
+    fun clearStudyQuotaEndedNotice() {
+        if (mode != PolicyMode.LOCAL && !hostedRuleGuardActive()) return
+        LocalPolicyRuntime.clearStudyQuotaEndedNotice()
+        publishCurrent()
     }
 
     /** Child-confirmed resume from the focus desktop. Re-checks the window and quota. */
@@ -2556,9 +2623,16 @@ object PolicyModeCoordinator {
         if (target == mode) return SwitchResult.Success
         // Binding makes the cloud the only executable configuration (2026-12-03). The check
         // runs before the PIN so the page cannot look like a wrong-password retry loop, and
-        // it covers CLOUD→LOCAL as well as NONE→LOCAL. Unbinding lifts it; NONE stays allowed.
+        // it covers CLOUD→LOCAL as well as NONE→LOCAL. Unbinding lifts it.
         if (target == PolicyMode.LOCAL && PolicyRuntime.state.value.bound) {
             return SwitchResult.ModeLockedWhileBound
+        }
+        // 2026-12-23: a bound device must not turn child mode off locally either. The remote
+        // binding is the source of truth; only a confirmed backend unbind (verified by MQTT or
+        // the binding watch, which calls onCloudUnboundFromBackend) closes child mode. Turning
+        // it off here would leave the remote family guarding a device it no longer sees.
+        if (target == PolicyMode.NONE && PolicyRuntime.state.value.bound) {
+            return SwitchResult.ChildModeLockedWhileBound
         }
         if (mode != PolicyMode.NONE) {
             val verified = verifyPin(pin)

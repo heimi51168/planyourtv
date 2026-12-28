@@ -43,7 +43,7 @@ class FamilyMigrationTest {
         val loaded = families.load() as FamilyLoad.Loaded
         assertEquals(1, loaded.document.members.size)
         val member = loaded.document.members.single()
-        assertEquals("大宝", member.displayName)
+        assertEquals("孩子", member.displayName)
         assertEquals(MemberSource.MIGRATED, member.source)
         assertEquals(migrated.userId, member.userId)
         // A pre-V40 install has no roster at all. The first member keeps the documented

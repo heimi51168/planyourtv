@@ -103,7 +103,7 @@ data class GuardHealth(
 
     /** Every required item was read and is on. Unknown states are never green. */
     val healthy: Boolean get() =
-        !coreBroken && revival == true && usageAccess == true && overlay != false &&
+        !coreBroken && revival == true && usageAccess == true && overlay == true &&
             notifications != false && batteryExempt != false && bringBackBlocked != true &&
             (navigation == null || navigation.threeButton == true)
 

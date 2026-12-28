@@ -248,6 +248,8 @@
     <string name="policy_hosted_manual_title">请在手机端安排</string>
     <string name="policy_hosted_manual_body">新的娱乐时间由手机下发；电视仍可使用学习模式或家长临时解锁。</string>
     <string name="policy_no_timed_apps_title">没有可用的娱乐应用</string>
+    <string name="policy_all_apps_unlimited_title">所有应用不限时</string>
+    <string name="policy_all_apps_unlimited_body">当前账号可直接使用所有应用，不限时长。</string>
     <string name="policy_no_timed_apps_body">请在“家长控制 → 本地配置”里选择娱乐应用。</string>
     <string name="policy_action_rejected">现在不能开始，请稍后再试。</string>
     <string name="policy_no_unlock_route">暂无解锁方式，请家长开启</string>
@@ -314,6 +316,16 @@
     <string name="policy_route_count_zero">今日次数为 0</string>
     <string name="policy_route_count_exhausted">今日次数已用完</string>
     <string name="policy_route_quota_exhausted">今日娱乐时间已用完</string>
+    <string name="policy_prompt_entertainment_used_up">今天的娱乐时间已经用完了，明天再来吧。</string>
+    <string name="policy_prompt_study_used_up">今天的学习时间已经用完了，明天再来吧。</string>
+
+    <string name="policy_prompt_entertainment_quota_used">今日娱乐额度：%1$d 分钟（已用完）</string>
+    <string name="policy_prompt_study_quota_used">今日学习额度：%1$d 分钟（已用完）</string>
+    <string name="policy_prompt_entertainment_guide_local">修改方法：家长端 App → 用户配置 → 娱乐应用时间计划 → 娱乐时间计划 → 娱乐额度</string>
+    <string name="policy_prompt_study_guide_local">修改方法：家长端 App → 用户配置 → 娱乐应用时间计划 → 娱乐时间计划 → 学习额度</string>
+    <string name="policy_prompt_entertainment_guide_remote">修改方法：手机打开「优小贝果园」→ 屏幕守护 → %1$s → 学习及娱乐设置 → 时段计划 → 每日娱乐额度</string>
+    <string name="policy_prompt_study_guide_remote">修改方法：手机打开「优小贝果园」→ 屏幕守护 → %1$s → 学习及娱乐设置 → 时段计划 → 每日学习额度</string>
+    <string name="policy_prompt_guide_this_device">这台电视</string>
     <string name="policy_route_study_not_configured">请家长先添加学习应用</string>
     <string name="policy_route_quiz_hint">按答题结果计算</string>
     <string name="policy_route_available_minutes">本次可用 %1$d 分钟</string>
@@ -359,7 +371,8 @@
     <string name="policy_focus_study_reward_progress">已学习 %1$d/%2$d 分钟 · 完成后奖励 %3$d 分钟娱乐时间。</string>
     <string name="policy_focus_study_reward_missed">本次奖励不可用，继续学习仍会计入学习额度。</string>
     <string name="policy_focus_study_reward_unreachable">本可用时间不足以完成一次兑换，继续学习仍会计入学习额度。</string>
-    <string name="policy_focus_study_reward_countdown_label">距离奖励</string>
+
+    <string name="policy_focus_study_reward_quota_used_up">今天的娱乐时间已经用完了，本次学习不发奖励，仍计入学习额度。</string>    <string name="policy_focus_study_reward_countdown_label">距离奖励</string>
     <string name="policy_focus_study_session_countdown_label">本轮学习剩余</string>
     <string name="policy_focus_study_exit">退出专注模式</string>
     <string name="policy_focus_study_leave">退出</string>
@@ -368,7 +381,9 @@
     <string name="policy_focus_study_exit_confirm">仍要退出</string>
     <string name="policy_focus_study_hint">离开学习应用会自动暂停；按【继续学习】接着计时，熄屏也会暂停。</string>
     <string name="policy_focus_study_intro_hint">按【开始专注】后打开学习应用；离开学习应用会暂停计时。</string>
-    <string name="policy_focus_study_daily_limit">今天的娱乐额度不够兑换</string>
+    <string name="policy_focus_study_daily_limit">今天的学习时间已经用完了</string>
+    <string name="policy_focus_study_quota_remaining">今日学习额度剩余 %1$d 分钟</string>
+    <string name="policy_focus_study_quota_unlimited">今日学习额度不限</string>
     <string name="policy_focus_study_window_short">距离允许时间结束太近，无法完成这次兑换</string>
     <string name="policy_lock_quiz_local_footer">娱乐应用 · AI 题库，答对获得时间</string>
     <string name="policy_lock_quiz_remote_footer">娱乐应用 · 家长题库，答对获得时间</string>
@@ -424,12 +439,15 @@
     <string name="policy_subject_web_hint">在 Web 家长中心可以修改称呼和头像。</string>
     <string name="policy_subject_garden_hint">这位成员来自果园 App，可以到「家庭成员」里修改称呼和头像。</string>
     <string name="policy_subject_single_hint">当前只有 1 位成员。请用手机家长中心添加孩子；电视同一时间只按当前成员计时。</string>
+    <string name="policy_subject_switch_parent_free">当前为家长账号，切换无需密码</string>
+    <string name="policy_member_role_child">孩子</string>
+    <string name="policy_member_role_parent">家长</string>
     <string name="policy_subject_switch_title">切换成员</string>
     <string name="policy_subject_switch_pin_title">请输入%1$s的用户密码</string>
     <string name="policy_subject_current">当前使用</string>
-    <string name="policy_subject_switch_global_on">切换需输入用户密码</string>
+    <string name="policy_subject_switch_global_on">孩子切换其他账户需输入用户密码</string>
     <string name="policy_subject_switch_global_off">切换无需密码</string>
-    <string name="policy_subject_switch_global_exempt">切换需用户密码 · 免密时段 %1$s–%2$s</string>
+    <string name="policy_subject_switch_global_exempt">孩子切换其他账户需用户密码 · 免密时段 %1$s–%2$s</string>
     <string name="policy_subject_switching">正在切换…</string>
     <string name="policy_subject_switch_busy">计时或答题进行中，结束后再切换。</string>
     <string name="policy_subject_switch_cloud">云端绑定期间暂不支持切换成员。</string>
@@ -485,6 +503,9 @@
     <string name="policy_switch_need_network">请先联网结束云端计时。</string>
     <string name="policy_switch_failed">切换失败，当前模式未改变。</string>
     <string name="policy_switch_bound_cloud_only">已绑定家庭，答题只能使用云端模式；解绑后才可切换本地模式</string>
+    <string name="policy_bound_disable_title">无法关闭儿童模式</string>
+    <string name="policy_switch_off_bound_remote">已绑定远程管理，请先在手机端解绑后再关闭儿童模式</string>
+    <string name="policy_bound_disable_ok">知道了</string>
     <string name="cc_parent_control">家长中心</string>
     <string name="cc_kidswall_title">儿童模式壁纸</string>
     <string name="cc_kidswall_hint">用同一 Wi-Fi 下的手机扫码，设置当前孩子的儿童模式壁纸。</string>
@@ -613,4 +634,10 @@
     <string name="policy_quiz_dictation_sound_off">音效 关</string>
     <string name="policy_quiz_dictation_sound_on_desc">英语听写键盘音效，当前开启</string>
     <string name="policy_quiz_dictation_sound_off_desc">英语听写键盘音效，当前关闭</string>
+    <string name="policy_phone_pin_title">家长密码</string>
+    <string name="policy_phone_pin_generic_subtitle">输入 6 位数字密码</string>
+    <string name="policy_phone_pin_exit_subtitle">输入 6 位数字密码，临时退出儿童模式</string>
+    <string name="policy_phone_pin_parent_subtitle">输入 6 位数字密码，进入家长中心</string>
+    <string name="policy_phone_use_recovery">使用恢复码</string>
+    <string name="policy_phone_pin_subject_subtitle">输入该成员的 6 位数字密码</string>
 </resources>

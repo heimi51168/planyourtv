@@ -2,7 +2,6 @@ package app.orchard.tv.ui.home
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.view.SurfaceView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -30,9 +29,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
-import app.orchard.tv.ui.components.FilmSlot
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.DiagLog
+import app.orchard.tv.ui.policy.LocalFilmOutput
 import app.orchard.tv.ui.policy.LocalParentWallpaperSound
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.AerialStream
@@ -128,8 +127,10 @@ fun VideoWallpaper(
 ) {
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    var surface by remember { mutableStateOf<SurfaceView?>(null) }
     var showing by remember { mutableStateOf(false) }
+    // PTV hook: LocalFilmOutput. The film's view and its SurfaceView/TextureView choice live in
+    // the product layer, so the picture under the film stays visible until its first frame.
+    val stage = remember { LocalFilmOutput.Stage(context) }
     // The film's width over its height as shown (turned upright), 0 until its first frame says.
     var shape by remember { mutableStateOf(Wallpapers.videoSpot()?.first?.let { filmShapes[it] }) }
     var idle by remember { mutableStateOf(false) }
@@ -194,7 +195,13 @@ fun VideoWallpaper(
         // The first film's shape, where it has played before: the view and the scaling are right
         // from its first frame, not after it (TCL MT5879 showed a turned film squeezed for a moment).
         if (first >= 0) filmShapes[films[first].id]?.let { shape = it }
-        return ExoPlayer.Builder(context).build().apply {
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(5_000, 15_000, 1_000, 2_000)
+            .setTargetBufferBytes(12 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+        var posterJob: kotlinx.coroutines.Job? = null
+        return ExoPlayer.Builder(context).setLoadControl(load).build().apply {
             volume = 0f
             trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
             repeatMode = Player.REPEAT_MODE_ALL
@@ -230,7 +237,8 @@ fun VideoWallpaper(
                     val id = mediaItem?.mediaId ?: return
                     filmShapes[id]?.let { shape = it; videoScalingMode = scalingFor(it) }
                     if (copyGlassPossible || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
-                    scope.launch {
+                    posterJob?.cancel()
+                    posterJob = scope.launch {
                         val poster = withContext(Dispatchers.IO) { Wallpapers.videoPoster(id, Wallpapers.screenW, Wallpapers.screenH) } ?: return@launch
                         Wallpapers.useLiveFrame(poster, id, 0L)
                         // And the plate's glass while it moves, made once from the first film's picture
@@ -262,7 +270,8 @@ fun VideoWallpaper(
                 first.coerceAtLeast(0),
                 if (first >= 0) spot?.second ?: 0L else 0L,
             )
-            surface?.let { setVideoSurfaceView(it) }
+            // PTV hook: LocalFilmOutput
+            stage.attach(this)
             prepare()
         }
     }
@@ -276,11 +285,14 @@ fun VideoWallpaper(
      * server (TCL's extractor, issue #1188). The film's poster last, so the picture is at least the
      * film that played (issue #1158).
      */
-    suspend fun frameOf(film: String, at: Long, held: Boolean): Pair<Bitmap, Long>? {
-        val w = surface?.width?.takeIf { it > 0 } ?: Wallpapers.screenW
-        val h = surface?.height?.takeIf { it > 0 } ?: Wallpapers.screenH
-        // The copy is the whole film squeezed to the view's size: only where that is the screen's shape.
-        if (held && screenShaped(shape?.shape ?: 0f)) surface?.let { copyFrame(it) }?.let { return it to at }
+    suspend fun frameOf(film: String, at: Long, held: Boolean, decode: Boolean = true): Pair<Bitmap, Long>? {
+        val w = stage.width.takeIf { it > 0 } ?: Wallpapers.screenW
+        val h = stage.height.takeIf { it > 0 } ?: Wallpapers.screenH
+        // A frame off the film's view where the TV lets it be read (PTV hook: LocalFilmOutput);
+        // the ways below otherwise.
+        if (held) stage.frame()?.let { return it to at }
+        // No decoder of Aerial's own behind an app: see letGo.
+        if (!decode) return if (held) null else withContext(Dispatchers.IO) { Wallpapers.videoPoster(film, w, h) }?.let { it to at }
         keyFrameOfVideo(context, film, at, w, h)?.let { return it }
         return withContext(Dispatchers.IO) {
             (if (held || fileFramesJam(context)) null else fileFrame(context, film, at, w, h))?.let { it to at }
@@ -305,8 +317,34 @@ fun VideoWallpaper(
         Wallpapers.leaveVideo(film, at)
         val spot = Wallpapers.videoSpot()
         if (spot?.first == film && kotlin.math.abs(spot.second - at) < SAME_SPOT_MS) return
+        catchUp?.cancel()
+        // Not behind an app: a key frame read from the file starts a decoder of Aerial's while the
+        // app starts its own. On MiTV4-ANSM0 (Amlogic, Android 6) with an owner's video, AirPlay
+        // mirroring froze on its first frame (I/O/D 72/6/0) or the whole TV hung, while the aerial
+        // film was fine; with nothing decoded behind the app the mirror played (issue #2011, two
+        // reporters' logs, one of them tried this on that TV). The picture catches up when Home is
+        // in sight again (catchUpOnReturn).
+        if (behindAppNow) return
         catchUp = scope.launch {
-            frameOf(film, at, held = false)?.let { (frame, moment) -> Wallpapers.useLiveFrame(frame, film, moment) }
+            frameOf(film, at, held = false)?.let { (frame, moment) ->
+                Wallpapers.useLiveFrame(frame, film, moment, wanted = { player == null })
+            }
+        }
+    }
+
+    /**
+     * Back on Home after letGo behind an app, where no frame was read: the picture catches up to
+     * where the film stopped now. Not where the film opens at once from that spot anyway.
+     */
+    fun catchUpOnReturn() {
+        val (film, at) = Wallpapers.videoLeftSpot() ?: return
+        if (AerialSettings.wallpaperAlwaysMoves || catchUp?.isActive == true) return
+        val spot = Wallpapers.videoSpot()
+        if (spot?.first == film && kotlin.math.abs(spot.second - at) < SAME_SPOT_MS) return
+        catchUp = scope.launch {
+            frameOf(film, at, held = false)?.let { (frame, moment) ->
+                Wallpapers.useLiveFrame(frame, film, moment, wanted = { player == null && keepNow })
+            }
         }
     }
 
@@ -316,14 +354,21 @@ fun VideoWallpaper(
      * one from an earlier stop, which showed through the app's opening as a flash, and came back
      * on return before this moment's caught up (Xiaomi MiTV-MFFU0, Android 14, one of the owner's
      * videos; issue #891, the reporter's log: the frame of where it was came 0.4-0.6 s after the
-     * pause, behind the app). False when no frame came within LEAVE_FRAME_MS: let go as before.
+     * pause, behind the app). False when no frame came within LEAVE_HELD_MS: let go as before.
+     * Not the 2.5 s the aerial film waits: the paused player holds its hardware decoder all that
+     * time, and an app opening with a decoder of its own met it. AirPlay mirroring started its
+     * decoder 1 s after the pause while a 1.7 s copy still held the film's, and the mirror stayed
+     * black (Xiaomi MiTV-MFFU0, MT9655, issue #1962); on MiTV4-ANSM0 (Amlogic, Android 6, no
+     * PixelCopy) the key frame was read beside the held decoder and the mirror froze (#2011).
      */
     suspend fun leaveOnPicture(p: ExoPlayer): Boolean {
         p.pause()
         val film = p.currentMediaItem?.mediaId ?: return false
         val at = p.currentPosition
         val started = android.os.SystemClock.elapsedRealtime()
-        val frame = withTimeoutOrNull(LEAVE_FRAME_MS) { frameOf(film, at, held = true) } ?: return false
+        // A copy of the surface only: a key frame read beside the held decoder is a second one, which
+        // froze the mirror on MiTV4-ANSM0 (no PixelCopy before Android 7, issue #2011).
+        val frame = withTimeoutOrNull(LEAVE_HELD_MS) { frameOf(film, at, held = true, decode = false) } ?: return false
         Wallpapers.showLiveFrame(frame.first)
         cover.snapTo(0f)
         release()
@@ -337,7 +382,8 @@ fun VideoWallpaper(
     // owner's video may be 4K HEVC, and a second decoder beside the player's may not be there.
     LaunchedEffect(play, showing) {
         if (!play || !showing) return@LaunchedEffect
-        sampleGlass({ player }, canTake = { copyGlassPossible }) { surface?.let { copyGlass(it) } }
+        // PTV hook: LocalFilmOutput
+        sampleGlass({ player }, canTake = { stage.glassReadable() }) { _ -> stage.glass() }
     }
 
     // Let go as Aerial stops, not at the next frame, which does not come then (rememberStops).
@@ -410,15 +456,15 @@ fun VideoWallpaper(
     LaunchedEffect(keep) {
         if (!keep && !play && player != null && cover.value == 0f) letGo()
         // Home in sight again: on the screensaver's last picture, if one of these videos played there.
-        if (keep && player == null) VideoSaverFrames.apply()
+        if (keep && player == null) {
+            VideoSaverFrames.apply()
+            catchUpOnReturn()
+        }
     }
     DisposableEffect(Unit) { onDispose { release() } }
 
-    AndroidView(
-        modifier = Modifier.fillMaxSize().coverShape(shape?.view ?: 0f),
-        factory = { ctx -> FilmSlot(ctx).also { surface = it.surface; player?.setVideoSurfaceView(it.surface) } },
-        onRelease = { player?.clearVideoSurfaceView(it.surface); surface = null },
-    )
+    // PTV hook: LocalFilmOutput
+    LocalFilmOutput.Render(stage, Modifier.fillMaxSize().coverShape(shape?.view ?: 0f))
 }
 
 /** Whether a film of [shape] (width over height, 0 unknown) is the screen's shape, near enough. */
@@ -502,9 +548,15 @@ private fun fileFrame(context: android.content.Context, id: String, atMs: Long, 
     return try {
         mmr.setDataSource(film.file.path)
         val frame = mmr.getFrameAtTime(atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST) ?: return null
-        app.orchard.tv.wallpaper.Images.cover(frame, w, h).let {
-            if (it.isMutable && it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, true)
-        }
+        // Memory fix: getFrameAtTime returns a full-resolution immutable frame (about 33 MB for
+        // a 4K film). Images.cover returns `frame` itself when the size already matches and a new
+        // bitmap otherwise; recycle whichever intermediate bitmap is not returned.
+        val covered = app.orchard.tv.wallpaper.Images.cover(frame, w, h)
+        if (covered !== frame) frame.recycle()
+        if (covered.isMutable && covered.config == Bitmap.Config.ARGB_8888) return covered
+        val drawable = covered.copy(Bitmap.Config.ARGB_8888, true)
+        if (drawable !== covered) covered.recycle()
+        drawable
     } catch (e: Exception) {
         DiagLog.i("video wallpaper frame not decoded: ${e.javaClass.simpleName}")
         null
@@ -527,3 +579,5 @@ private const val SAME_SPOT_MS = 1_500L
 
 /** The parent desktop's video wallpaper soundtrack; the same level as the child wallpaper film. */
 private const val PARENT_WALLPAPER_VOLUME = 0.40f
+/** How long a video wallpaper holds its decoder for its frame on the way into an app. */
+private const val LEAVE_HELD_MS = 700L

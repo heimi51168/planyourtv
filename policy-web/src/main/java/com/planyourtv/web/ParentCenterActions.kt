@@ -23,6 +23,7 @@ import com.planyourtv.policy.LocalRules
 import com.planyourtv.policy.LocalRulesError
 import com.planyourtv.policy.LocalTimeWindow
 import com.planyourtv.policy.MemberPin
+import com.planyourtv.policy.MemberRole
 import com.planyourtv.policy.MemberStatus
 import com.planyourtv.policy.PinResult
 import com.planyourtv.policy.PolicyMode
@@ -499,12 +500,16 @@ object ParentCenterActions {
             rules.weekendSessionScreenOffBufferMinutes,
         )
         .put("allApps", rules.allowsAllEntertainmentApps)
+        .put("unlimitedAll", rules.allowsAllUnlimitedApps)
         .put(
             "allowedPackages",
             JSONArray(rules.effectiveAllowedPackages - ALL_VALID_APP_SENTINEL),
         )
         .put("studyPackages", JSONArray(rules.effectiveStudyPackages))
-        .put("unlimitedPackages", JSONArray(rules.effectiveUnlimitedPackages))
+        .put(
+            "unlimitedPackages",
+            JSONArray(rules.effectiveUnlimitedPackages - ALL_VALID_APP_SENTINEL),
+        )
         .put("studyEarnPackages", JSONArray(rules.effectiveStudyEarnPackages))
         .put("studyEarnStudyMinutes", rules.studyEarnStudyMinutes)
         .put("studyEarnRewardMinutes", rules.studyEarnRewardMinutes)
@@ -718,6 +723,9 @@ object ParentCenterActions {
     private fun disableChildMode(body: JSONObject): Outcome {
         val mode = host.mode()
         if (mode == PolicyMode.NONE) return ok("CHILD_MODE_OFF")
+        if (host.cloudEnabled() && PolicyRuntime.state.value.bound) {
+            return error("CHILD_MODE_LOCKED_WHILE_BOUND")
+        }
         val supplied = body.optString("pin", "")
         val pin = supplied.ifBlank { host.sharedParentPin().orEmpty() }
         if (!LocalPin.isValid(pin)) return error("PIN_REQUIRED")
@@ -746,6 +754,7 @@ object ParentCenterActions {
             error("CLOUD_SETTLEMENT_FAILED")
         SwitchResult.NotReady -> error("NOT_READY")
         SwitchResult.ModeLockedWhileBound -> error("BOUND_CLOUD_ONLY")
+        SwitchResult.ChildModeLockedWhileBound -> error("CHILD_MODE_LOCKED_WHILE_BOUND")
     }
 
     /** First-run PIN setup without switching the guard on. */
@@ -858,7 +867,14 @@ object ParentCenterActions {
         if (!family.canAddMember) return error("FAMILY_NOT_READY")
         val name = body.optString("name", "")
         val preset = body.optString("avatarPreset", host.defaultAvatarPreset())
-        val scope = memberGradeSelection(body) ?: return error("SUBJECT_GRADE_INVALID")
+        val role = parseMemberRole(body.optString("role", ""))
+            ?: return error("SUBJECT_ROLE_INVALID")
+        val scope = if (role == MemberRole.PARENT) {
+            // A parent account has no grade/semester; ignore any stale page value.
+            null to null
+        } else {
+            memberGradeSelection(body) ?: return error("SUBJECT_GRADE_INVALID")
+        }
         // Every new member must get its own 6-digit user password, even while the device-wide
         // switch protection is off. That password is what the TV asks for once the parent
         // turns protection on, and requiring it here keeps an old cached page from creating a
@@ -886,6 +902,7 @@ object ParentCenterActions {
             switchPinExemptDays = exempt.days,
             switchPinExemptStartMinute = exempt.startMinute,
             switchPinExemptEndMinute = exempt.endMinute,
+            role = role,
         ) ?: return error(
             when {
                 FamilyIds.normalizeDisplayName(name) == null -> "SUBJECT_NAME_INVALID"
@@ -928,6 +945,12 @@ object ParentCenterActions {
         }
         if (switchPin == MemberPin.INITIAL) return error("SUBJECT_PIN_WEAK")
         val existing = FamilyHub.member(userId) ?: return error("SUBJECT_NOT_FOUND")
+        // Roles are fixed at creation; changing one requires deleting and re-adding the member.
+        if (body.has("role")) {
+            val requestedRole = parseMemberRole(body.optString("role", ""))
+                ?: return error("SUBJECT_ROLE_INVALID")
+            if (requestedRole != existing.role) return error("SUBJECT_ROLE_INVALID")
+        }
         val exempt = switchPinExemptSelection(
             body = body,
             defaultDays = existing.switchPinExemptDays,
@@ -1339,6 +1362,13 @@ object ParentCenterActions {
      * Reads the optional member default scope. 0/absent means "all", which is how members
      * created before these fields existed are represented. A semester needs a grade.
      */
+    /** Empty means the historical child role; unknown values are rejected, never guessed. */
+    private fun parseMemberRole(raw: String): MemberRole? = when (raw.trim().uppercase()) {
+        "", "CHILD" -> MemberRole.CHILD
+        "PARENT" -> MemberRole.PARENT
+        else -> null
+    }
+
     private fun memberGradeSelection(body: JSONObject): Pair<Int?, Int?>? {
         val grade = body.optInt("grade", 0)
         val semester = body.optInt("semester", 0)
@@ -1554,15 +1584,23 @@ object ParentCenterActions {
                 if (value.isNotEmpty()) study.add(value)
             }
         }
-        // V42: a missing unlimited list means an empty category, never a fallback to the
-        // entertainment list. The category also cannot use the all-apps sentinel.
+        // A missing unlimited list means an empty category, never a fallback to the
+        // entertainment list. `unlimitedAll` (or the sentinel inside the array) means every
+        // launchable app is unlimited; the category keeps that sentinel alone.
+        val unlimitedAll = json.optBoolean("unlimitedAll", false)
         val unlimited = LinkedHashSet<String>()
-        if (json.has("unlimitedPackages")) {
+        if (unlimitedAll) {
+            unlimited.add(ALL_VALID_APP_SENTINEL)
+        } else if (json.has("unlimitedPackages")) {
             val array = json.optJSONArray("unlimitedPackages")
                 ?: return ParsedRules.Invalid("RULES_INVALID_UNLIMITED_APPS")
             for (i in 0 until minOf(array.length(), 500)) {
                 val value = array.optString(i, "").trim()
                 if (value.isNotEmpty()) unlimited.add(value)
+            }
+            if (ALL_VALID_APP_SENTINEL in unlimited) {
+                unlimited.clear()
+                unlimited.add(ALL_VALID_APP_SENTINEL)
             }
         }
         val studyEarn = if (json.has("studyEarnPackages")) {

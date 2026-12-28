@@ -145,6 +145,7 @@ class ParentWebAdminKeepAliveTest {
             val bootstrap = readResponse(input)
             assertEquals(200, bootstrap.code)
             assertTrue(bootstrap.body.contains("\"webAvailable\""))
+            assertTrue(bootstrap.body.contains("\"deviceLabel\""))
         }
     }
 }

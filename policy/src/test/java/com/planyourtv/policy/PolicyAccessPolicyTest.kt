@@ -29,6 +29,12 @@ class PolicyAccessPolicyTest {
         assertTrue(policy.isAllowed("com.example.video"))
     }
 
+    @Test fun allValidAppNeverCoversAMakerChildEnvironment() {
+        val policy = AppAccessPolicy(redeemedAllowlist = setOf(ALL_VALID_APP))
+        assertTrue(policy.isAllowed("com.example.video"))
+        assertFalse(policy.isAllowed("com.oplus.studycenter"))
+    }
+
     @Test fun productBlocklistAppliesWithoutAnActiveSession() {
         PolicyRuntime.setProductBlocklist(setOf("com.example.assistant"))
         try {

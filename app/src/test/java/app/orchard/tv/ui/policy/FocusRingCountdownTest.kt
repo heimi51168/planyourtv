@@ -65,6 +65,17 @@ class FocusRingCountdownTest {
     }
 
     @Test
+    fun aRewardTheQuotaAlreadyRefusesUsesTheStudyClock() {
+        // Entertainment quota is gone: the planner refuses the reward, so the ring must count
+        // the study remainder instead of a goal that cannot be paid (2026-12-20).
+        val ring = focusRingCountdown(round(), rewardBlocked = true)
+
+        assertFalse(ring.reward)
+        assertEquals(22 * 60L, ring.remainingSeconds)
+        assertEquals(25 * 60L, ring.totalSeconds)
+    }
+
+    @Test
     fun aPlainStudyRoundHasNoRewardClock() {
         val ring = focusRingCountdown(
             round(

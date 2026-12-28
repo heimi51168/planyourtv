@@ -30,8 +30,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phonePillSpec
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Palette
@@ -158,19 +161,26 @@ fun PolicyStatusPillBadge(foreground: Color) {
         if (badge.counting) ringLabel(badge.seconds) else null,
     ).joinToString(" ")
 
+    // PHONE-SEAM: phone / tablet badge sizes; TV keeps the 30 dp ring, 14 dp glyph and 6 dp spacing.
+    val phone = ProductTraits.isPhone
+    val tablet = phone && phoneIsTablet()
+    val spec = if (phone) phonePillSpec(tablet) else null
+    val trailingSpacing = if (spec != null) spec.trailingSpacing else 6.dp
+    val dividerHeight = if (spec != null) spec.dividerHeight else 14.dp
+    val glyphSize = if (spec != null) spec.badgeGlyphSize else 14.dp
     Row(
         modifier = Modifier.semantics { contentDescription = semanticsLabel },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(trailingSpacing),
     ) {
         // A hairline separates the guard from the settings icon without another pill.
         Box(
             Modifier
                 .width(1.dp)
-                .height(14.dp)
+                .height(dividerHeight)
                 .background(foreground.copy(alpha = 0.25f)),
         )
-        GlyphIcon(glyph, animatedAccent, 14.dp)
+        GlyphIcon(glyph, animatedAccent, glyphSize)
         if (badge.counting) {
             CountdownRing(
                 seconds = badge.seconds,
@@ -189,12 +199,15 @@ private fun CountdownRing(
     color: Color,
     foreground: Color,
 ) {
+    val spec = if (ProductTraits.isPhone) phonePillSpec(phoneIsTablet()) else null
+    val ringSize = if (spec != null) spec.ringSize else RingSize
+    val ringStroke = if (spec != null) spec.ringStroke else RingStroke
     Box(
-        modifier = Modifier.size(RingSize),
+        modifier = Modifier.size(ringSize),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = RingStroke.toPx()
+            val stroke = ringStroke.toPx()
             val inset = stroke / 2f
             val arcSize = Size(size.width - stroke, size.height - stroke)
             drawArc(
@@ -222,7 +235,7 @@ private fun CountdownRing(
             ringLabel(seconds),
             style = Type.Caption.copy(
                 color = foreground,
-                fontSize = 10.sp,
+                fontSize = if (spec != null) spec.ringFontSizeSp.sp else 10.sp,
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PHONE-SEAM: same splash as API 31, and always keep the brand icon on screen on Android 13+
+         even when the launch is fast enough for the system to drop it. -->
+    <style name="Theme.Aerial.Phone" parent="@style/Theme.AerialPhoneBase">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">@color/phone_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/phone_splash_mark</item>
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+</resources>

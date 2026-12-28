@@ -243,10 +243,10 @@ class VendorCatalogTest {
     }
 
     @Test
-    fun unknownVendorIdIsRejected() {
+    fun malformedVendorIdIsRejected() {
         val json = """
             {"schemaVersion":2,"vendors":[
-              {"id":"oneplus","match":{"manufacturer":["oneplus"],"brand":[]},$popupNo,$powerSave},
+              {"id":"bad id","match":{"manufacturer":["bad"],"brand":[]},$popupNo,$powerSave},
               {"id":"generic","match":{"manufacturer":[],"brand":[]},$popupNo,$powerSave}
             ]}
         """.trimIndent()
@@ -558,22 +558,71 @@ class VendorCatalogTest {
 
     @Test
     fun shippedCatalogCoversTheFirstVendorWave() {
-        val file = File("src/phone/assets/phone-vendors.json")
-        assertTrue("missing ${file.absolutePath}", file.isFile)
-        val catalog = VendorCatalog.parse(file.readText())
+        val dir = File("src/phone/assets/phone-vendors")
+        assertTrue("missing ${dir.absolutePath}", dir.isDirectory)
+        val catalog = VendorCatalog.loadDirectory(dir)
         assertEquals(
             listOf(
-                PhoneVendor.XIAOMI,
+                PhoneVendor.GENERIC,
+                PhoneVendor("google"),
                 PhoneVendor.HONOR,
                 PhoneVendor.HUAWEI,
-                PhoneVendor.OPPO,
-                PhoneVendor.VIVO,
                 PhoneVendor.LENOVO,
-                PhoneVendor.GENERIC,
+                PhoneVendor.OPPO,
+                PhoneVendor("samsung"),
+                PhoneVendor.VIVO,
+                PhoneVendor.XIAOMI,
             ),
             catalog.vendors,
         )
-        assertTrue(catalog.generic.routes.isEmpty())
+        val genericRoutes = catalog.generic.routes
+        assertEquals(
+            setOf(
+                RouteKey.HOME,
+                RouteKey.ACCESSIBILITY,
+                RouteKey.NOTIFICATION_LISTENER,
+                RouteKey.NOTIFICATIONS,
+                RouteKey.BATTERY,
+                RouteKey.USAGE_ACCESS,
+                RouteKey.OVERLAY,
+                RouteKey.INSTALL_APPS,
+                RouteKey.APP_DETAILS,
+                RouteKey.MOBILE_DATA,
+            ),
+            genericRoutes.keys,
+        )
+        assertEquals(
+            "android.settings.ACCESSIBILITY_SETTINGS",
+            genericRoutes.getValue(RouteKey.ACCESSIBILITY).single().action,
+        )
+        assertEquals(
+            "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
+            genericRoutes.getValue(RouteKey.INSTALL_APPS).first().action,
+        )
+        assertTrue(catalog.generic.routeManuals.getValue(RouteKey.INSTALL_APPS).isNotEmpty())
+        // Every shipped brand with no override inherits the generic fallback routes.
+        val xiaomi = catalog.profileFor(PhoneVendor.XIAOMI)
+        assertEquals(genericRoutes.getValue(RouteKey.BATTERY), xiaomi.routes.getValue(RouteKey.BATTERY))
+        assertEquals(genericRoutes.getValue(RouteKey.HOME), xiaomi.routes.getValue(RouteKey.HOME))
+        val huaweiBase = catalog.profileFor(PhoneVendor.HUAWEI)
+        assertEquals(
+            genericRoutes.getValue(RouteKey.INSTALL_APPS),
+            huaweiBase.routes.getValue(RouteKey.INSTALL_APPS),
+        )
+        assertEquals(
+            genericRoutes.getValue(RouteKey.APP_DETAILS),
+            catalog.profileFor(PhoneVendor.LENOVO).routes.getValue(RouteKey.APP_DETAILS),
+        )
+        // Brand override replaces candidates; the generic manual stays when the brand omits one.
+        val honorNotifications = catalog.profileFor(PhoneVendor.HONOR)
+            .routes.getValue(RouteKey.NOTIFICATIONS)
+        assertEquals(
+            "com.hihonor.systemmanager/com.hihonor.systemmanager.notificationmanager.NotificationManagmentActivity",
+            honorNotifications.first().component,
+        )
+        assertTrue(
+            catalog.profileFor(PhoneVendor.HONOR).routeManuals.containsKey(RouteKey.NOTIFICATIONS),
+        )
         assertNull(catalog.generic.flags.resetsAccessibilityOnBoot)
         assertTrue(catalog.generic.manual.isEmpty())
         assertEquals(
@@ -586,6 +635,33 @@ class VendorCatalogTest {
         // Measured on Honor NDL-W09 (MagicOS 10): the startup action opens a disambiguation
         // chooser, so the profile pins the screen; Settings search needs the query extra.
         val honor = catalog.profileFor(PhoneVendor.HONOR)
+        assertEquals(
+            "app.orchard.tv.phone.vendor.honor.HonorVendorHooks",
+            honor.hooksClass,
+        )
+        assertEquals(
+            listOf("ro.build.version.magic", "msc.config.magic.version"),
+            honor.versionProps,
+        )
+        assertTrue(
+            VendorCompat.instantiate(honor.hooksClass!!) is app.orchard.tv.phone.vendor.honor.HonorVendorHooks,
+        )
+        val vivoHooks = catalog.profileFor(PhoneVendor.VIVO).hooksClass
+        assertEquals("app.orchard.tv.phone.vendor.vivo.VivoVendorHooks", vivoHooks)
+        assertTrue(
+            VendorCompat.instantiate(vivoHooks!!) is app.orchard.tv.phone.vendor.vivo.VivoVendorHooks,
+        )
+        val huaweiHooks = catalog.profileFor(PhoneVendor.HUAWEI).hooksClass
+        assertEquals("app.orchard.tv.phone.vendor.huawei.HuaweiVendorHooks", huaweiHooks)
+        assertTrue(
+            VendorCompat.instantiate(huaweiHooks!!) is app.orchard.tv.phone.vendor.huawei.HuaweiVendorHooks,
+        )
+        assertEquals(true, catalog.profileFor(PhoneVendor.VIVO).flags.requiresDeveloperOptions)
+        assertEquals(
+            true,
+            catalog.profileFor(PhoneVendor.OPPO).flags.requiresDisablePermissionMonitoring,
+        )
+        assertNull(catalog.profileFor(PhoneVendor.HUAWEI).flags.requiresDisablePermissionMonitoring)
         assertEquals(
             "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
             honor.routes.getValue(RouteKey.AUTOSTART).single().component,
@@ -609,19 +685,21 @@ class VendorCatalogTest {
             honorPopup[2].action,
         )
 
-        // Measured on ELS-AN00 / HarmonyOS 4.2 (device 52): the app-details page is the only
-        // exported path to the switch, and Huawei exposes its grant as a vendor permission.
+        // Measured on ELS-AN00 / HarmonyOS 4.2 (device 52) and BTK-W00 / EMUI 14.2 (device 4):
+        // the app-details page is the exported path to the switch. Huawei's
+        // POPUP_BACKGROUND_WINDOW permission is granted=true even when the system-manager switch
+        // is off, and adb has no readable popup state, so the profile must leave it UNKNOWN.
         val huawei = catalog.profileFor(PhoneVendor.HUAWEI)
         assertEquals(
             "com.huawei.systemmanager/com.huawei.systemmanager.mainscreen.MainScreenActivity",
             huawei.routes.getValue(RouteKey.AUTOSTART).single().component,
         )
-        assertEquals(
-            "com.huawei.permission.POPUP_BACKGROUND_WINDOW",
-            huawei.backgroundPopup.permission,
-        )
+        assertNull(huawei.backgroundPopup.permission)
         assertEquals(BackgroundPopupRequirement.YES, huawei.backgroundPopup.required)
         assertTrue(huawei.backgroundPopup.manual.isNotEmpty())
+        val huaweiPopup = huawei.capabilities.getValue(CapabilityId.BACKGROUND_POPUP)
+        assertEquals(CapabilityRequirement.YES, huaweiPopup.required)
+        assertEquals(CapabilityProbeKind.UNKNOWN, huaweiPopup.state.kind)
         assertEquals(
             "android.settings.APPLICATION_DETAILS_SETTINGS",
             huawei.routes.getValue(RouteKey.BACKGROUND_POPUP).single().action,
@@ -660,6 +738,24 @@ class VendorCatalogTest {
         assertEquals(
             "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity",
             honorAccounts.component,
+        )
+        // Measured on Honor NDL-W09 (MagicOS 10): SYNC_SETTINGS opens
+        // Settings$UserAndAccountDashboardActivity (the 账户 page); SETTINGS stays as the
+        // resolve fallback for variants without that activity.
+        val honorUserAccounts = catalog.profileFor(PhoneVendor.HONOR)
+            .routes.getValue(RouteKey.USER_ACCOUNTS)
+        assertEquals("android.settings.SYNC_SETTINGS", honorUserAccounts.first().action)
+        assertEquals("android.settings.SETTINGS", honorUserAccounts.last().action)
+        // Measured on Huawei ELS-AN00 (52, HarmonyOS 4.2): SETTINGS and SYNC_SETTINGS both land
+        // on HWSettings; USER_SETTINGS opens Settings$UserSettingsActivity (the 用户 page with
+        // owner / ordinary users / guest) directly and stays exported.
+        val huaweiUserAccounts = catalog.profileFor(PhoneVendor.HUAWEI)
+            .routes.getValue(RouteKey.USER_ACCOUNTS)
+        assertEquals("android.settings.USER_SETTINGS", huaweiUserAccounts.first().action)
+        assertEquals("android.settings.SETTINGS", huaweiUserAccounts.last().action)
+        assertTrue(
+            catalog.profileFor(PhoneVendor.HUAWEI).routeVerifiedOn.getValue(RouteKey.USER_ACCOUNTS)
+                .any { it.contains("ELS-AN00") },
         )
         val oppoAccounts = catalog.profileFor(PhoneVendor.OPPO)
             .routes.getValue(RouteKey.ACCOUNTS).single()

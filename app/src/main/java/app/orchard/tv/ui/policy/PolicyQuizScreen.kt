@@ -138,6 +138,7 @@ import app.orchard.tv.ui.phoneContentMaxHeight
 import app.orchard.tv.ui.phoneIsTablet
 import app.orchard.tv.ui.phoneIsWide
 import app.orchard.tv.ui.phoneShortLandscape
+import app.orchard.tv.ui.phoneTopChromeTop
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import app.orchard.tv.ui.theme.Motion
@@ -305,11 +306,15 @@ fun PolicyQuizScreen(
     } else {
         0.dp
     }
+    // PHONE-SEAM: the quiz gradient stays full-bleed, while every page (setup, ready, round,
+    // read-aloud, dictation and review) keeps its top controls below the visible status bar /
+    // display cutout; TV keeps zero top inset.
+    val quizSafeTop = phoneTopChromeTop(base = 0.dp, gap = 0.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF101827), Color(0xFF03060C))))
-            .padding(bottom = quizNavBottom),
+            .padding(top = quizSafeTop, bottom = quizNavBottom),
         contentAlignment = Alignment.Center,
     ) {
         when {

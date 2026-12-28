@@ -30,7 +30,7 @@ class DictationSeedAssetTest {
             .use { it.readText() }
         val root = JSONObject(raw)
         val items = root.getJSONArray("items")
-        assertEquals(1376, items.length())
+        assertEquals(1113, items.length())
 
         var spellable = 0
         for (index in 0 until items.length()) {
@@ -52,6 +52,6 @@ class DictationSeedAssetTest {
         }
         // The derivation imports a row only when it can be spelled on the A-Z
         // keyboard; a non-spellable source row would silently shrink the bank.
-        assertEquals(1376, spellable)
+        assertEquals(1113, spellable)
     }
 }

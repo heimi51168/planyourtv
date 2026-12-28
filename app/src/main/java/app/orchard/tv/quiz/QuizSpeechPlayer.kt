@@ -105,6 +105,10 @@ object QuizSpeechPlayer {
     private var track: AudioTrack? = null
     private var mediaPlayer: MediaPlayer? = null
     private var cloudJob: Job? = null
+    // Leak fix: every utterance coroutine is tracked so stopAudio() can cancel it. Previously
+    // only the cloud path stored its Job; an interrupted Bing/local MP3 left playMp3() suspended
+    // on a continuation that MediaPlayer.stop() never resolves, retaining the player and job.
+    private var utteranceJob: Job? = null
     private var appContext: Context? = null
     private var focusRequest: AudioFocusRequest? = null
     private var focusHeld = false
@@ -564,7 +568,9 @@ object QuizSpeechPlayer {
         _speaking.value = true
         appContext = context
         val locale = if (english) Locale.US else Locale.SIMPLIFIED_CHINESE
-        scope.launch {
+        // Leak fix: track the Job so a following stop()/utterance cancels it and releases
+        // MediaPlayer / AudioTrack in the coroutine's finally block.
+        val job = scope.launch {
             var outcome: QuizSpeechFailure? = null
             var cause: Throwable? = null
             var played = false
@@ -621,6 +627,14 @@ object QuizSpeechPlayer {
                 }
             }
         }
+        trackUtterance(job)
+    }
+
+    /** Leak fix: registers the active utterance Job; it only clears itself on completion. */
+    private fun trackUtterance(job: Job) {
+        utteranceJob?.cancel()
+        utteranceJob = job
+        job.invokeOnCompletion { main.post { if (utteranceJob === job) utteranceJob = null } }
     }
 
     private fun startBing(
@@ -642,7 +656,8 @@ object QuizSpeechPlayer {
             namespace = BingTtsClient.namespace(voice),
         )
         val protectedKeys = setOf(QuizTtsCache.keyFor(part))
-        scope.launch {
+        // Leak fix: track the Job so stopAudio() can cancel it and release the MediaPlayer.
+        val job = scope.launch {
             var outcome: QuizSpeechFailure? = null
             var cause: Throwable? = null
             var played = false
@@ -693,6 +708,7 @@ object QuizSpeechPlayer {
                 }
             }
         }
+        trackUtterance(job)
     }
 
     private fun startDeepSeek(
@@ -705,7 +721,8 @@ object QuizSpeechPlayer {
         val request = generation.incrementAndGet()
         _speaking.value = true
         appContext = context
-        scope.launch {
+        // Leak fix: track the Job so stopAudio() can cancel it and release the AudioTrack.
+        val job = scope.launch {
             var outcome: QuizSpeechFailure? = null
             var cause: Throwable? = null
             var playbackStarted = false
@@ -749,6 +766,7 @@ object QuizSpeechPlayer {
                 }
             }
         }
+        trackUtterance(job)
     }
 
     /**
@@ -1029,6 +1047,11 @@ object QuizSpeechPlayer {
     private fun stopAudio() {
         cloudJob?.cancel()
         cloudJob = null
+        // Leak fix: cancel the tracked utterance too. Cancelling resumes playMp3()'s
+        // suspendCancellableCoroutine on the exceptional path, so its finally/onCancellation
+        // releases the MediaPlayer instead of leaving both suspended forever.
+        utteranceJob?.cancel()
+        utteranceJob = null
         // Completes a queued or active system-TTS utterance with an error so
         // its coroutine stops even when no engine callback ever arrives.
         BuiltinTtsClient.stop()

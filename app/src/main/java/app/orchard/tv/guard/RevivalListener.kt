@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import app.orchard.tv.policy.LockAudioGate
 import app.orchard.tv.system.DiagLog
 import java.io.FileDescriptor
 import java.io.PrintWriter
@@ -71,6 +72,7 @@ class RevivalListener : NotificationListenerService() {
             }
         }
         startRecovery("listener connected")
+        LockAudioGate.onNotificationAccessReady()
     }
 
     private fun startRecovery(reason: String) {

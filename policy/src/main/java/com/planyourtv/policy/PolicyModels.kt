@@ -195,9 +195,21 @@ data class PolicyUiState(
     val cloudActiveMemberId: Long? = null,
     val cloudActiveMemberName: String = "",
     val cloudActiveMemberIcon: String = "",
+    /**
+     * Parent-set name of this device (device_list.device_name), delivered with the hosted
+     * policy. The quota prompts name the device so the parent can find it under Screen guard
+     * (2026-12-20). Empty when an older backend does not send it.
+     */
+    val deviceName: String = "",
     /** Switchable garden members; already filtered by the device's allowed-learner list. */
     val cloudMembers: List<CloudMember> = emptyList(),
     val lockReason: LockReason = LockReason.NONE,
+    /**
+     * Local mode: the active member's unlimited list is the all-apps sentinel. The runtime
+     * exposes the expanded installed apps in [unlimitedPackages]; this flag lets the lock
+     * screen explain the state without calling it "no entertainment apps".
+     */
+    val allAppsUnlimited: Boolean = false,
 
     // Local mode. Cloud states leave these at their defaults.
     val localRulesConfigured: Boolean = false,
@@ -210,6 +222,19 @@ data class PolicyUiState(
     val studyDailyLimitSeconds: Long = 0,
     val studyRemainingSeconds: Long = 0,
     val studyLimitUnlimited: Boolean = false,
+    /**
+     * Epoch of the last focus round that ended because the daily study quota ran out. The lock
+     * screen shows its one-shot "study time is used up" prompt and acknowledges it; memory-only,
+     * never persisted, so a restart cannot replay the notice.
+     */
+    val studyQuotaEndedAtEpochMs: Long = 0,
+    /**
+     * Why the study-reward route is unavailable beneath the round's own BUSY state — typically
+     * today's entertainment quota (`QUOTA_EXHAUSTED`) or the daily reward count. The focus
+     * desktop must not promise a reward that the attempt cannot pay (2026-12-20). Null means
+     * the promise holds; window/resting states are excluded because the round ends instead.
+     */
+    val studyRewardBlockedReason: UnlockRouteReason? = null,
     /** Localized label of the day group that owns today. */
     val currentDayGroupLabel: String = "",
     /** Direct-use "per viewing" duration, already clamped by the public cap. */

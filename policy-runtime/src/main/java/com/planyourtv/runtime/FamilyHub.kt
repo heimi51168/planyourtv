@@ -556,9 +556,11 @@ object FamilyHub {
         switchPinExemptDays: List<Int> = emptyList(),
         switchPinExemptStartMinute: Int = SwitchPinExempt.DEFAULT_START_MINUTE,
         switchPinExemptEndMinute: Int = SwitchPinExempt.DEFAULT_END_MINUTE,
+        role: MemberRole = MemberRole.CHILD,
     ): FamilyMember? {
         val current = _state.value
         if (!current.ready) return null
+        if (role != MemberRole.CHILD && role != MemberRole.PARENT) return null
         if (FamilyIds.normalizeDisplayName(displayName) == null) return null
         val preset = FamilyAvatarPresets.resolve(avatarPreset) ?: return null
         if (!validGradeSelection(grade, semester)) return null
@@ -580,7 +582,7 @@ object FamilyHub {
         val member = familyStore.addMember(
             displayName = displayName,
             now = System.currentTimeMillis(),
-            role = MemberRole.CHILD,
+            role = role,
             avatarPreset = preset,
             grade = grade,
             semester = semester,
@@ -593,7 +595,7 @@ object FamilyHub {
         ) ?: return null
         refresh()
         val added = _state.value.members.firstOrNull { it.userId == member.userId } ?: return null
-        provisionConfig(current.familyId, added.userId)
+        provisionConfig(current.familyId, added.userId, role)
         return added
     }
 
@@ -645,6 +647,7 @@ object FamilyHub {
     private fun provisionConfig(
         familyId: String,
         targetUserId: String,
+        role: MemberRole,
     ) {
         val subjectStore = subjects ?: return
         val document = SubjectProvisioning.initialConfig(
@@ -653,6 +656,7 @@ object FamilyHub {
             source = null,
             sourceVersion = sourceVersion,
             now = System.currentTimeMillis(),
+            role = role,
         )
         if (!subjectStore.saveConfig(document)) {
             Log.w(TAG, "initial config write failed for the new member")

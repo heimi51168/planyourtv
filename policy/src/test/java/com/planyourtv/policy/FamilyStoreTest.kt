@@ -24,7 +24,7 @@ class FamilyStoreTest {
         )
 
         assertNotNull(created)
-        assertEquals("大宝", created!!.document.members.single().displayName)
+        assertEquals("孩子", created!!.document.members.single().displayName)
         assertEquals("boy", created.document.members.single().avatarPreset)
         assertEquals(MemberSource.MIGRATED, created.document.members.single().source)
         assertEquals("usr_test", created.index.defaultUserId)
@@ -505,5 +505,22 @@ class SubjectStoreTest {
         )))
         assertTrue(store.loadConfig(subject) is FamilyDecode.Corrupt)
         assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun memberRoleIsPersistedAndImmutableAfterCreation() {
+        val storage = MemoryFamilyStorage()
+        val store = FamilyStore(storage)
+        store.createDefault(now, familyId = "fam_test", userId = "usr_default")
+
+        assertNull(store.addMember("未知角色", now + 1, role = MemberRole.UNKNOWN))
+        val parent = store.addMember("家长", now + 2, role = MemberRole.PARENT)
+        assertNotNull(parent)
+        assertEquals(MemberRole.PARENT, parent!!.role)
+        assertFalse(store.updateMember(parent.copy(role = MemberRole.CHILD, updatedAt = now + 3)))
+        assertTrue(store.updateMember(parent.copy(displayName = "家长改名", updatedAt = now + 4)))
+        val loaded = (store.load() as FamilyLoad.Loaded).document.members.last()
+        assertEquals("家长改名", loaded.displayName)
+        assertEquals(MemberRole.PARENT, loaded.role)
     }
 }

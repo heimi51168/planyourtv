@@ -800,7 +800,7 @@ class ParentControlActionsTest {
     }
 
     @Test
-    fun theUnlimitedCategoryCannotUseTheAllAppsSentinel() {
+    fun theUnlimitedCategoryAcceptsTheAllAppsSentinel() {
         val outcome = saveRules(
             schemaFiveRules(defaultGroups).put(
                 "unlimitedPackages",
@@ -808,9 +808,15 @@ class ParentControlActionsTest {
             ),
         )
 
-        assertFalse(outcome.ok)
-        assertEquals("RULES_INVALID_UNLIMITED_APPS", outcome.code)
-        assertTrue(LocalPolicyRuntime.currentRules!!.effectiveUnlimitedPackages.isEmpty())
+        assertEquals("OK", outcome.code)
+        val saved = LocalPolicyRuntime.currentRules!!
+        assertTrue(saved.allowsAllUnlimitedApps)
+        assertEquals(setOf("all_valid_app"), saved.unlimitedPackages)
+        assertTrue(saved.effectiveAllowedPackages.isEmpty())
+        // The web snapshot exposes the flag and hides the sentinel from the package list.
+        val json = ParentCenterActions.rulesJson(saved)
+        assertTrue(json.getBoolean("unlimitedAll"))
+        assertEquals(0, json.getJSONArray("unlimitedPackages").length())
     }
 
     @Test

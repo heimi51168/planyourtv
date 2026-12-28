@@ -239,6 +239,8 @@
     <string name="policy_hosted_manual_title">Телефонда жоспарлаңыз</string>
     <string name="policy_hosted_manual_body">Жаңа ойын-сауық уақыты телефоннан жіберіледі. Оқу режимі мен ата-ананың уақытша кіруі әлі де қолжетімді.</string>
     <string name="policy_no_timed_apps_title">Ойын-сауық қолданбалары жоқ</string>
+    <string name="policy_all_apps_unlimited_title">Барлық қолданба шектеусіз</string>
+    <string name="policy_all_apps_unlimited_body">Бұл тіркелгі кез келген қолданбаны уақыт шектеусіз бірден аша алады.</string>
     <string name="policy_no_timed_apps_body">«Ата-ана бақылауы → Жергілікті баптау» бөлімінде ойын-сауық қолданбаларын таңдаңыз.</string>
     <string name="policy_action_rejected">Қазір бастау мүмкін емес. Кейінірек көріңіз.</string>
     <string name="policy_no_unlock_route">Ашу жоқ. Ата-анадан қосуды сұраңыз.</string>
@@ -305,6 +307,16 @@
     <string name="policy_route_count_zero">Бүгін әрекет жоқ</string>
     <string name="policy_route_count_exhausted">Бүгінгі әрекеттер таусылды</string>
     <string name="policy_route_quota_exhausted">Бүгінгі ойын-сауық уақыты таусылды</string>
+    <string name="policy_prompt_entertainment_used_up">Бүгінгі ойын-сауық уақыты таусылды. Ертең қайта келіңіз.</string>
+    <string name="policy_prompt_study_used_up">Бүгінгі оқу уақыты таусылды. Ертең қайта келіңіз.</string>
+
+    <string name="policy_prompt_entertainment_quota_used">Бүгінгі ойын-сауық шегі: %1$d мин (таусылды).</string>
+    <string name="policy_prompt_study_quota_used">Бүгінгі оқу шегі: %1$d мин (таусылды).</string>
+    <string name="policy_prompt_entertainment_guide_local">Қалай өзгерту: PlanYourTV Ата-ана қолданбасын ашыңыз → Пайдаланушы параметрлері → Ойын-сауық уақыты жоспары → Уақыт жоспары → Ойын-сауық шегі.</string>
+    <string name="policy_prompt_study_guide_local">Қалай өзгерту: PlanYourTV Ата-ана қолданбасын ашыңыз → Пайдаланушы параметрлері → Ойын-сауық уақыты жоспары → Уақыт жоспары → Оқу шегі.</string>
+    <string name="policy_prompt_entertainment_guide_remote">Қалай өзгерту: телефонда Youxiaobei қолданбасын ашыңыз → Экран қорғауы → %1$s → Оқу және ойын-сауық параметрлері → Кесте → Күнделікті ойын-сауық шегі.</string>
+    <string name="policy_prompt_study_guide_remote">Қалай өзгерту: телефонда Youxiaobei қолданбасын ашыңыз → Экран қорғауы → %1$s → Оқу және ойын-сауық параметрлері → Кесте → Күнделікті оқу шегі.</string>
+    <string name="policy_prompt_guide_this_device">осы теледидар</string>
     <string name="policy_route_study_not_configured">Ата-анаңыздан оқу қолданбасын қосуды сұраңыз</string>
     <string name="policy_route_quiz_hint">Викторина нәтижесі бойынша есептеледі</string>
     <string name="policy_route_available_minutes">Қолжетімді %1$d мин</string>
@@ -350,7 +362,8 @@
     <string name="policy_focus_study_reward_progress">Оқылды: %1$d/%2$d мин · кейін %3$d мин экран уақыты.</string>
     <string name="policy_focus_study_reward_missed">Сыйлық қазір қолжетімсіз. Оқу жалғасады және есептеледі.</string>
     <string name="policy_focus_study_reward_unreachable">Қолжетімді уақыт сыйлыққа жетпейді. Оқу жалғасады және есептеледі.</string>
-    <string name="policy_focus_study_reward_countdown_label">Сыйлыққа дейін</string>
+
+    <string name="policy_focus_study_reward_quota_used_up">Бүгінгі ойын-сауық уақыты таусылды. Бұл оқу үшін сыйлық берілмейді; оқу уақыты бәрібір есептеледі.</string>    <string name="policy_focus_study_reward_countdown_label">Сыйлыққа дейін</string>
     <string name="policy_focus_study_session_countdown_label">Оқу уақыты қалды</string>
     <string name="policy_focus_study_exit">Фокус режимінен шығу</string>
     <string name="policy_focus_study_leave">Шығу</string>
@@ -359,7 +372,9 @@
     <string name="policy_focus_study_exit_confirm">Бәрібір шығу</string>
     <string name="policy_focus_study_hint">Оқу қолданбасынан шықсаңыз, таймер кідіртіледі. Жалғастыру үшін «Оқуды жалғастыру» түймесін басыңыз; экран өшсе де кідіртіледі.</string>
     <string name="policy_focus_study_intro_hint">Фокусты бастағанда оқу қолданбасы ашылады. Одан шықсаңыз, таймер кідіртіледі.</string>
-    <string name="policy_focus_study_daily_limit">Бүгінге экран уақыты жеткіліксіз</string>
+    <string name="policy_focus_study_daily_limit">Бүгінгі оқу уақыты таусылды</string>
+    <string name="policy_focus_study_quota_remaining">Бүгінгі оқу шегінің қалдығы: %1$d мин</string>
+    <string name="policy_focus_study_quota_unlimited">Бүгінгі оқу шегі: шектеусіз</string>
     <string name="policy_focus_study_window_short">Айырбасты аяқтауға рұқсат етілген уақыт тым аз қалды</string>
     <string name="policy_lock_quiz_local_footer">Ойын-сауық қолданбасы · AI сұрақтары. Дұрыс жауап уақыт береді.</string>
     <string name="policy_lock_quiz_remote_footer">Ойын-сауық қолданбасы · Ата-ана сұрақтары. Дұрыс жауап уақыт береді.</string>
@@ -411,12 +426,15 @@
     <string name="policy_subject_cloud">Бұлттық мүше</string>
     <string name="policy_subject_web_hint">Аты мен фотоны веб-ата-ана орталығында өзгертуге болады.</string>
     <string name="policy_subject_single_hint">Бұл теледидарда бір мүше бар. Балаларды телефондағы ата-ана орталығынан қосыңыз; теледидар тек ағымдағы мүшенің параметрлерін ескереді.</string>
+    <string name="policy_subject_switch_parent_free">Ата-ана тіркелгісі: ауысу үшін құпия сөз қажет емес</string>
+    <string name="policy_member_role_child">Бала</string>
+    <string name="policy_member_role_parent">Ата-ана</string>
     <string name="policy_subject_switch_title">Мүшені ауыстыру</string>
     <string name="policy_subject_switch_pin_title">%1$s пайдаланушысының құпия сөзін енгізіңіз</string>
     <string name="policy_subject_current">Ағымдағы</string>
-    <string name="policy_subject_switch_global_on">Ауыстыру үшін пайдаланушы құпия сөзі қажет</string>
+    <string name="policy_subject_switch_global_on">Бала басқа тіркелгіге ауысқанда таңдалған пайдаланушының құпия сөзі қажет</string>
     <string name="policy_subject_switch_global_off">Құпия сөзсіз ауыстыру</string>
-    <string name="policy_subject_switch_global_exempt">Ауыстыру үшін құпия сөз қажет · %1$s–%2$s аралығында құпия сөзсіз</string>
+    <string name="policy_subject_switch_global_exempt">Бала ауысқанда құпия сөз қажет · %1$s–%2$s аралығында құпия сөзсіз</string>
     <string name="policy_subject_switching">Ауыстырылуда…</string>
     <string name="policy_subject_switch_busy">Таймер немесе тест аяқталғанша күтіңіз.</string>
     <string name="policy_subject_switch_cloud">Теледидар бұлтқа байланған кезде мүшені ауыстыру қолжетімсіз.</string>
@@ -472,6 +490,9 @@
     <string name="policy_switch_need_network">Алдымен бұлттық сеансты аяқтау үшін интернетке қосылыңыз.</string>
     <string name="policy_switch_failed">Ауыстыру сәтсіз. Ағымдағы режим өзгерген жоқ.</string>
     <string name="policy_switch_bound_cloud_only">ТВ отбасыға байланған, сондықтан викторина тек бұлттық режимде жұмыс істейді. Жергілікті режимге ауысу үшін отбасын ажыратыңыз.</string>
+    <string name="policy_bound_disable_title">Балалар режимін өшіру мүмкін емес</string>
+    <string name="policy_switch_off_bound_remote">Қашықтан басқару байланған. Балалар режимін өшіру үшін алдымен оны телефонда ажыратыңыз.</string>
+    <string name="policy_bound_disable_ok">Түсінікті</string>
     <string name="cc_parent_control">Ата-ана орталығы</string>
     <string name="cc_kidswall_title">Балалар режимінің тұсқағазы</string>
     <string name="cc_kidswall_hint">Осы баланың тұсқағазын реттеу үшін сол Wi-Fi желісіндегі телефонмен сканерлеңіз.</string>
@@ -599,4 +620,10 @@
     <string name="policy_quiz_dictation_sound_off">Дыбыс өшірулі</string>
     <string name="policy_quiz_dictation_sound_on_desc">Ағылшын диктантының перне дыбыстары қосулы</string>
     <string name="policy_quiz_dictation_sound_off_desc">Ағылшын диктантының перне дыбыстары өшірулі</string>
+    <string name="policy_phone_pin_title">Ата-ана құпиясөзі</string>
+    <string name="policy_phone_pin_generic_subtitle">6 таңбалы құпиясөзді енгізіңіз</string>
+    <string name="policy_phone_pin_exit_subtitle">Бала режимінен уақытша шығу үшін 6 таңбалы құпиясөзді енгізіңіз</string>
+    <string name="policy_phone_pin_parent_subtitle">Ата-ана орталығына кіру үшін 6 таңбалы құпиясөзді енгізіңіз</string>
+    <string name="policy_phone_use_recovery">Қалпына келтіру кодын пайдалану</string>
+    <string name="policy_phone_pin_subject_subtitle">Осы қолданушының 6 таңбалы құпиясөзін енгізіңіз</string>
 </resources>

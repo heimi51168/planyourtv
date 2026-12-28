@@ -110,10 +110,18 @@ class ReadAloudClipPlayer {
             _failed.value = true
             return false
         }
-        scope.launch(Dispatchers.IO) {
+        // Leak fix: launch on the scope's Main.immediate dispatcher and move the blocking
+        // write/drain to Dispatchers.IO inside the try. The try/finally is then installed
+        // synchronously before play() returns; if release() cancels right after play(), the
+        // coroutine has already entered the try and its finally still releases the AudioTrack
+        // (with launch(Dispatchers.IO) the coroutine could be cancelled before starting).
+        scope.launch {
             try {
-                val complete = write(audio, pcm, request)
-                if (complete) waitForDrain(audio, pcm.size, request)
+                val complete = withContext(Dispatchers.IO) {
+                    val ok = write(audio, pcm, request)
+                    if (ok) waitForDrain(audio, pcm.size, request)
+                    ok
+                }
                 withContext(Dispatchers.Main.immediate) {
                     if (request == generation.get()) {
                         _playing.value = false

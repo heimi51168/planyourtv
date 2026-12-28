@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PHONE-SEAM: phone starting window (Android 11 and older) and the window background until
+     Home's first frame. The same medallion artwork is the Android 12+ system splash icon
+     (values-v31/themes.xml); the bitmap wrapper keeps it centered on every API level (item
+     gravity needs API 23). TV flavors never see this file. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/phone_splash_bg_top"
+                android:endColor="@color/phone_splash_bg_bottom"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@drawable/phone_splash_mark" />
+    </item>
+</layer-list>

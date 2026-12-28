@@ -61,13 +61,17 @@ shows a warning while a default PIN is in use, but it cannot force a change.
 
 ## Release integrity
 
-Official hosted builds and community builds use different signing identities and cannot update
-over each other. A community APK installed over an official release, or the reverse, requires an
-uninstall and loses app data. Release notes should publish a SHA-256 checksum; verify it before
-installing.
+Official TV builds use a private release signing key; community TV builds fall back to the local
+Android debug key and cannot update over an official install (or the reverse) without an uninstall
+that loses app data. The phone/tablet flavor is different: both official and community source
+builds use the public AOSP testkey committed under `app/signing/`, so they share one signing
+identity and can update each other. Release notes should publish a SHA-256 checksum; verify it
+before installing.
 
 ## Secrets
 
-Never commit `local/`, `local.properties`, signing keys, MQTT credentials, API tokens, television
-IP addresses, or household information. The public source snapshot is generated from a whitelist;
-do not paste private build configuration into an issue or pull request.
+Never commit `local/`, `local.properties`, private signing keys, MQTT credentials, API tokens,
+television IP addresses, or household information. The public source snapshot is generated from a
+whitelist; the only signing key it contains is the public AOSP testkey under `app/signing/`, whose
+bytes are pinned during export. Do not paste private build configuration into an issue or pull
+request.

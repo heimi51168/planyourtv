@@ -30,6 +30,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.ProductTraits
@@ -39,6 +41,7 @@ import app.orchard.tv.apps.Folder
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.PhonePadDockSpec
 import app.orchard.tv.ui.home.AppMenu
 import app.orchard.tv.ui.home.FolderView
 import app.orchard.tv.ui.home.LocalChildMenu
@@ -108,8 +111,14 @@ internal data class LockDockMetrics(
     val shelfBottom: Dp
         get() = top + tileH + if (plateOn) PlatePadV else 0.dp
 
-    /** Just under the shelf, in the little space Home leaves below its top row. */
-    val hintTop: Dp get() = shelfBottom + LockDockHintGap
+    /**
+     * Just under the shelf, in the little space Home leaves below its top row. PHONE-SEAM: the
+     * phone dock has no names under its icons and sits close to the bottom edge, so the action
+     * hint moves above the dock row where it cannot run off screen.
+     */
+    val hintTop: Dp
+        get() = if (ProductTraits.isPhone) top - LockDockHintGap - 20.dp
+        else shelfBottom + LockDockHintGap
 
     val plateLeft: Dp get() = left - PlatePadH
     val plateTop: Dp get() = top - PlatePadV
@@ -153,18 +162,22 @@ internal fun lockDockMetrics(
     val count = tiles.coerceAtLeast(0)
     val rows = ((count + cols - 1) / cols).coerceAtLeast(1)
     // PHONE-SEAM: square icons and Home's row pitch on the phone; TV's 16:9 tiles otherwise.
+    // The pad drawer is the compact centered six-column grid from PhoneLayout (phone unchanged).
     val phone = ProductTraits.isPhone
-    val tileW = restTileWidth(screenW, screenH, cols)
+    val padDrawer = if (phone) PhoneLayout.padDrawerSpec(screenW, screenH) else null
+    val tileW = padDrawer?.tile ?: restTileWidth(screenW, screenH, cols)
     val tileH = if (phone) tileW else tileW * 9f / 16f
-    val gap = gridGap(cols, screenW, screenH)
-    val pitchX = tileW + gap
+    val gap = if (padDrawer != null) padDrawer.pitchX - padDrawer.tile else gridGap(cols, screenW, screenH)
+    val pitchX = if (padDrawer != null) padDrawer.pitchX else tileW + gap
     val pitchY = if (phone) PhoneLayout.rowPitch(tileH, screenW) else tileH + LockDockRowNameRoom
-    val plateOn = AerialSettings.homePlate
+    // PHONE-SEAM: the phone shell draws no glass plate, in the child desktop or on Home, so the
+    // row sits directly on the wallpaper like the native launcher. TV keeps Aerial's plate.
+    val plateOn = AerialSettings.homePlate && !phone
     // PHONE-SEAM: the phone lock dock does not peek the next row, matching the parent home.
     val peek = AerialSettings.peekNextRow && !ProductTraits.isPhone
-    val plateMarginBottom =
-        if (phone) PhoneLayout.dockMarginBottom(screenW, screenH) else LockDockPlateMarginBottom
+    val plateMarginBottom = LockDockPlateMarginBottom
     val top = when {
+        phone -> PhoneLayout.dockRowTop(screenW, screenH, tileH)
         peek -> screenH - pitchY - LockDockPeekClearance
         plateOn -> screenH - tileH - (plateMarginBottom + PlatePadV)
         else -> screenH - tileH - 70.dp
@@ -179,7 +192,7 @@ internal fun lockDockMetrics(
         tileW = tileW,
         tileH = tileH,
         gap = gap,
-        left = start,
+        left = padDrawer?.x0 ?: start,
         top = top,
         rowWidth = rowWidth,
         plateOn = plateOn,
@@ -189,7 +202,8 @@ internal fun lockDockMetrics(
         restY = restY,
         collapse = collapse,
         screenH = screenH,
-        bottomRoom = if (phone) 36.dp + LockDockSearchBarClearance else 36.dp,
+        bottomRoom = if (padDrawer != null) tileH + 52.dp
+        else if (phone) 36.dp + LockDockSearchBarClearance else 36.dp,
     )
 }
 
@@ -200,15 +214,36 @@ internal fun lockDockMetrics(
 @Composable
 internal fun lockDockMetricsAtWindow(columns: Int, tiles: Int): LockDockMetrics =
     if (ProductTraits.isPhone) {
-        val (width, height) = phoneWindowSize()
+        val (width, _) = phoneWindowSize()
+        // PHONE-SEAM: the dock sits in the edge-to-edge window, whose height is the Compose
+        // container's height. LocalConfiguration.screenHeightDp is the app-bounds height on
+        // some ROMs (Honor CLK-AN00 / MagicOS 8.0, measured 2026-12-24: 727dp for a 804dp
+        // window, already excluding the 39dp status bar and 38dp navigation bar), so using it
+        // and then subtracting navigationBars again lifted the dock 77dp off the bottom. The
+        // parent Home's BoxWithConstraints uses the full window height; match that here.
+        val windowHeight = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height.toDp()
+        }
         // PHONE-SEAM: the dock and the rows under it stop above the system navigation bar (the
         // 3-button keys are always visible there; gesture navigation only takes a thin strip),
         // while the wallpaper keeps the whole window. TV hides its bars and keeps its canvas.
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        lockDockMetrics(columns, tiles, width, height - navBottom, lockDesktopStartAtWindow())
+        lockDockMetrics(columns, tiles, width, windowHeight - navBottom, lockDesktopStartAtWindow())
     } else {
         lockDockMetrics(columns, tiles)
     }
+
+/** PHONE-SEAM: the pad fixed dock geometry for the window in front (null on phone / TV). */
+@Composable
+internal fun padDockSpecAtWindow(): PhonePadDockSpec? {
+    if (!ProductTraits.isPhone) return null
+    val (width, _) = phoneWindowSize()
+    val windowHeight = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.height.toDp()
+    }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return PhoneLayout.padDockSpec(width, windowHeight - navBottom, minOf(width, windowHeight))
+}
 
 /**
  * Shared by the dock, the backdrop's plate and the identity above it: the grid's scroll and the
@@ -252,6 +287,8 @@ internal class LockDockState {
     // [mergeHover] the index of the tile a release would fold it into.
     var dragKey by mutableStateOf<String?>(null)
     var dragFrom by mutableIntStateOf(-1)
+    /** PHONE-SEAM: the drag was picked up from the lock desktop's favorites block. */
+    var dragFromFavorites by mutableStateOf(false)
     var dragBounds by mutableStateOf<Rect?>(null)
     var dragLive by mutableStateOf(false)
     var dragPos by mutableStateOf(Offset.Zero)

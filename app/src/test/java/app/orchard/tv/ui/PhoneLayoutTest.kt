@@ -75,12 +75,49 @@ class PhoneLayoutTest {
     }
 
     @Test
-    fun aShortLandscapeDockTucksCloserToTheEdge() {
-        // A landscape phone keeps no navigation bar under it, so its dock sits 18dp from the
-        // edge instead of 30dp; portrait and tablets keep the reference margin.
-        assertEquals(18.dp, PhoneLayout.dockMarginBottom(722.dp, 360.dp))
-        assertEquals(30.dp, PhoneLayout.dockMarginBottom(360.dp, 800.dp))
-        assertEquals(30.dp, PhoneLayout.dockMarginBottom(1280.dp, 800.dp))
+    fun dockRowTopSitsTwentyDpAboveTheBottomAndInsideThePadPlate() {
+        // Phone: 20dp above the bottom edge (above the navigation bar).
+        assertEquals(766.dp - 56.dp - 20.dp, PhoneLayout.dockRowTop(360.dp, 766.dp, 56.dp))
+        assertEquals(360.dp - 56.dp - 20.dp, PhoneLayout.dockRowTop(722.dp, 360.dp, 56.dp))
+        // Tablet (pad): 20dp bottom margin plus the 8dp plate padding above the icon row.
+        assertEquals(800.dp - 68.dp - 20.dp - 8.dp, PhoneLayout.dockRowTop(1280.dp, 800.dp, 68.dp))
+        // The plate top edge is 8dp above the icon row on a pad and equals the icon top on a phone.
+        assertEquals(800.dp - 68.dp - 20.dp - 8.dp - 8.dp, PhoneLayout.dockTopEdge(1280.dp, 800.dp, 68.dp))
+        assertEquals(766.dp - 56.dp - 20.dp, PhoneLayout.dockTopEdge(360.dp, 766.dp, 56.dp))
+    }
+
+    @Test
+    fun dockKeepsAFloatingTwentyDpGapOnPhonesAndPads() {
+        assertEquals(20.dp, PhoneLayout.dockMarginBottom(722.dp, 360.dp))
+        assertEquals(20.dp, PhoneLayout.dockMarginBottom(360.dp, 800.dp))
+        assertEquals(20.dp, PhoneLayout.dockMarginBottom(1280.dp, 800.dp))
+        assertEquals(20.dp, PhoneLayout.dockMarginBottom(686.dp, 1097.dp))
+    }
+
+    @Test
+    fun topChromeClearsATallStatusBarOrCutout() {
+        // Ordinary 24dp status bar: the phone/tablet reference offsets stay unchanged.
+        assertEquals(28.dp, phoneTopChromeOffset(28.dp, 24.dp, 4.dp))
+        assertEquals(34.dp, phoneTopChromeOffset(34.dp, 24.dp, 10.dp))
+        // Huawei ELS-AN00: 154px = 46.5dp status bar / cutout; the pill moves below it and keeps
+        // the same gap, instead of being covered from its 28dp top.
+        assertEquals(50.5.dp, phoneTopChromeOffset(28.dp, 46.5.dp, 4.dp))
+        assertEquals(56.5.dp, phoneTopChromeOffset(34.dp, 46.5.dp, 10.dp))
+        // No visible status bar inset falls back to the reference base.
+        assertEquals(28.dp, phoneTopChromeOffset(28.dp, 0.dp, 4.dp))
+        // The control-center panel has no extra gap: ordinary 24dp stays 24dp, and the tall
+        // Huawei inset becomes its own top edge so the rounded panel clears the status bar.
+        assertEquals(24.dp, phoneTopChromeOffset(24.dp, 24.dp, 0.dp))
+        assertEquals(46.5.dp, phoneTopChromeOffset(24.dp, 46.5.dp, 0.dp))
+    }
+
+    @Test
+    fun tabletSplitUsesTheShortSideBoundary() {
+        // Matches phoneIsTablet() and MainActivity's portrait lock: a phone's short side stays
+        // below 600dp (52 is ~362dp, 121 is ~411dp); a tablet is at or above it.
+        assertFalse(phoneIsTabletShortSide(599))
+        assertTrue(phoneIsTabletShortSide(600))
+        assertTrue(phoneIsTabletShortSide(800))
     }
 
     @Test

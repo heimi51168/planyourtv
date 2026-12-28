@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 3,
+  "id": "xiaomi",
+  "match": {
+    "manufacturer": [
+      "xiaomi",
+      "redmi",
+      "poco"
+    ],
+    "brand": [
+      "xiaomi",
+      "redmi",
+      "poco"
+    ]
+  },
+  "routes": {
+    "autostart": {
+      "candidates": [
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "backgroundPopup": {
+      "candidates": [
+        {
+          "action": "miui.intent.action.APP_PERM_EDITOR",
+          "extras": {
+            "extra_pkgname": "{package}"
+          }
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "overlay": {
+      "candidates": [
+        {
+          "action": "miui.intent.action.APP_PERM_EDITOR",
+          "component": "com.miui.securitycenter/com.miui.permcenter.permissions.PermissionsEditorActivity",
+          "extras": {
+            "extra_pkgname": "{package}",
+            "extra_permission_group": "other_permissions",
+            "extra_permission": "android.permission.SYSTEM_ALERT_WINDOW",
+            "direct_to_permission": "true"
+          }
+        },
+        {
+          "action": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+          "data": "package:{package}"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "accounts": {
+      "candidates": [
+        {
+          "component": "com.xiaomi.account/com.xiaomi.account.ui.AccountSettingsActivity"
+        }
+      ]
+    },
+    "mobileData": {
+      "candidates": [
+        {
+          "action": "android.settings.NETWORK_OPERATOR_SETTINGS"
+        },
+        {
+          "action": "android.settings.WIRELESS_SETTINGS"
+        }
+      ],
+      "verifiedOn": [
+        "23078RKD5C / HyperOS 3.0.305.0 / Android 16（21 号机实测：WIRELESS_SETTINGS 打开「更多连接」Settings$WirelessSettingsActivity；NETWORK_OPERATOR_SETTINGS 打开「移动网络」Settings$MobileNetworkActivity → com.android.phone/.settings.MobileNetworkSettings）"
+      ]
+    }
+  },
+  "flags": {
+    "settingsActionsOpenInMultiPane": true
+  },
+  "manual": [
+    "应用信息 →「权限相关」→ 打开「自启动」开关（开关变蓝即开启）"
+  ],
+  "backgroundPopup": {
+    "required": "yes",
+    "verifiedOn": [
+      "23046RP50C / HyperOS 3.0.7（10 号机；miui.intent.action.APP_PERM_EDITOR 直达权限管理页，其他权限 → 后台弹出界面 → 始终允许）"
+    ],
+    "manual": [
+      "「其他权限」→「后台弹出界面」→ 选择「始终允许」",
+      "找不到时在设置顶部搜索「后台弹出」"
+    ]
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "小米/HyperOS 尚未找到可安全屏蔽的超级省电组件。",
+    "manual": []
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages | grep -qE '^package:(com\\.miui\\.voiceassist|com\\.miui\\.voicetrigger)$' && echo present || echo removed",
+        "expect": "removed"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm uninstall -k --user 0 com.miui.voiceassist 2>/dev/null || true",
+              "verify": "pm list packages -u | grep -q '^package:com\\.miui\\.voiceassist$' && ! pm list packages | grep -q '^package:com\\.miui\\.voiceassist$'"
+            },
+            {
+              "cmd": "pm uninstall -k --user 0 com.miui.voicetrigger 2>/dev/null || true",
+              "verify": "pm list packages -u | grep -q '^package:com\\.miui\\.voicetrigger$' && ! pm list packages | grep -q '^package:com\\.miui\\.voicetrigger$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在应用管理中停用或卸载「小爱同学」；语音唤醒可在「小爱同学」设置中关闭"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "23046RP50C / HyperOS 3.0.7 / Android 15（10 号机 adb 实测：pm disable-user 被系统拒绝；pm uninstall -k --user 0 停用 com.miui.voiceassist / com.miui.voicetrigger 成功，VoiceInteractionService 与 ASSIST/VOICE_COMMAND 默认绑定清空）"
+      ]
+    }
+  },
+  "packageRoles": {
+    "systemSettings": [
+      "com.android.settings",
+      "com.android.phone"
+    ],
+    "stockLaunchers": [
+      "com.miui.home"
+    ],
+    "recentTasksHosts": [],
+    "brandPackageKeywords": [
+      "miui",
+      "xiaomi",
+      "hyperos"
+    ]
+  },
+  "navigation": {
+    "reads": [
+      {
+        "setting": "global:force_fsg_nav_bar",
+        "values": {
+          "0": "threeButton",
+          "1": "gesture"
+        }
+      },
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "setting": "global:force_fsg_nav_bar",
+        "value": "0"
+      }
+    ],
+    "manual": [
+      "设置 → 桌面 → 系统导航方式 → 经典导航键"
+    ],
+    "verifiedOn": []
+  }
+}

@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * closest to SF Symbols among icons an Android app may ship (SF Symbols are licensed for Apple
  * platforms only). Vector paths, rasterized at each UI size, in a square box.
  */
-enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Mic }
+enum class Glyph { Folder, Pencil, Wifi, Ethernet, Offline, Gear, Input, Speaker, SpeakerMuted, Switches, EyeSlash, Move, ScreenLock, Info, Trash, ChevronRight, ChevronLeft, Check, Hdmi, Antenna, Av, Sun, Photo, Play, Bag, CloudSun, Calendar, Cast, Shield, Globe, Moon, Cloud, CloudRain, CloudSnow, CloudFog, CloudBolt, Download, Power, Usb, Home, Kids, Mic, DataArrows, Bluetooth, LockRotation, Flashlight, Warning }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier, level: Float = 1f) {
@@ -70,9 +70,11 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
         Glyph.Switches -> null
         Glyph.EyeSlash -> GlyphPaths.VISIBILITY_OFF
         Glyph.Move -> GlyphPaths.OPEN_WITH
+        Glyph.ScreenLock -> GlyphPaths.SCREEN_LOCK_ROTATION
         Glyph.Folder -> GlyphPaths.FOLDER
         Glyph.Pencil -> GlyphPaths.EDIT
         Glyph.Info -> GlyphPaths.INFO
+        Glyph.Warning -> GlyphPaths.WARNING
         Glyph.Trash -> GlyphPaths.DELETE
         Glyph.ChevronRight -> GlyphPaths.CHEVRON_RIGHT
         Glyph.ChevronLeft -> GlyphPaths.CHEVRON_LEFT
@@ -101,6 +103,10 @@ private fun glyphPath(glyph: Glyph, level: Float): String? {
         Glyph.Home -> GlyphPaths.HOME
         Glyph.Kids -> GlyphPaths.KIDS
         Glyph.Mic -> GlyphPaths.MIC
+        Glyph.DataArrows -> GlyphPaths.DATA_ARROWS
+        Glyph.Bluetooth -> GlyphPaths.BLUETOOTH
+        Glyph.LockRotation -> GlyphPaths.LOCK_RESET
+        Glyph.Flashlight -> GlyphPaths.FLASHLIGHT_ON
     }
 }
 

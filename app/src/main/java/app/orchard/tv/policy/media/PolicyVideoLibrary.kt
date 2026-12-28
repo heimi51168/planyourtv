@@ -185,6 +185,7 @@ object PolicyVideoLibrary {
 
     private val localIdPattern = Regex("[a-f0-9]{32}")
     private val officialIdPattern = Regex("official:[a-z0-9-]{1,48}")
+    private val bingIdPattern = Regex("bing:(latest|[0-9]{8})")
 
     /**
      * The active child-mode subject. The product wiring installs this after the local roster
@@ -328,6 +329,8 @@ object PolicyVideoLibrary {
         val upload: QuizIntroVideoEntry?,
         val capabilityRoles: Set<PolicyVideoRole>,
         val hasAudio: Boolean,
+        /** Bing's own credit line, when this item came from the Bing mirror. */
+        val caption: String? = null,
     )
 
     fun ensureMigrated(context: Context) {
@@ -737,6 +740,7 @@ object PolicyVideoLibrary {
         }
         val items = ids.mapNotNull { id ->
             val source = when {
+                bingIdPattern.matches(id) -> bingSource(context, id)
                 officialIdPattern.matches(id) -> sourceById(context, id)
                 localIdPattern.matches(id) -> local[id]?.let { localSource(context, it) }
                 else -> null
@@ -778,6 +782,7 @@ object PolicyVideoLibrary {
     }
 
     private fun sourceById(context: Context, id: String): PolicyVideoSource? = when {
+        bingIdPattern.matches(id) -> bingSource(context, id)
         officialIdPattern.matches(id) -> {
             val local = OfficialMediaStore.read(context, id) ?: return null
             PolicyVideoSource(
@@ -794,6 +799,19 @@ object PolicyVideoLibrary {
             localSource(context, upload)
         }
         else -> null
+    }
+
+    /** A mirrored Bing daily photo; `bing:latest` resolves to the newest one at read time. */
+    private fun bingSource(context: Context, id: String): PolicyVideoSource? {
+        val item = BingWallpaperStore.find(context, id) ?: return null
+        return PolicyVideoSource(
+            uri = Uri.fromFile(item.file),
+            official = true,
+            poster = item.file,
+            kind = PolicyMediaKind.IMAGE,
+            hasAudio = false,
+            durationMs = 0L,
+        )
     }
 
     private fun localSource(context: Context, upload: QuizIntroVideoEntry): PolicyVideoSource =
@@ -877,7 +895,10 @@ object PolicyVideoLibrary {
         val normalized = ids.map { it.trim() }
         if (normalized.size > WALLPAPER_MAX_ITEMS) return EditResult.PlaylistTooLong
         if (normalized.distinct().size != normalized.size) return EditResult.PlaylistInvalid
-        if (normalized.any { !officialIdPattern.matches(it) && !localIdPattern.matches(it) }) {
+        if (normalized.any {
+            !officialIdPattern.matches(it) && !localIdPattern.matches(it) &&
+                !bingIdPattern.matches(it)
+        }) {
             return EditResult.PlaylistInvalid
         }
         if (normalized.isNotEmpty() &&
@@ -932,7 +953,10 @@ object PolicyVideoLibrary {
         val normalized = ids.map { it.trim() }
         if (normalized.size > WALLPAPER_MAX_ITEMS) return EditResult.PlaylistTooLong
         if (normalized.distinct().size != normalized.size) return EditResult.PlaylistInvalid
-        if (normalized.any { !officialIdPattern.matches(it) && !localIdPattern.matches(it) }) {
+        if (normalized.any {
+            !officialIdPattern.matches(it) && !localIdPattern.matches(it) &&
+                !bingIdPattern.matches(it)
+        }) {
             return EditResult.PlaylistInvalid
         }
         if (normalized.isNotEmpty() &&
@@ -1049,7 +1073,11 @@ object PolicyVideoLibrary {
             val seen = linkedSetOf<String>()
             for (index in 0 until array.length()) {
                 val id = array.optString(index, "").trim()
-                if (officialIdPattern.matches(id) || localIdPattern.matches(id)) seen += id
+                if (officialIdPattern.matches(id) || localIdPattern.matches(id) ||
+                    bingIdPattern.matches(id)
+                ) {
+                    seen += id
+                }
                 if (seen.size == WALLPAPER_MAX_ITEMS) break
             }
             val interval = json.optLong("intervalMs", WALLPAPER_DEFAULT_INTERVAL_MS)
@@ -1262,6 +1290,9 @@ object PolicyVideoLibrary {
      * field stays a catalogue fact and no longer gates the slots on this device.
      */
     fun capabilityRoles(context: Context, id: String): Set<PolicyVideoRole> = when {
+        bingIdPattern.matches(id) ->
+            if (BingWallpaperStore.find(context, id) != null) PolicyVideoRole.entries.toSet()
+            else emptySet()
         localIdPattern.matches(id) -> {
             val upload = QuizIntroVideo.all(context).firstOrNull { it.id == id }
             when (upload?.kind) {
@@ -1307,6 +1338,9 @@ object PolicyVideoLibrary {
             "media subject unavailable"
         }
         prepareSubject(context, subject)
+        // Local-only: copies any parent-mode Bing photos that are not mirrored yet. The page
+        // polls while the mirror is running (the snapshot carries its refreshing flag).
+        BingWallpaperStore.maybeSync(context)
         val memberId = subject.storageKey
         val lockIds = lockPlaylistIdsFor(context, memberId)
         val roles = PolicyVideoRole.entries.associateWith { role ->
@@ -1412,6 +1446,62 @@ object PolicyVideoLibrary {
             )
         }
 
+        // The child-mode mirror of the parent's Bing daily photos. `bing:latest` follows the
+        // newest date at read time; dated entries stay selectable after Bing drops them from
+        // its list while a subject still references them (the store pins referenced dates).
+        val bingItems = BingWallpaperStore.items(context)
+        val bingLatest = bingItems.firstOrNull()
+        if (bingLatest != null) {
+            items += LibraryItem(
+                id = BingWallpaperStore.LATEST,
+                source = "bing",
+                kind = PolicyMediaKind.IMAGE,
+                name = "每日必应",
+                nameEn = "Bing daily",
+                durationMs = 0L,
+                width = bingLatest.width,
+                height = bingLatest.height,
+                fps = 0,
+                sizeBytes = bingLatest.bytes,
+                sha256 = "",
+                posterUrl = posterRoute(BingWallpaperStore.LATEST, bingLatest.file),
+                state = "READY",
+                roles = roles.filter { it.value == BingWallpaperStore.LATEST }.keys,
+                downloadedAtMs = bingLatest.downloadedAtMs,
+                catalog = null,
+                local = null,
+                upload = null,
+                capabilityRoles = PolicyVideoRole.entries.toSet(),
+                hasAudio = false,
+                caption = bingLatest.caption.takeIf { it.isNotBlank() },
+            )
+        }
+        bingItems.forEach { bing ->
+            items += LibraryItem(
+                id = bing.id,
+                source = "bing",
+                kind = PolicyMediaKind.IMAGE,
+                name = bing.title.ifBlank { bing.date },
+                nameEn = bing.title.ifBlank { bing.date },
+                durationMs = 0L,
+                width = bing.width,
+                height = bing.height,
+                fps = 0,
+                sizeBytes = bing.bytes,
+                sha256 = "",
+                posterUrl = posterRoute(bing.id, bing.file),
+                state = "READY",
+                roles = roles.filter { it.value == bing.id }.keys,
+                downloadedAtMs = bing.downloadedAtMs,
+                catalog = null,
+                local = null,
+                upload = null,
+                capabilityRoles = PolicyVideoRole.entries.toSet(),
+                hasAudio = false,
+                caption = bing.caption.takeIf { it.isNotBlank() },
+            )
+        }
+
         val itemArray = JSONArray()
         items.forEach { item ->
             val progress = OfficialMediaDownloader.progress(item.id)
@@ -1436,6 +1526,7 @@ object PolicyVideoLibrary {
                     .put("roles", JSONArray(item.roles.map { it.wire }))
                     .put("capabilityRoles", JSONArray(item.capabilityRoles.map { it.wire }))
                     .put("hasAudio", item.hasAudio)
+                    .put("caption", item.caption ?: JSONObject.NULL)
                     .put("downloadedAt", item.downloadedAtMs / 1000L)
                     .put(
                         "download",
@@ -1557,6 +1648,7 @@ object PolicyVideoLibrary {
         }
         return JSONObject()
             .put("catalog", OfficialMediaCatalog.snapshot(context, autoRefreshCatalog))
+            .put("bing", BingWallpaperStore.snapshot(context))
             .put(
                 "roles",
                 JSONObject()
@@ -2011,6 +2103,9 @@ object PolicyVideoLibrary {
      * same info.json check, so a half-written file is never served.
      */
     fun playbackFile(context: Context, id: String): PlaybackFile? = when {
+        bingIdPattern.matches(id) -> BingWallpaperStore.find(context, id)?.let { item ->
+            PlaybackFile(item.file, mimeOf(PolicyMediaKind.IMAGE))
+        }
         officialIdPattern.matches(id) -> OfficialMediaStore.read(context, id)?.let { local ->
             PlaybackFile(local.file, mimeOf(local.item.kind))
         }
@@ -2026,6 +2121,7 @@ object PolicyVideoLibrary {
     /** The cached cover of a local upload or downloaded official film, for the poster route. */
     fun poster(context: Context, id: String): ByteArray? {
         val file = when {
+            bingIdPattern.matches(id) -> BingWallpaperStore.find(context, id)?.file
             officialIdPattern.matches(id) -> OfficialMediaStore.read(context, id)?.poster
             localIdPattern.matches(id) -> QuizIntroVideo.posterOf(context, id)
             else -> null
@@ -2044,11 +2140,13 @@ object PolicyVideoLibrary {
             ?.takeIf { it.isNotEmpty() }
             ?: return null
         return id.takeIf {
-            officialIdPattern.matches(it) || localIdPattern.matches(it)
+            officialIdPattern.matches(it) || localIdPattern.matches(it) ||
+                bingIdPattern.matches(it)
         }
     }
 
     private fun isPlayable(context: Context, id: String): Boolean = when {
+        bingIdPattern.matches(id) -> BingWallpaperStore.find(context, id) != null
         officialIdPattern.matches(id) -> OfficialMediaStore.read(context, id) != null
         localIdPattern.matches(id) -> QuizIntroVideo.all(context).any { it.id == id }
         else -> false

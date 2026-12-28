@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 3,
+  "os": {
+    "family": "MagicOS",
+    "major": 10
+  },
+  "flags": {
+    "recentTasksTrimExcluded": true
+  },
+  "brightness": {
+    "manualModeSetting": "system:screen_brightness_mode_value",
+    "manualModeAction": "write-zero",
+    "verifiedOn": [
+      "NDL-W09 / MagicOS 10.0.0 / Android 16（2026-12-26 实测：息屏亮屏后 screen_brightness_mode 被 screen_brightness_mode_value=1 改回自动、亮度重置为 60；App 快捷面板只写标准键后 mode_value 仍为 1，补写 screen_brightness_mode_value=0 后 mode=0 / 亮度 203 跨息屏保持）"
+    ]
+  }
+}

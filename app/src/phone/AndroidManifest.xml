@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- The Shizuku provider library targets API 23; the app supports API 21. The
+         provider subclass returns false below API 24, so the library is never
+         created on Android 5/6. -->
+    <uses-sdk tools:overrideLibrary="rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl" />
+
     <!-- PHONE-SEAM keep-alive: a phone kills a plain background process. The foreground service
          keeps the guard at foreground priority; the special-use type is the one that matches a
          parental-control anchor with no media, location or call work. TV flavors never declare
@@ -9,8 +14,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- PHONE-SEAM: interface feedback uses short vibrations instead of click sounds. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Asked on the status page; the app never requests it as a dialog. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Phone lock-screen wallpaper: sets the system lock screen to Bing's daily portrait
+         picture (FLAG_LOCK only; the home wallpaper stays untouched). A normal install-time
+         permission; TV flavors never declare or use it. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Normal permission used by AppCloser to release a closed app's residual process. -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- Huawei exposes the per-app "background pop-ups" switch as this vendor permission. It is
          user-granted from the app's 其他权限 page (HarmonyOS 4.2 / device 52); declaring it lets
          the system list this app there and lets the status page read the grant. Other ROMs do not
@@ -18,6 +31,15 @@
     <uses-permission android:name="com.huawei.permission.POPUP_BACKGROUND_WINDOW" />
     <!-- English read-aloud questions record one clip locally and score it; the TV shells never ask. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Phone quick tiles show whether Bluetooth is on (Android 12+ needs CONNECT; the adapter
+         state read is granted over ADB by tools/install_phone.sh). -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Owner bridge: the embedded Shizuku server considers this package its
+         manager. The permission is requested by the standard Shizuku client
+         integration; the patched server auto-grants it, so no Shizuku UI is
+         involved. See app/src/ownerbridge and tools/start_shizuku.sh. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
         android:theme="@style/Theme.Aerial.Phone"
@@ -31,7 +53,8 @@
             android:name="app.orchard.tv.MainActivity"
             android:screenOrientation="fullUser"
             android:windowSoftInputMode="adjustResize"
-            tools:replace="android:screenOrientation,android:windowSoftInputMode">
+            android:excludeFromRecents="false"
+            tools:replace="android:screenOrientation,android:windowSoftInputMode,android:excludeFromRecents">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -58,6 +81,16 @@
             android:theme="@style/Theme.Aerial.Phone.KidsWall"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
+        <!-- PHONE-SEAM: the parent-mode Personalize page (the Aerial phone page's wallpaper
+             section) is likewise an activity-hosted WebView, for the same viewport reason. -->
+        <activity
+            android:name="app.orchard.tv.ui.wallpaper.PhoneWallpaperWebActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Aerial.Phone.WallpaperWeb"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
         <service
             android:name="app.orchard.tv.guard.GuardForegroundService"
             android:exported="false"
@@ -66,6 +99,29 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="parental_control_desktop_guard" />
+        </service>
+
+        <!-- Owner bridge: receives the binder from the embedded Shizuku server. -->
+        <provider
+            android:name="app.orchard.tv.ownerbridge.OwnerBridgeShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- Owner bridge: one-shot device-owner / profile-owner setup worker.
+             Exported so `adb shell am start-foreground-service` can start it.
+             It can only ask the shell-side Shizuku server to make THIS package
+             the owner; it does not grant privileges to the caller. -->
+        <service
+            android:name="app.orchard.tv.ownerbridge.OwnerProvisioningService"
+            android:exported="true"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="device_owner_setup" />
         </service>
     </application>
 </manifest>

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.owner.OwnerStatus
@@ -71,11 +72,28 @@ object KeepAlive {
         if (System.currentTimeMillis() - attempt > BRING_BACK_EVIDENCE_MS) return false
         return attempt > prefs.getLong(KEY_BRING_BACK_SUCCESS_AT, 0L)
     }
-    /** Before Android 13 a foreground service needs no notification permission. */
-    fun notificationsGranted(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+    /**
+     * Whether this app may post notifications. Android 13+ gates it with the runtime permission;
+     * some ROMs (Huawei EMUI 14 / Android 12) backport that permission, and every version also has
+     * the app-op that the system notification toggle flips. Both must be allowed; otherwise a
+     * manually disabled toggle would still read as on.
+     */
+    fun notificationsGranted(context: Context): Boolean {
+        val hasRuntimePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ||
+            runCatching {
+                context.packageManager.getPermissionInfo(
+                    Manifest.permission.POST_NOTIFICATIONS,
+                    0,
+                )
+            }.isSuccess
+        if (hasRuntimePermission &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
 
     /**
      * A device owner may grant its own runtime permissions without a dialog. Returns whether the

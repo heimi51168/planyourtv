@@ -135,4 +135,16 @@ internal object DictationSequenceSession {
         prepare(context, pack)
         player?.playNext(masterVolume, ducked)
     }
+
+    /**
+     * Memory fix: releases the decoded SoundPool when the dictation page leaves composition.
+     * The clips used to stay decoded in this static session for the whole process; re-entering
+     * the page calls prepare() again, unchanged from a cold entry.
+     */
+    @Synchronized
+    fun release() {
+        player?.release()
+        player = null
+        packId = null
+    }
 }

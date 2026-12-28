@@ -294,10 +294,113 @@
     .agrid.sorting .atile:not(.lift) { transition: none; }
     .toast { transform: translate(-50%, 0); }
   }
+  /* PHONE-SEAM: the phone shell's Personalize opens this page trimmed to the wallpaper list
+     (?embed=wallpaper): no tabs, header or screensaver mode blocks, and a top bar with the
+     title and a back arrow matching the phone child-mode page's .parent-bar. The "My videos"
+     upload and list stays, since those films are video wallpapers too; the TV QR keeps the full
+     page. */
+  body.embed-wallpaper header,
+  body.embed-wallpaper nav,
+  body.embed-wallpaper #ssTitle,
+  body.embed-wallpaper #ss,
+  body.embed-wallpaper #ssFoot,
+  body.embed-wallpaper #ssTimeBox { display: none !important; }
+  .embed-bar { display: none; }
+  body.embed-wallpaper .embed-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 -16px;
+    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+    background: var(--bar);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    backdrop-filter: blur(16px) saturate(1.2);
+    border-bottom: 1px solid var(--bar-line);
+  }
+  .embed-back {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--label);
+    font-size: 25px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .embed-back:active { background: var(--fill); }
+  .embed-title {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 17px;
+    font-weight: 660;
+    overflow-wrap: anywhere;
+  }
+  body.embed-wallpaper main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding-top: 0;
+    padding-bottom: 28px;
+  }
+  body.embed-wallpaper .toast { left: 50%; }
+  /* The embedded Personalize page previews wallpapers at this device's own screen shape: on a
+     portrait phone or tablet Home shows the middle of a landscape picture, so a 16:9 card would
+     show mostly what is not on screen. --wp-aspect is the viewport's ratio, set in JS; the TV QR
+     page keeps 16:9. */
+  body.embed-wallpaper { --wp-aspect: 1.777778; }
+  body.embed-wallpaper .hero,
+  body.embed-wallpaper .wp .pic,
+  body.embed-wallpaper .sheet .pic { aspect-ratio: var(--wp-aspect); }
+  body.embed-wallpaper.wp-portrait .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    aspect-ratio: auto;
+    background: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+  body.embed-wallpaper.wp-portrait .hero img {
+    width: auto;
+    height: min(32vh, 320px);
+    aspect-ratio: var(--wp-aspect);
+    border-radius: 16px;
+    background: var(--fill);
+  }
+  body.embed-wallpaper.wp-portrait .hero .cap {
+    position: static;
+    padding: 8px 4px 0;
+    color: var(--label);
+    background: none;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  body.embed-wallpaper.wp-portrait .hero .cap small { color: var(--secondary); }
+  body.embed-wallpaper.wp-portrait .grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 12px 10px;
+  }
+  body.embed-wallpaper.wp-portrait .sheet .pic {
+    width: calc(min(44vh, 380px) * var(--wp-aspect));
+    height: min(44vh, 380px);
+    max-width: 100%;
+  }
 </style>
 </head>
 <body>
 <main>
+<div class="embed-bar" id="embedBar">
+  <button class="embed-back" id="embedBack" type="button" data-i18n-aria-label="embed_back">‹</button>
+  <span class="embed-title" data-i18n="embed_personalize"></span>
+</div>
 <header>
   <button class="link back" id="homeBack" hidden><svg width="11" height="18" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2L2 10l8 8"/></svg><span data-i18n="tab_home"></span></button>
   <h1 id="title"></h1>
@@ -333,7 +436,7 @@
   <div class="hero" id="hero"><img id="heroImg" alt=""><div class="cap"><small data-i18n="current_wp"></small><b id="heroTitle"></b></div></div>
   <div id="sections"></div>
 
-  <h2 class="big" data-i18n="screensaver"></h2>
+  <h2 class="big" id="ssTitle" data-i18n="screensaver"></h2>
   <div class="list" id="ss" role="radiogroup" data-i18n-aria-label="screensaver_short">
     <button class="item" role="radio" data-mode="aerial"><span class="txt"><span data-i18n="ss_aerial"></span><span class="sub" data-i18n="hint_aerial"></span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
     <button class="item" role="radio" data-mode="photos"><span class="txt"><span data-i18n="ss_photos"></span><span class="sub" data-i18n="hint_photos"></span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
@@ -422,9 +525,44 @@ const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 let state = null, stateJson = '';
 
+// The phone shell's parent-mode Personalize opens this page trimmed to the wallpaper list:
+// ?embed=wallpaper hides the tabs, header and screensaver blocks (see the CSS above). The TV QR
+// opens the page without the flag and keeps everything.
+const EMBED_WALLPAPER = new URLSearchParams(location.search).get('embed') === 'wallpaper';
+// The embedded page asks for thumbnails in the viewport's shape (r=<width/height>); the TV QR
+// keeps its 16:9 thumbnails.
+let wpAspect = 16 / 9;
+function thumbUrl(id) {
+  return `${base}thumb/${encodeURIComponent(id)}${EMBED_WALLPAPER ? `?r=${wpAspect.toFixed(3)}` : ''}`;
+}
+if (EMBED_WALLPAPER) {
+  document.body.classList.add('embed-wallpaper');
+  const setAspect = () => {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (!(w > 0 && h > 0)) return false;
+    const next = Math.round(Math.min(3, Math.max(0.3, w / h)) * 1000) / 1000;
+    if (next === wpAspect) return false;
+    wpAspect = next;
+    document.body.style.setProperty('--wp-aspect', String(wpAspect));
+    document.body.classList.toggle('wp-portrait', wpAspect < 1);
+    return true;
+  };
+  setAspect();
+  let aspectTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(aspectTimer);
+    aspectTimer = setTimeout(() => { if (setAspect() && state) renderWallpapers(); }, 120);
+  });
+  const embedBack = document.getElementById('embedBack');
+  if (embedBack) embedBack.onclick = () => {
+    if (!sheet.hidden) { closeSheet(); return; }
+    location.href = 'planyourtv-wallpaper://back';
+  };
+}
+
 // The language: ?lang=ru in the address, else the one picked under More (kept on the phone), else the
 // first of the phone's preferred languages that has a table, else English. Keys are in KEYS, one array of texts per language.
-const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_sound", "sw_sound_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "sw_saver_place", "sw_saver_place_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "kids_h", "elders_h", "kids_used", "kids_left", "kids_nolimit", "kids_allowed", "kids_lock_day", "kids_lock_late", "kids_lock_break", "kids_pin_ph", "kids_unlock", "kids_wrong", "kids_need_pin", "kids_locked_foot", "kids_add", "kids_day", "kids_leave_k", "kids_leave_e", "kids_paused", "kids_resume", "kids_min", "kids_hm", "kids_erase", "kids_hr", "kids_both", "kids_off_line", "kids_settings", "kids_no_pin", "kids_pin_foot", "ks_meta", "ks_on", "ks_on_sub", "ks_block", "ks_block_sub", "ks_block_noguard", "ks_time_h", "ks_weekday", "ks_weekend", "ks_minutes", "ks_nolimit", "ks_window", "ks_from", "ks_to", "ks_break", "ks_break_every", "ks_break_len", "ks_time_foot", "ks_apps", "ks_apps_sub", "ks_input", "ks_save", "ks_saved", "ks_invalid", "ks_for", "wx_temp", "ss_sleep", "hint_sleep", "power_off", "power_off_confirm", "power_off_done", "power_off_fail", "icon_more", "icon_more_hint", "icon_more_fail", "icon_search_ph", "icon_search_none"];
+const KEYS = ["screensaver", "screensaver_short", "ss_aerial", "ss_photos", "ss_clock", "focus", "focus_high", "focus_standard", "weather", "city_ph", "set", "upload_label", "feedback_h", "feedback_hint", "diag_show", "diag_copy", "diag_github", "hint_aerial", "hint_photos", "hint_clock", "g_live", "g_live_sub", "g_daily", "g_daily_sub", "g_photo", "g_builtin", "g_auto", "toast_wallpaper", "aria_delete", "confirm_delete", "wx_clear", "wx_partlycloudy", "wx_cloudy", "wx_fog", "wx_rain", "wx_snow", "wx_thunder", "wx_chosen", "wx_auto_btn", "toast_auto", "wx_guessed", "wx_none", "tag_source", "aria_rename", "toast_renamed", "toast_name_reset", "toast_rename_fail", "aria_reset_icon", "toast_icon_reset", "focus_hint_standard", "focus_hint_high", "daily_title", "daily_caption", "rotate_title", "rotate_caption", "empty_photos", "add_second", "toast_tv_updated", "sending_n", "toast_added", "toast_no_photos", "toast_send_fail", "toast_city_set", "toast_city_nf", "toast_set_fail", "toast_sending_icon", "toast_icon_set", "toast_icon_bad", "diag_collecting", "toast_diag_fail", "toast_copied", "toast_copy_manual", "language", "hint_follows", "ss_videos", "hint_videos", "videos_h", "videos_upload", "videos_hint", "videos_empty", "confirm_video_delete", "toast_videos_added", "toast_video_bad", "sending_video", "hint_system", "tab_home", "tab_more", "current_wp", "cancel", "save", "name_ph", "rename_hint", "change_icon", "this_tv", "folder_count", "folder_ph", "inputs_h", "inputs_hint", "rename_hint_app", "was_named", "arrange_hint", "arrange_unready", "hidden_h", "hidden_none", "hidden_locked", "show_app", "hide_app", "to_folder", "new_folder", "out_of_folder", "ungroup", "ungroup_confirm", "folder_hint", "toast_hidden", "toast_shown", "toast_in_folder", "toast_out_folder", "toast_ungrouped", "tab_looks", "looks_title", "show_on_home", "source_device", "source_plain", "source_device_hint", "tv_model", "sw_always", "sw_always_sub", "sw_sound", "sw_sound_sub", "sw_weather", "sw_saver_time", "sw_saver_time_sub", "sw_saver_place", "sw_saver_place_sub", "g_source_sub", "icon_h", "icon_library", "icon_own", "icon_custom", "toast_icon_picked", "drop_hint", "drop_sub", "drop_none", "toast_diag_paste", "kids_h", "elders_h", "kids_used", "kids_left", "kids_nolimit", "kids_allowed", "kids_lock_day", "kids_lock_late", "kids_lock_break", "kids_pin_ph", "kids_unlock", "kids_wrong", "kids_need_pin", "kids_locked_foot", "kids_add", "kids_day", "kids_leave_k", "kids_leave_e", "kids_paused", "kids_resume", "kids_min", "kids_hm", "kids_erase", "kids_hr", "kids_both", "kids_off_line", "kids_settings", "kids_no_pin", "kids_pin_foot", "ks_meta", "ks_on", "ks_on_sub", "ks_block", "ks_block_sub", "ks_block_noguard", "ks_time_h", "ks_weekday", "ks_weekend", "ks_minutes", "ks_nolimit", "ks_window", "ks_from", "ks_to", "ks_break", "ks_break_every", "ks_break_len", "ks_time_foot", "ks_apps", "ks_apps_sub", "ks_input", "ks_save", "ks_saved", "ks_invalid", "ks_for", "wx_temp", "ss_sleep", "hint_sleep", "power_off", "power_off_confirm", "power_off_done", "power_off_fail", "icon_more", "icon_more_hint", "icon_more_fail", "icon_search_ph", "icon_search_none", "toast_pinned", "toast_unpinned", "embed_personalize", "embed_back"];
 const TEXTS = {
  "zh": [
   "屏幕保护程序",
@@ -636,7 +774,11 @@ const TEXTS = {
   "图标库里所有的图，任何一张都能给这个 App 用。图片从 Aerial 官网加载，手机要能上网。",
   "图标库没加载出来：电视或手机连不上 Aerial 官网。",
   "搜索 App 名称或包名",
-  "没有找到。换个叫法试试，或者输入包名。"
+  "没有找到。换个叫法试试，或者输入包名。",
+  "已显示在主屏幕",
+  "已从主屏幕移除",
+  "个性化",
+  "返回"
  ],
  "en": [
   "Screensaver",
@@ -848,7 +990,11 @@ const TEXTS = {
   "Every picture in the icon library; any of them can be this app's. They load from Aerial's website, so the phone needs the internet.",
   "The icon library did not load: the TV or the phone cannot reach Aerial's website.",
   "Search an app name or package",
-  "Nothing found. Try another name for it, or its package name."
+  "Nothing found. Try another name for it, or its package name.",
+  "Shown on Home",
+  "Removed from Home",
+  "Personalize",
+  "Back"
  ],
  "ru": [
   "Заставка",
@@ -1060,7 +1206,11 @@ const TEXTS = {
   "Все картинки библиотеки значков; любую можно назначить этому приложению. Они загружаются с сайта Aerial, телефону нужен интернет.",
   "Библиотека значков не загрузилась: телевизор или телефон не может связаться с сайтом Aerial.",
   "Найти по названию или пакету",
-  "Ничего не найдено. Попробуйте другое название или имя пакета."
+  "Ничего не найдено. Попробуйте другое название или имя пакета.",
+  "Показано на главном экране",
+  "Убрано с главного экрана",
+  "Персонализация",
+  "Назад"
  ],
  "uk": [
   "Заставка",
@@ -1272,7 +1422,11 @@ const TEXTS = {
   "Усі картинки бібліотеки значків; будь-яку можна призначити цьому застосунку. Вони завантажуються з сайту Aerial, телефону потрібен інтернет.",
   "Бібліотека значків не завантажилася: телевізор або телефон не може з'єднатися із сайтом Aerial.",
   "Знайти за назвою або пакетом",
-  "Нічого не знайдено. Спробуйте іншу назву або назву пакета."
+  "Нічого не знайдено. Спробуйте іншу назву або назву пакета.",
+  "Показано на головному екрані",
+  "Прибрано з головного екрана",
+  "Персоналізація",
+  "Назад"
  ],
  "kk": [
   "Экран қорғаушы",
@@ -1484,7 +1638,11 @@ const TEXTS = {
   "Белгішелер кітапханасындағы барлық сурет; кез келгенін осы қолданбаға беруге болады. Олар Aerial сайтынан жүктеледі, телефонға интернет керек.",
   "Белгішелер кітапханасы жүктелмеді: теледидар не телефон Aerial сайтына қосыла алмайды.",
   "Қолданба атауын не бумасын іздеу",
-  "Ештеңе табылмады. Басқа атауын не бума атауын жазып көріңіз."
+  "Ештеңе табылмады. Басқа атауын не бума атауын жазып көріңіз.",
+  "Басты экранда көрсетілді",
+  "Басты экраннан алынды",
+  "Жекелендіру",
+  "Артқа"
  ]
 };
 const LANGS = Object.keys(TEXTS);
@@ -1581,6 +1739,7 @@ function setTitle() {
 }
 function show(next, keepScroll) {
   next = OLD_TABS[next] || next;
+  if (EMBED_WALLPAPER) next = 'looks';
   if (!TABS.includes(next)) next = 'home';
   if (tab === next) {
     if (tab === 'home' && arrView !== null) { arrView = null; renderArrange('back'); return; }
@@ -1672,7 +1831,7 @@ function card(w) {
   const b = el('button', 'wp');
   b.setAttribute('aria-selected', w.id === state.selected ? 'true' : 'false');
   b.innerHTML = `<div class="pic"><img loading="lazy" alt=""><span class="check">${ICON.check}</span></div><div class="t"></div><div class="c"></div>`;
-  b.querySelector('img').src = `${base}thumb/${encodeURIComponent(w.id)}`;
+  b.querySelector('img').src = thumbUrl(w.id);
   b.querySelector('.t').textContent = w.title;
   b.querySelector('.c').textContent = w.caption || '';
   b.onclick = async () => {
@@ -1684,7 +1843,7 @@ function card(w) {
     d.onclick = e => {
       e.stopPropagation();
       openSheet(body => {
-        const pic = el('div', 'pic'); const img = el('img'); img.src = `${base}thumb/${encodeURIComponent(w.id)}`; pic.appendChild(img); body.appendChild(pic);
+        const pic = el('div', 'pic'); const img = el('img'); img.src = thumbUrl(w.id); pic.appendChild(img); body.appendChild(pic);
         body.appendChild(el('h3', '', t('confirm_delete')));
         body.appendChild(el('p', 'meta', w.title));
         const l = el('div', 'list'); body.appendChild(l);
@@ -1698,7 +1857,7 @@ function card(w) {
   return b;
 }
 function renderWallpapers() {
-  $('#heroImg').src = `${base}thumb/${encodeURIComponent(state.selected)}`;
+  $('#heroImg').src = thumbUrl(state.selected);
   $('#heroTitle').textContent = titleOf(state.selected);
   const root = $('#sections'); root.replaceChildren();
   for (const [kind, title, sub] of groups) {
@@ -2039,7 +2198,7 @@ function buildFolderView(view, folder, apps) {
   input.oninput = sync; sync(); form.append(input, save); nl.appendChild(form);
   form.onsubmit = async e => {
     e.preventDefault(); const name = input.value.trim(); if (!name) return; input.blur();
-    try { const next = await api('api/folder/name', { id: folder.id, name }); take(next); toast(t(next.saved ? 'toast_folder_renamed' : 'toast_rename_fail')); }
+    try { const next = await api('api/folder/name', { id: folder.id, name }); take(next); toast(t(next.saved ? 'toast_renamed' : 'toast_rename_fail')); }
     catch (err) { toast(t('toast_rename_fail')); }
   };
 
@@ -2220,7 +2379,7 @@ async function libraryChooser(a) {
     b.appendChild(img);
     if (label) b.appendChild(el('span', '', label));
     b.onclick = async () => {
-      closeSheet(); toast(t('toast_sending_icon'));
+      closeSheet(); toast(t('toast_sending_icon', { label: a.label }));
       try {
         const next = await api('api/icon/pick', { app: a.key, pick: 'library', choice: pic.id, from: app.app === a.key ? '' : app.app });
         if (!next.saved) throw new Error('not saved');
@@ -2516,7 +2675,7 @@ function kidsSettings() {
     const weekend = field(tl, t('ks_weekend'), 'number', k.weekendMinutes || '', t('ks_minutes'));
     const wl = list(); wl.style.marginTop = '10px';
     const windowOn = sw(wl, t('ks_window'), '', k.endMinute > 0);
-    const from = field(wl, t('ks_from'), 'time', minClock(k.startMinute || 360).padStart(5, '0'));
+    const from = field(wl, t('ks_from'), 'time', minClock(k.startMinute ?? 360).padStart(5, '0'));
     const to = field(wl, t('ks_to'), 'time', minClock(k.endMinute || 21 * 60).padStart(5, '0'));
     const syncWindow = () => { from.closest('.item').hidden = to.closest('.item').hidden = !windowOn.checked; };
     windowOn.onchange = syncWindow; syncWindow();
@@ -2558,7 +2717,7 @@ function kidsSettings() {
         const next = await api('api/kids/config', {
           kind, enabled: on.checked ? '1' : '0', block: block.checked ? '1' : '0',
           weekday: mins(weekday), weekend: mins(weekend),
-          start: windowOn.checked ? ofTime(from) : String(k.startMinute || 360), end: windowOn.checked ? ofTime(to) : '0',
+          start: windowOn.checked ? ofTime(from) : String(k.startMinute ?? 360), end: windowOn.checked ? ofTime(to) : '0',
           breakEvery: breakOn.checked ? mins(every) : '0', breakMinutes: breakOn.checked ? mins(len) : String(k.breakMinutes || 5),
           allowed: picked.join('\n'),
         });
@@ -2570,7 +2729,9 @@ function kidsSettings() {
     body.appendChild(save);
   });
 }
-$('#kidsPinForm').onsubmit = e => { e.preventDefault(); const v = $('#kidsPin').value.trim(); if (v.length === 4) kidsUnlock(v); };
+// Unlock with the field still empty puts the cursor in it: the field has no border, and a tap on
+// Unlock that did nothing read as a broken page (issue #1902).
+$('#kidsPinForm').onsubmit = e => { e.preventDefault(); const v = $('#kidsPin').value.trim(); if (v.length === 4) kidsUnlock(v); else $('#kidsPin').focus(); };
 $('#kidsPin').oninput = e => { const v = e.target.value.trim(); if (v.length === 4) kidsUnlock(v); };
 
 function render() {

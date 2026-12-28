@@ -4,6 +4,7 @@
   仅覆盖手机触屏可到达、且原文写「电视 / 按 OK」的条目。
 -->
 <resources>
+    <string name="guard_description">让 PlanYourTV 保持为主屏幕，并把键盘 Esc 当作返回键。儿童模式开启时，会读取当前窗口，用于识别系统的启动确认弹框和最近任务界面。</string>
     <string name="policy_setup_body">设置 6 位设备管理员密码。密码属于这台设备，与家庭成员无关；修改前使用默认本地规则。</string>
     <string name="policy_v6_off_body">点按开关开启儿童模式。开启后可设置本地规则，或绑定手机远程管理。本地答题默认用 Bing 语音，会把题目和答案发送到 Bing 播报。</string>
     <string name="policy_v6_switch_off_confirm">再点一次关闭儿童模式</string>
@@ -51,4 +52,7 @@
     <string name="cc_update_storage_permission">这台手机需要存储权限才能保存更新。请允许弹出的文件权限请求，再点一次「下载并安装」。</string>
     <string name="cc_update_failed_blocked">这台手机不让 App 安装别的 App，请在系统设置里允许 PlanYourTV 安装应用，再重试。</string>
     <string name="cc_update_failed_signature">这台手机上的 PlanYourTV 和官方版本签名不同，不能直接覆盖。</string>
+    <!-- 手机端设备所有者同时提供「防卸载」与「清后台」（关闭受限应用），入口文案写明两项功能，避免误解。 -->
+    <string name="super_control_title">防卸载和清后台</string>
+    <string name="super_control_row_title">防卸载和清后台</string>
 </resources>

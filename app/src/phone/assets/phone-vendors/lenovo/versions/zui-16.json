@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 3,
+  "os": {
+    "family": "ZUI",
+    "major": 16
+  },
+  "flags": {
+    "settingsActionsOpenInMultiPane": true
+  }
+}

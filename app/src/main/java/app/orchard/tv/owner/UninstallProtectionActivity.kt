@@ -12,13 +12,22 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +48,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
+import app.orchard.tv.guard.GuardHealth
+import app.orchard.tv.guard.GuardSetup
+import app.orchard.tv.guard.GuardStatusEvaluator
 import app.orchard.tv.guard.RevivalSync
+import app.orchard.tv.phone.guard.PhoneDebuggingGuard
+import app.orchard.tv.phone.guard.PhoneDebuggingPrompt
+import app.orchard.tv.phone.guard.PhonePermissionChecks
+import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.system.escapeAsBack
 import app.orchard.tv.system.pressForLift
 import app.orchard.tv.ui.components.UhdCanvas
@@ -70,18 +86,42 @@ class UninstallProtectionActivity : ComponentActivity() {
     private val refreshMutex = Mutex()
     private var refreshJob: Job? = null
     private var autoUninstallTried = false
+    private var autoSafeBootTried = false
     private var consecutiveReadFailures = 0
     private var readFailureNote: UninstallProtectionNote? = null
     private var vendorCenterAwaitingResume = false
     private var vendorCenterLeftScreen = false
     private var vendorCenterLeftAt = 0L
     private var pendingSystemAccountsFallback = false
+    private var autoStartPinned = false
+    private var autoStartSuppressed = false
+    private var lastOwnerBridgeReady: Boolean? = null
+    private var lastOwnerServiceStartAt = 0L
+    private var lastBlockingAppsSignature: String? = null
+    private var debugPromptShowing = false
+    private var logExpanded = false
+
+    private data class ProtectionRead(
+        val snapshot: OwnerStatus.Snapshot,
+        val removalUnsupported: Boolean,
+        val bridgeReady: Boolean?,
+        val bridgePhase: OwnerBridgeStatus.Phase?,
+        val bridgeAccounts: Int?,
+        val bridgeUsers: Int?,
+        val bridgeEvents: List<String>,
+        val bridgeBlockingApps: List<OwnerBridgeStatus.BlockingApp>,
+        val debuggingClosed: Boolean?,
+        val otherRequiredReady: Boolean,
+    )
 
     /** The downTime of the last Escape press seen here; a lift without one gets its press back. */
     private var escapeDownAt = Long.MIN_VALUE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // An explicit exit from owner mode survives page and process restarts;
+        // otherwise reopening this page would silently undo it.
+        autoStartSuppressed = OwnerBridgeStatus.isAutoStartSuppressed(this)
         prepareWindow()
         if (ProductTraits.isPhone) bindPhone() else setTvContent()
         observeStatus()
@@ -101,7 +141,13 @@ class UninstallProtectionActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) refresh()
+        if (hasFocus) {
+            autoStartPinned = true
+            refresh()
+            // Returning from system settings must re-read the debugging switches even when the
+            // owner snapshot itself did not change.
+            renderDebugCard(state.value)
+        }
     }
 
     override fun onPause() {
@@ -114,6 +160,8 @@ class UninstallProtectionActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning from the account settings screen is the main retry moment.
+        autoStartPinned = true
         if (!vendorCenterAwaitingResume || !vendorCenterLeftScreen) return
         val elapsed = SystemClock.elapsedRealtime() - vendorCenterLeftAt
         vendorCenterAwaitingResume = false
@@ -167,15 +215,40 @@ class UninstallProtectionActivity : ComponentActivity() {
     private fun bindPhone() {
         setContentView(R.layout.activity_uninstall_protection)
         findViewById<ImageButton>(R.id.upBack).setOnClickListener { finish() }
-        findViewById<ImageButton>(R.id.upRefresh).setOnClickListener { refresh(manual = true) }
+        findViewById<LinearLayout>(R.id.upRowOwnerAuto).setOnClickListener {
+            startOwnerSetupManually()
+        }
         findViewById<LinearLayout>(R.id.upRowKeepAlive).setOnClickListener {
             onKeepAliveRowClicked()
         }
+        findViewById<LinearLayout>(R.id.upRowDebug).setOnClickListener { onDebugRowClicked() }
         findViewById<LinearLayout>(R.id.upRowSystem).setOnClickListener { openVendorAccounts() }
         findViewById<LinearLayout>(R.id.upRowUser).setOnClickListener { openSystemAccounts() }
-        findViewById<LinearLayout>(R.id.upRowHome).setOnClickListener { toggleHomeDefault() }
+        findViewById<LinearLayout>(R.id.upRowFindDevice).setOnClickListener {
+            openFindDeviceSettings()
+        }
         findViewById<LinearLayout>(R.id.upRowRetryUninstall).setOnClickListener { applyUninstall() }
-        findViewById<LinearLayout>(R.id.upRowExit).setOnClickListener { requestExit() }
+        findViewById<TextView>(R.id.upHeaderExit).setOnClickListener { requestExit() }
+        findViewById<TextView>(R.id.upOwnerAutoHelp).apply {
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setOnClickListener { showAdbHelperDialog() }
+        }
+        findViewById<LinearLayout>(R.id.upRowLogToggle).setOnClickListener {
+            logExpanded = !logExpanded
+            renderLog(state.value)
+        }
+        // Huawei/HarmonyOS cannot open the vendor account center or the hidden "Users & accounts"
+        // dashboard from a third-party app. Say so per row instead of promising a screen that
+        // only lands on WLAN or About; the ordinary-user row uses the measured USER_SETTINGS
+        // route on Huawei and keeps its direct hint when that destination is available.
+        if (AccountSettings.needsManualAccountSteps(this)) {
+            val manualHint = getString(R.string.uninstall_user_accounts_hint_manual)
+            findViewById<TextView>(R.id.upSystemHint).text = manualHint
+        }
+        if (AccountSettings.needsManualUserAccountSteps(this)) {
+            findViewById<TextView>(R.id.upUserHint).text =
+                getString(R.string.uninstall_user_accounts_hint_manual)
+        }
         lifecycleScope.launch {
             state.collect { renderPhone(it) }
         }
@@ -194,12 +267,15 @@ class UninstallProtectionActivity : ComponentActivity() {
                     state = ui,
                     modifier = Modifier.fillMaxSize(),
                     onBack = ::finish,
-                    onRefresh = { refresh(manual = true) },
                     onKeepAliveChange = ::setKeepAlive,
+                    onStartOwnerSetup = ::startOwnerSetupManually,
                     onOpenSystemAccounts = ::openTvSystemSettings,
                     onOpenUserAccounts = ::openSystemAccounts,
                     onApplyUninstall = ::applyUninstall,
-                    onExit = ::exitProtection,
+                    onRemoveBlockingApp = ::requestRemoveBlockingApp,
+                    onOpenApp = ::openApp,
+                    onCloseDebugging = ::disableDebugging,
+                    onExit = { exitProtection() },
                 )
             }
         }
@@ -247,7 +323,12 @@ class UninstallProtectionActivity : ComponentActivity() {
                     Log.e(TAG, "could not register the owner-change receiver", error)
                 }
                 val accountManager = AccountManager.get(this@UninstallProtectionActivity)
-                val accountListener = OnAccountsUpdateListener { refresh() }
+                val accountListener = OnAccountsUpdateListener {
+                    // The account list changed (for example the parent just removed a
+                    // conflicting account); retry as soon as a helper is available.
+                    autoStartPinned = true
+                    refresh()
+                }
                 var accountListenerRegistered = false
                 try {
                     accountManager.addOnAccountsUpdatedListener(
@@ -301,8 +382,37 @@ class UninstallProtectionActivity : ComponentActivity() {
         val result = try {
             Result.success(
                 withContext(Dispatchers.IO) {
-                    OwnerStatus.read(this@UninstallProtectionActivity) to
-                        OwnerStatus.removalUnsupported(this@UninstallProtectionActivity)
+                    val context = this@UninstallProtectionActivity
+                    val bridge = OwnerBridgeStatus.read(context)
+                    val snapshot = OwnerStatus.read(context)
+                    val phone = ProductTraits.isPhone
+                    val health = GuardHealth.read(context)
+                    ProtectionRead(
+                        snapshot = snapshot,
+                        removalUnsupported = OwnerStatus.removalUnsupported(context),
+                        bridgeReady = OwnerBridgeProbe.shizukuReadyOrNull(),
+                        bridgePhase = bridge.phase,
+                        bridgeAccounts = bridge.accounts,
+                        bridgeUsers = bridge.users,
+                        bridgeEvents = OwnerBridgeStatus.readEvents(context),
+                        bridgeBlockingApps = OwnerBridgeStatus.readBlockingApps(context),
+                        debuggingClosed = PhoneDebuggingGuard.read(context).closed,
+                        otherRequiredReady = GuardStatusEvaluator.otherRequiredReady(
+                            phone = phone,
+                            health = health,
+                            ownerLevel = snapshot.level,
+                            installAllowed = if (phone) {
+                                PhonePermissionChecks.installAllowed(context)
+                            } else {
+                                null
+                            },
+                            micGranted = if (phone) {
+                                PhonePermissionChecks.micGranted(context)
+                            } else {
+                                null
+                            },
+                        ),
+                    )
                 },
             )
         } catch (error: CancellationException) {
@@ -310,28 +420,54 @@ class UninstallProtectionActivity : ComponentActivity() {
         } catch (error: Throwable) {
             Result.failure(error)
         }
-        result.onSuccess { (snapshot, unsupported) ->
+        result.onSuccess { read ->
             consecutiveReadFailures = 0
             val failureNote = readFailureNote
             readFailureNote = null
             state.update { old ->
                 val failureNoteShowing = failureNote != null && old.note === failureNote
-                val unchanged = old.snapshot == snapshot &&
-                    old.removalUnsupported == unsupported &&
+                val unchanged = old.snapshot == read.snapshot &&
+                    old.removalUnsupported == read.removalUnsupported &&
+                    old.ownerBridgeReady == read.bridgeReady &&
+                    old.ownerBridgePhase == read.bridgePhase &&
+                    old.ownerBridgeAccounts == read.bridgeAccounts &&
+                    old.ownerBridgeUsers == read.bridgeUsers &&
+                    old.ownerBridgeEvents == read.bridgeEvents &&
+                    old.ownerBlockingApps == read.bridgeBlockingApps &&
+                    old.debuggingClosed == read.debuggingClosed &&
+                    old.otherRequiredReady == read.otherRequiredReady &&
                     !old.checking &&
                     !failureNoteShowing
                 if (unchanged) {
                     old
                 } else {
                     old.copy(
-                        snapshot = snapshot,
-                        removalUnsupported = unsupported,
+                        snapshot = read.snapshot,
+                        removalUnsupported = read.removalUnsupported,
                         checking = false,
                         note = if (failureNoteShowing) null else old.note,
+                        ownerBridgeReady = read.bridgeReady,
+                        ownerBridgePhase = read.bridgePhase,
+                        ownerBridgeAccounts = read.bridgeAccounts,
+                        ownerBridgeUsers = read.bridgeUsers,
+                        ownerBridgeEvents = read.bridgeEvents,
+                        ownerBlockingApps = read.bridgeBlockingApps,
+                        debuggingClosed = read.debuggingClosed,
+                        otherRequiredReady = read.otherRequiredReady,
                     )
                 }
             }
-            autoApplyUninstallIfNeeded(snapshot)
+            autoApplyUninstallIfNeeded(read.snapshot)
+            maybeShowDebugClosePrompt(read.snapshot, read.otherRequiredReady)
+            val becameReady = read.bridgeReady == true && lastOwnerBridgeReady != true
+            lastOwnerBridgeReady = read.bridgeReady
+            // A helper started after this page was opened is also a retry signal,
+            // unless the user explicitly left owner mode. That choice is kept in
+            // OwnerBridgeStatus and must not be cleared by a helper restart.
+            if (autoStartPinned || becameReady) {
+                autoStartPinned = false
+                maybeStartOwnerProvisioning(read)
+            }
         }.onFailure { error ->
             Log.e(TAG, "could not read the uninstall-protection status", error)
             consecutiveReadFailures++
@@ -351,11 +487,99 @@ class UninstallProtectionActivity : ComponentActivity() {
         }
     }
 
-    private fun autoApplyUninstallIfNeeded(snapshot: OwnerStatus.Snapshot) {
-        if (!isOwner(snapshot.level)) {
-            autoUninstallTried = false
+    /**
+     * After device owner is granted, offers to turn USB/wireless debugging off once. ADB is
+     * never closed automatically so screen mirroring/recording keeps working; the card below
+     * remains the manual entry when the parent chooses to close later. Profile owner never
+     * gets this prompt.
+     */
+    private fun maybeShowDebugClosePrompt(
+        snapshot: OwnerStatus.Snapshot,
+        otherRequiredReady: Boolean,
+    ) {
+        if (!ProductTraits.isPhone) return
+        if (snapshot.level != OwnerStatus.Level.DEVICE_OWNER) {
+            OwnerBridgeStatus.clearDebugClosePrompt(this)
             return
         }
+        if (debugPromptShowing || state.value.busy || isFinishing || isDestroyed) return
+        val alreadyShown = OwnerBridgeStatus.isDebugClosePromptShown(this)
+        val closed = PhoneDebuggingGuard.read(this).closed
+        if (!PhoneDebuggingPrompt.shouldShow(
+                snapshot.level,
+                closed,
+                alreadyShown,
+                otherRequiredReady,
+            )
+        ) {
+            return
+        }
+        OwnerBridgeStatus.setDebugClosePromptShown(this)
+        debugPromptShowing = true
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.uninstall_debug_prompt_title)
+            .setMessage(R.string.uninstall_debug_prompt_message)
+            .setNegativeButton(R.string.uninstall_debug_prompt_later, null)
+            .setPositiveButton(R.string.uninstall_debug_prompt_close) { _, _ ->
+                disableDebugging()
+            }
+            .create()
+        dialog.setOnDismissListener { debugPromptShowing = false }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            ?.setTextColor(ContextCompat.getColor(this, R.color.up_danger))
+    }
+
+    private fun startOwnerSetupManually() {
+        if (state.value.busy) return
+        val snapshot = state.value.snapshot
+        if (snapshot != null && isProtectionActive(snapshot.level)) return
+        val phase = state.value.ownerBridgePhase
+        if (phase == OwnerBridgeStatus.Phase.WAITING_SHIZUKU ||
+            phase == OwnerBridgeStatus.Phase.ACCOUNT_CONFLICT ||
+            phase == OwnerBridgeStatus.Phase.USER_CONFLICT ||
+            phase == OwnerBridgeStatus.Phase.OWNER_CONFLICT ||
+            phase == OwnerBridgeStatus.Phase.ATTEMPTING ||
+            phase == OwnerBridgeStatus.Phase.REMOVING_APP
+        ) {
+            return
+        }
+        // A manual tap is the user's request to run setup now, including after an
+        // earlier exit had persisted the "paused" choice.
+        autoStartSuppressed = false
+        OwnerBridgeStatus.setAutoStartSuppressed(this, false)
+        lastOwnerServiceStartAt = SystemClock.elapsedRealtime()
+        if (!OwnerBridgeProbe.startProvisioning(this)) {
+            OwnerBridgeStatus.appendEvent(
+                this,
+                getString(R.string.uninstall_owner_auto_start_failed, "service unavailable"),
+            )
+        }
+        refresh(manual = true)
+    }
+
+    private fun maybeStartOwnerProvisioning(read: ProtectionRead) {
+        if (autoStartSuppressed) return
+        if (read.bridgeReady != true) return
+        if (isProtectionActive(read.snapshot.level)) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastOwnerServiceStartAt < OWNER_SERVICE_START_THROTTLE_MS) return
+        lastOwnerServiceStartAt = now
+        if (!OwnerBridgeProbe.startProvisioning(this)) {
+            OwnerBridgeStatus.appendEvent(
+                this,
+                getString(R.string.uninstall_owner_auto_start_failed, "service unavailable"),
+            )
+        }
+    }
+
+    private fun autoApplyUninstallIfNeeded(snapshot: OwnerStatus.Snapshot) {
+        if (!isProtectionActive(snapshot.level)) {
+            autoUninstallTried = false
+            autoSafeBootTried = false
+            return
+        }
+        autoApplySafeBootIfNeeded(snapshot)
         if (snapshot.uninstallBlocked) return
         if (autoUninstallTried) return
         autoUninstallTried = true
@@ -367,7 +591,34 @@ class UninstallProtectionActivity : ComponentActivity() {
         }
     }
 
-    private fun runAction(success: String?, failure: String, block: () -> Unit) {
+    /** Keeps an existing device owner protected from safe mode, independent of Shizuku. */
+    private fun autoApplySafeBootIfNeeded(snapshot: OwnerStatus.Snapshot) {
+        if (snapshot.level != OwnerStatus.Level.DEVICE_OWNER) return
+        if (snapshot.safeBootBlocked == true) {
+            autoSafeBootTried = false
+            return
+        }
+        if (autoSafeBootTried) return
+        autoSafeBootTried = true
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    OwnerStatus.setSafeBootBlocked(this@UninstallProtectionActivity, true)
+                }
+            }
+            result.onSuccess {
+                Log.i(TAG, "safe boot restriction applied")
+                refresh()
+            }.onFailure { Log.e(TAG, "could not block safe boot", it) }
+        }
+    }
+
+    private fun runAction(
+        success: String?,
+        failure: String,
+        onSuccess: (() -> Unit)? = null,
+        block: () -> Unit,
+    ) {
         if (state.value.busy) return
         readFailureNote = null
         state.update { it.copy(busy = true, note = null) }
@@ -377,8 +628,11 @@ class UninstallProtectionActivity : ComponentActivity() {
                     Result.success(
                         withContext(Dispatchers.IO) {
                             block()
-                            OwnerStatus.read(this@UninstallProtectionActivity) to
-                                OwnerStatus.removalUnsupported(this@UninstallProtectionActivity)
+                            Triple(
+                                OwnerStatus.read(this@UninstallProtectionActivity),
+                                OwnerStatus.removalUnsupported(this@UninstallProtectionActivity),
+                                PhoneDebuggingGuard.read(this@UninstallProtectionActivity).closed,
+                            )
                         },
                     )
                 } catch (error: CancellationException) {
@@ -386,19 +640,21 @@ class UninstallProtectionActivity : ComponentActivity() {
                 } catch (error: Throwable) {
                     Result.failure(error)
                 }
-                result.onSuccess { (snapshot, unsupported) ->
+                result.onSuccess { (snapshot, unsupported, debuggingClosed) ->
                     consecutiveReadFailures = 0
                     state.update {
                         it.copy(
                             snapshot = snapshot,
                             removalUnsupported = unsupported,
                             busy = false,
+                            debuggingClosed = debuggingClosed,
                             note = success?.let { text ->
                                 UninstallProtectionNote(text, warning = false)
                             },
                         )
                     }
                     autoApplyUninstallIfNeeded(snapshot)
+                    onSuccess?.invoke()
                 }.onFailure { error ->
                     Log.e(TAG, failure, error)
                     state.update {
@@ -439,24 +695,102 @@ class UninstallProtectionActivity : ComponentActivity() {
         }
     }
 
-    private fun toggleHomeDefault() {
-        val snapshot = state.value.snapshot ?: return
-        val next = !snapshot.homeDefault
-        runAction(
-            success = getString(R.string.super_control_home_done),
-            failure = getString(R.string.super_control_home_failed),
-        ) {
-            OwnerStatus.setHomeDefault(this, next)
+    private fun exitProtection(openUninstallAfter: Boolean = false) {
+        if (PolicyProduct.remoteBound()) {
+            showBoundExitDialog()
+            return
         }
-    }
-
-    private fun exitProtection() {
+        if (openUninstallAfter) {
+            requestUninstallAfterRestore()
+            return
+        }
+        // The user explicitly chose to leave owner mode. Remember that choice
+        // across page and process restarts, and stop a running worker before the
+        // role is cleared so it cannot re-acquire it in the same breath.
+        autoStartSuppressed = true
+        OwnerBridgeStatus.setAutoStartSuppressed(this, true)
+        OwnerBridgeProbe.stopProvisioning(this)
         runAction(
             success = getString(R.string.super_control_exit_done),
+            // Clearing owner does not use the Shizuku helper, so a failure here is a real
+            // system refusal, not a missing helper.
             failure = getString(R.string.super_control_exit_failed),
         ) {
             OwnerStatus.clearOwner(this)
         }
+    }
+
+    /**
+     * Uninstall path: restore preinstalled blocking apps removed during owner setup before
+     * clearing the owner role. A restore failure keeps the owner role in place so the parent
+     * can retry, and reports which package did not come back.
+     */
+    private fun requestUninstallAfterRestore() {
+        if (state.value.busy) return
+        lifecycleScope.launch {
+            val restore = try {
+                withContext(Dispatchers.IO) {
+                    OwnerUninstallFlow.restoreRemovedBlockingApps(this@UninstallProtectionActivity)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                Log.e(TAG, "could not restore the removed blocking apps", error)
+                AlertDialog.Builder(this@UninstallProtectionActivity)
+                    .setTitle(R.string.uninstall_restore_failed_title)
+                    .setMessage(R.string.super_control_exit_failed)
+                    .setPositiveButton(R.string.uninstall_ok, null)
+                    .show()
+                return@launch
+            }
+            val restoreFailure = OwnerUninstallFlow.restoreFailureMessage(
+                this@UninstallProtectionActivity,
+                restore,
+            )
+            if (restoreFailure != null) {
+                AlertDialog.Builder(this@UninstallProtectionActivity)
+                    .setTitle(R.string.uninstall_restore_failed_title)
+                    .setMessage(restoreFailure)
+                    .setPositiveButton(R.string.uninstall_ok, null)
+                    .show()
+                return@launch
+            }
+            autoStartSuppressed = true
+            OwnerBridgeStatus.setAutoStartSuppressed(this@UninstallProtectionActivity, true)
+            OwnerBridgeProbe.stopProvisioning(this@UninstallProtectionActivity)
+            runAction(
+                success = getString(R.string.uninstall_self_exit_done),
+                // Clearing owner does not use the Shizuku helper, so a failure here is a real
+                // system refusal, not a missing helper.
+                failure = getString(R.string.super_control_exit_failed),
+                onSuccess = { openUninstallPage(packageName) },
+            ) {
+                OwnerStatus.clearOwner(this@UninstallProtectionActivity)
+            }
+        }
+    }
+
+    /**
+ * TV uninstall flow: the Compose dialog already confirmed. A non-owner only needs the system
+ * uninstall page; an owner exits protection first (which persists the paused auto-start
+ * choice) and then opens the same page.
+ */
+private fun tvRequestUninstall() {
+    if (state.value.busy) return
+    val snapshot = state.value.snapshot ?: return
+    if (!isOwner(snapshot.level)) {
+        openUninstallPage(packageName)
+        return
+    }
+    exitProtection(openUninstallAfter = true)
+}
+
+    private fun showOwnerRemovalUnsupportedDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.super_control_exit)
+            .setMessage(R.string.super_control_exit_unsupported)
+            .setPositiveButton(R.string.uninstall_ok, null)
+            .show()
     }
 
     private fun openSystemAccounts() {
@@ -469,7 +803,8 @@ class UninstallProtectionActivity : ComponentActivity() {
     private fun openTvSystemSettings() {
         openAccountEntry(
             failure = getString(R.string.uninstall_open_accounts_failed),
-            target = { AccountSettings.openSystemSettings(this) },
+            openedSettingsNote = getString(R.string.uninstall_accounts_opened_settings_tv),
+            target = { AccountSettings.openTvVendorAccountCenter(this) },
         )
     }
 
@@ -482,6 +817,43 @@ class UninstallProtectionActivity : ComponentActivity() {
     }
 
     /**
+     * Some phones (vivo / iQOO among them) keep owner setup blocked until Find Device is turned
+     * off. The route differs by ROM, so the security settings screen is opened explicitly and a
+     * toast names the item; firmware without that screen gets the manual steps instead of a
+     * different screen being opened silently.
+     */
+    private fun openFindDeviceSettings() {
+        if (state.value.busy) return
+        val security = Intent(Settings.ACTION_SECURITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolved = packageManager.resolveActivity(security, 0)?.activityInfo
+        if (resolved == null || !resolved.exported) {
+            Log.i(TAG, "no security settings screen for Find Device; showing manual steps")
+            showFindDeviceManualDialog()
+            return
+        }
+        try {
+            startActivity(security)
+            Toast.makeText(
+                this,
+                getString(R.string.uninstall_find_device_toast),
+                Toast.LENGTH_LONG,
+            ).show()
+        } catch (t: Throwable) {
+            Log.e(TAG, "could not open security settings for Find Device", t)
+            showFindDeviceManualDialog()
+        }
+    }
+
+    private fun showFindDeviceManualDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.uninstall_find_device_title)
+            .setMessage(R.string.uninstall_find_device_message)
+            .setPositiveButton(R.string.uninstall_ok, null)
+            .show()
+    }
+
+    /**
      * Opens one account screen. [vendorCenter] marks the phone maker's account center: it is the
      * only entry that can close itself right after launch (see [onResume]), and only then may the
      * system account page open as a visible, explained fallback. [openedNote] says the child
@@ -491,6 +863,7 @@ class UninstallProtectionActivity : ComponentActivity() {
         failure: String,
         vendorCenter: Boolean = false,
         openedNote: String? = null,
+        openedSettingsNote: String? = null,
         target: () -> AccountSettings.EntryResult,
     ) {
         if (state.value.busy) return
@@ -508,6 +881,11 @@ class UninstallProtectionActivity : ComponentActivity() {
                     getString(R.string.uninstall_no_vendor_accounts),
                     warning = true,
                 )
+                AccountSettings.EntryResult.OpenedSettings -> UninstallProtectionNote(
+                    openedSettingsNote ?: getString(R.string.uninstall_accounts_opened_settings),
+                    warning = true,
+                )
+                AccountSettings.EntryResult.ManualOnly -> null
                 is AccountSettings.EntryResult.Failed -> {
                     Log.e(TAG, "account entry failed to open", result.cause)
                     UninstallProtectionNote(failure, warning = true)
@@ -518,6 +896,9 @@ class UninstallProtectionActivity : ComponentActivity() {
                 vendorCenterLeftScreen = false
             }
             state.update { it.copy(busy = false, note = note) }
+            if (result == AccountSettings.EntryResult.ManualOnly) {
+                showManualAccountsDialog()
+            }
             runPendingSystemAccountsFallback()
         }
     }
@@ -536,21 +917,92 @@ class UninstallProtectionActivity : ComponentActivity() {
         val snapshot = state.value.snapshot ?: return
         if (state.value.busy || !snapshot.accountsReadable) return
         if (keepAliveIsOn(snapshot)) {
-            if (isOwner(snapshot.level)) showLockedDialog() else confirmDisableKeepAlive()
+            if (isProtectionActive(snapshot.level)) showLockedDialog() else confirmDisableKeepAlive()
         } else {
             setKeepAlive(true)
         }
     }
 
-    private fun requestExit() {
-        val snapshot = state.value.snapshot ?: return
+    private fun onDebugRowClicked() {
         if (state.value.busy) return
+        val snapshot = state.value.snapshot ?: return
+        if (snapshot.level != OwnerStatus.Level.DEVICE_OWNER) return
+        when (PhoneDebuggingGuard.read(this).closed) {
+            true -> showDebuggingReenableDialog()
+            false -> {
+                if (otherRequiredReadyNow()) {
+                    confirmDisableDebugging()
+                } else {
+                    showDebuggingFinishFirstDialog()
+                }
+            }
+            null -> renderDebugCard(state.value)
+        }
+    }
+
+    private fun otherRequiredReadyNow(): Boolean {
+        val snapshot = state.value.snapshot
+        val phone = ProductTraits.isPhone
+        return GuardStatusEvaluator.otherRequiredReady(
+            phone = phone,
+            health = GuardHealth.read(this),
+            ownerLevel = snapshot?.level,
+            installAllowed = if (phone) PhonePermissionChecks.installAllowed(this) else null,
+            micGranted = if (phone) PhonePermissionChecks.micGranted(this) else null,
+        )
+    }
+
+    private fun showDebuggingFinishFirstDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.cc_status_debugging_last_step_title)
+            .setMessage(R.string.cc_status_debugging_last_step_message)
+            .setPositiveButton(R.string.uninstall_ok, null)
+            .show()
+    }
+
+    private fun confirmDisableDebugging() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.uninstall_debug_confirm_title)
+            .setMessage(R.string.uninstall_debug_confirm_message)
+            .setNegativeButton(R.string.uninstall_cancel, null)
+            .setPositiveButton(R.string.uninstall_debug_confirm_action) { _, _ ->
+                disableDebugging()
+            }
+            .show()
+    }
+
+    private fun disableDebugging() {
+        if (!otherRequiredReadyNow()) {
+            Log.w(TAG, "close debugging ignored: other required items are not ready")
+            if (ProductTraits.isPhone) showDebuggingFinishFirstDialog()
+            return
+        }
+        runAction(
+            success = getString(R.string.uninstall_debug_disabled),
+            failure = getString(R.string.uninstall_debug_disable_failed),
+        ) {
+            if (!ProductTraits.isPhone) GuardSetup.setKeepAdb(this, false)
+            PhoneDebuggingGuard.close(this)
+        }
+    }
+
+    private fun showDebuggingReenableDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.uninstall_debug_reenable_title)
+            .setMessage(R.string.uninstall_debug_reenable_message)
+            .setPositiveButton(R.string.uninstall_debug_reenable_ok, null)
+            .show()
+    }
+
+    private fun requestExit() {
+        if (state.value.busy) return
+        if (PolicyProduct.remoteBound()) {
+            showBoundExitDialog()
+            return
+        }
+        val snapshot = state.value.snapshot ?: return
         if (snapshot.level == OwnerStatus.Level.DEVICE_OWNER && state.value.removalUnsupported) {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.super_control_exit)
-                .setMessage(R.string.super_control_exit_unsupported)
-                .setPositiveButton(R.string.uninstall_ok, null)
-                .show()
+            showOwnerRemovalUnsupportedDialog()
             return
         }
         AlertDialog.Builder(this)
@@ -565,6 +1017,14 @@ class UninstallProtectionActivity : ComponentActivity() {
                         ?.setTextColor(ContextCompat.getColor(this, R.color.up_danger))
                 }
             }
+    }
+
+    private fun showBoundExitDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.uninstall_exit_bound_title)
+            .setMessage(R.string.uninstall_exit_bound_message)
+            .setPositiveButton(R.string.uninstall_ok, null)
+            .show()
     }
 
     private fun confirmDisableKeepAlive() {
@@ -592,39 +1052,514 @@ class UninstallProtectionActivity : ComponentActivity() {
             .show()
     }
 
+    /**
+     * Huawei/HarmonyOS hides "Users & accounts" behind a non-exported activity and answers
+     * ACTION_SYNC_SETTINGS with HWSettings, which reopens its last page. Shell cannot start
+     * the hidden page either, so show the exact manual path instead of the wrong screen.
+     */
+    private fun showManualAccountsDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.uninstall_accounts_manual_title)
+            .setMessage(R.string.uninstall_accounts_manual_message)
+            .setPositiveButton(R.string.uninstall_ok, null)
+            .show()
+    }
+
+    private fun showAdbHelperDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.super_control_adb_helper_help_title)
+            .setMessage(R.string.super_control_adb_helper_help_message)
+            .setPositiveButton(R.string.uninstall_ok, null)
+            .show()
+    }
+
+    /**
+     * The live owner-setup trace below the account rows. The service writes
+     * phase changes and dpm output into OwnerBridgeStatus; this page is already
+     * polling once a second, so starting the helper or removing an account is
+     * reflected without a manual refresh.
+     */
+    private fun renderOwnerAutoCard(ui: UninstallProtectionUiState) {
+        val card = findViewById<LinearLayout>(R.id.upRowOwnerAuto)
+        if (ui.ownerBridgeReady == null) {
+            card.visibility = LinearLayout.GONE
+            return
+        }
+        card.visibility = LinearLayout.VISIBLE
+        val snapshot = ui.snapshot
+        val phase = ui.ownerBridgePhase
+        val accounts = ui.ownerBridgeAccounts
+        val users = ui.ownerBridgeUsers
+        val owner = snapshot != null && PhoneUninstallProtection.isEnabled(snapshot.level)
+        val deviceOwnerCopy = Triple(
+            getString(R.string.uninstall_owner_auto_device_owner_only),
+            getString(R.string.super_control_uninstall_on),
+            R.color.up_success,
+        )
+        val (status, hint, _) = when {
+            owner -> deviceOwnerCopy
+            ui.ownerBridgeReady != true -> Triple(
+                getString(R.string.uninstall_owner_auto_waiting_helper),
+                getString(R.string.uninstall_owner_auto_waiting_helper_hint),
+                R.color.up_text_secondary,
+            )
+            phase == OwnerBridgeStatus.Phase.ACCOUNT_CONFLICT -> Triple(
+                accounts?.let { getString(R.string.uninstall_owner_auto_accounts, it) }
+                    ?: getString(R.string.uninstall_owner_auto_checking),
+                getString(R.string.uninstall_owner_auto_accounts_hint),
+                R.color.up_warning,
+            )
+            phase == OwnerBridgeStatus.Phase.USER_CONFLICT -> Triple(
+                users?.let { getString(R.string.uninstall_owner_auto_users, it) }
+                    ?: getString(R.string.uninstall_owner_auto_checking),
+                "",
+                R.color.up_warning,
+            )
+            phase == OwnerBridgeStatus.Phase.OWNER_CONFLICT -> Triple(
+                getString(R.string.uninstall_owner_auto_owner_conflict),
+                "",
+                R.color.up_warning,
+            )
+            phase == OwnerBridgeStatus.Phase.ATTEMPTING -> Triple(
+                getString(R.string.uninstall_owner_auto_attempting),
+                getString(R.string.uninstall_owner_auto_attempting_hint),
+                R.color.up_success,
+            )
+            phase == OwnerBridgeStatus.Phase.REMOVING_APP -> Triple(
+                getString(R.string.uninstall_owner_auto_removing),
+                getString(R.string.uninstall_owner_auto_removing_hint),
+                R.color.up_warning,
+            )
+            phase == OwnerBridgeStatus.Phase.FAILED -> Triple(
+                getString(R.string.uninstall_owner_auto_failed),
+                getString(R.string.uninstall_owner_auto_failed_hint),
+                R.color.up_danger,
+            )
+            phase == OwnerBridgeStatus.Phase.TIMEOUT -> Triple(
+                getString(R.string.uninstall_owner_auto_timeout),
+                getString(R.string.uninstall_owner_auto_timeout_hint),
+                R.color.up_danger,
+            )
+            phase == OwnerBridgeStatus.Phase.STOPPED -> Triple(
+                getString(R.string.uninstall_owner_auto_stopped),
+                getString(R.string.uninstall_owner_auto_stopped_hint),
+                R.color.up_text_secondary,
+            )
+            phase == OwnerBridgeStatus.Phase.WAITING_SHIZUKU ||
+                phase == OwnerBridgeStatus.Phase.IDLE ||
+                phase == OwnerBridgeStatus.Phase.DEVICE_OWNER ||
+                phase == OwnerBridgeStatus.Phase.PROFILE_OWNER ||
+                phase == null -> Triple(
+                getString(R.string.uninstall_owner_auto_ready),
+                getString(R.string.uninstall_owner_auto_ready_hint),
+                R.color.up_text_secondary,
+            )
+            else -> Triple(
+                getString(R.string.uninstall_owner_auto_checking),
+                getString(R.string.uninstall_owner_auto_ready_hint),
+                R.color.up_text_secondary,
+            )
+        }
+        // The whole card is the retry button: it starts setup now, including after
+        // an earlier exit had persisted the "paused" choice. It is not clickable
+        // while a worker is already running or after Device Owner exists.
+        val workerRunning = when (phase) {
+            OwnerBridgeStatus.Phase.WAITING_SHIZUKU,
+            OwnerBridgeStatus.Phase.ACCOUNT_CONFLICT,
+            OwnerBridgeStatus.Phase.USER_CONFLICT,
+            OwnerBridgeStatus.Phase.OWNER_CONFLICT,
+            OwnerBridgeStatus.Phase.ATTEMPTING,
+            OwnerBridgeStatus.Phase.REMOVING_APP -> true
+            else -> false
+        }
+        val canAcquire = !owner && !workerRunning && !ui.busy
+        // The whole card stays one large coloured button in both states: warning orange until
+        // the owner role is acquired, success green once protection is in place. White text on
+        // both fills keeps the same contrast the old blue button had.
+        findViewById<TextView>(R.id.upOwnerAutoTitle).text = getString(
+            if (owner) {
+                R.string.uninstall_owner_auto_title_owner
+            } else {
+                R.string.uninstall_owner_auto_title
+            },
+        )
+        card.setBackgroundResource(
+            if (owner) R.drawable.up_owner_get_bg_success else R.drawable.up_owner_get_bg_warning,
+        )
+        card.isClickable = canAcquire
+        card.isFocusable = canAcquire
+        findViewById<TextView>(R.id.upOwnerAutoTitle).setTextColor(Color.WHITE)
+        findViewById<TextView>(R.id.upOwnerAutoStatus).apply {
+            text = status
+            setTextColor(Color.WHITE)
+        }
+        findViewById<TextView>(R.id.upOwnerAutoHint).apply {
+            text = hint
+            setTextColor(Color.argb(0xD9, 0xFF, 0xFF, 0xFF))
+            visibility = if (hint.isEmpty()) LinearLayout.GONE else LinearLayout.VISIBLE
+        }
+        findViewById<ImageView>(R.id.upOwnerAutoChevron).apply {
+            visibility = if (canAcquire) View.VISIBLE else View.GONE
+            setColorFilter(Color.WHITE)
+        }
+        findViewById<TextView>(R.id.upOwnerAutoHelp).visibility =
+            if (owner) View.GONE else View.VISIBLE
+    }
+
+    /**
+     * The phone debugging card under the owner card: closing USB and wireless debugging
+     * keeps an AI assistant or ADB client from reaching the device. The action is one-way,
+     * so the card shows a status/action pill instead of a switch: open shows a close action,
+     * closed shows a static off badge, and unknown is not tappable. Shown only after device
+     * owner is acquired: closing debugging first would block the computer helper from
+     * granting device owner.
+     */
+    private fun renderDebugCard(ui: UninstallProtectionUiState) {
+        if (!ProductTraits.isPhone) return
+        val card = findViewById<LinearLayout>(R.id.upDebugCard) ?: return
+        val deviceOwner = ui.snapshot?.level == OwnerStatus.Level.DEVICE_OWNER
+        card.visibility = if (deviceOwner) View.VISIBLE else View.GONE
+        if (!deviceOwner) return
+        val debug = PhoneDebuggingGuard.read(this)
+        val closed = debug.closed
+        val warning = closed == false
+        card.setBackgroundResource(
+            if (warning) R.drawable.up_warning_card_bg else R.drawable.up_card_bg,
+        )
+        findViewById<TextView>(R.id.upDebugTitle).setTextColor(
+            ContextCompat.getColor(
+                this,
+                if (warning) R.color.up_warning else R.color.up_text_primary,
+            ),
+        )
+        findViewById<TextView>(R.id.upDebugHint).apply {
+            text = getString(
+                when {
+                    closed == true -> R.string.uninstall_debug_hint_on
+                    closed == null -> R.string.uninstall_debug_hint_unknown
+                    ui.otherRequiredReady -> R.string.uninstall_debug_hint_off
+                    else -> R.string.cc_status_debugging_last_hint
+                },
+            )
+            setTextColor(
+                ContextCompat.getColor(
+                    this@UninstallProtectionActivity,
+                    if (warning) R.color.up_warning else R.color.up_text_secondary,
+                ),
+            )
+        }
+        val interactive = !ui.busy && closed != null
+        findViewById<LinearLayout>(R.id.upRowDebug).apply {
+            isEnabled = interactive
+            isClickable = interactive
+        }
+        findViewById<TextView>(R.id.upDebugAction).apply {
+            when (closed) {
+                true -> {
+                    text = getString(R.string.uninstall_debug_state_closed)
+                    setBackgroundResource(R.drawable.up_success_pill_bg)
+                    setTextColor(ContextCompat.getColor(context, R.color.up_success))
+                }
+                false -> {
+                    text = getString(R.string.uninstall_debug_action_close)
+                    setBackgroundResource(R.drawable.up_warning_action_bg)
+                    setTextColor(ContextCompat.getColor(context, android.R.color.white))
+                }
+                null -> {
+                    text = getString(R.string.uninstall_debug_state_unknown)
+                    setBackgroundResource(R.drawable.up_neutral_pill_bg)
+                    setTextColor(ContextCompat.getColor(context, R.color.up_text_secondary))
+                }
+            }
+            alpha = if (ui.busy) 0.4f else 1f
+        }
+    }
+
+    private fun renderLog(ui: UninstallProtectionUiState) {
+        val card = findViewById<LinearLayout>(R.id.upLogCard)
+        if (ui.ownerBridgeReady == null) {
+            card.visibility = LinearLayout.GONE
+            return
+        }
+        card.visibility = LinearLayout.VISIBLE
+        findViewById<TextView>(R.id.upOwnerAutoLog).apply {
+            text = if (ui.ownerBridgeEvents.isEmpty()) {
+                getString(R.string.uninstall_owner_auto_log_empty)
+            } else {
+                ui.ownerBridgeEvents.takeLast(OWNER_LOG_LINES).joinToString("\n")
+            }
+            visibility = if (logExpanded) View.VISIBLE else View.GONE
+        }
+        findViewById<ImageView>(R.id.upLogChevron).rotation =
+            if (logExpanded) 270f else 90f
+    }
+
+    /**
+     * Shows the apps behind the blocking accounts. Shizuku reads the
+     * AuthenticatorDescription mapping, so a shared account that is hidden from
+     * the system accounts page still gets an actionable app row here.
+     */
+    private fun renderOwnerBlockingApps(ui: UninstallProtectionUiState) {
+        val details = findViewById<LinearLayout>(R.id.upRowOwnerDetails)
+        val title = findViewById<TextView>(R.id.upOwnerAppsTitle)
+        val container = findViewById<LinearLayout>(R.id.upOwnerAppRows)
+        val hint = findViewById<TextView>(R.id.upOwnerAppsHint)
+        val apps = ui.ownerBlockingApps
+        if (ui.ownerBridgeReady == null || apps.isEmpty()) {
+            details.visibility = View.GONE
+            title.visibility = View.GONE
+            container.visibility = View.GONE
+            hint.visibility = View.GONE
+            container.removeAllViews()
+            lastBlockingAppsSignature = null
+            return
+        }
+        details.visibility = View.VISIBLE
+        title.visibility = View.VISIBLE
+        container.visibility = View.VISIBLE
+        hint.visibility = View.VISIBLE
+        val signature = buildString {
+            append(ui.ownerBridgePhase?.name)
+            apps.forEach {
+                append('|').append(it.packageName).append(',')
+                    .append(it.accountName).append(',').append(it.accountType)
+                    .append(',').append(it.removable)
+            }
+        }
+        if (signature == lastBlockingAppsSignature) return
+        lastBlockingAppsSignature = signature
+        container.removeAllViews()
+        val groups = apps.groupBy { it.packageName.ifBlank { "type:${it.accountType}" } }
+        groups.values.forEachIndexed { index, group ->
+            val first = group.first()
+            val accounts = group.joinToString("\n") {
+                "${it.accountName} (${it.accountType})"
+            }
+            val label = first.label.ifBlank {
+                first.packageName.ifBlank { first.accountType }
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            info.addView(
+                TextView(this).apply {
+                    text = label
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(ContextCompat.getColor(this@UninstallProtectionActivity, R.color.up_text_primary))
+                },
+            )
+            val detail = buildString {
+                if (first.packageName.isNotBlank()) append(first.packageName)
+                if (accounts.isNotBlank()) {
+                    if (isNotEmpty()) append('\n')
+                    append(accounts)
+                }
+            }
+            info.addView(
+                TextView(this).apply {
+                    text = detail
+                    textSize = 11f
+                    setTextColor(ContextCompat.getColor(this@UninstallProtectionActivity, R.color.up_text_secondary))
+                    setLineSpacing(0f, 1.15f)
+                },
+            )
+            row.addView(
+                info,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.END
+                setPadding(dp(8), 0, 0, 0)
+            }
+            if (first.packageName.isNotBlank() && first.removable) {
+                actions.addView(actionButton(
+                    text = getString(R.string.uninstall_owner_auto_uninstall),
+                    danger = true,
+                    enabled = ui.ownerBridgePhase != OwnerBridgeStatus.Phase.REMOVING_APP,
+                ) { confirmRemoveBlockingApp(first, label, accounts) })
+            }
+            if (first.packageName.isNotBlank()) {
+                actions.addView(actionButton(
+                    text = getString(R.string.uninstall_owner_auto_open_app),
+                    danger = false,
+                ) { openApp(first.packageName) })
+            } else {
+                actions.addView(
+                    TextView(this).apply {
+                        text = getString(R.string.uninstall_owner_auto_unknown_app)
+                        textSize = 10f
+                        setTextColor(ContextCompat.getColor(this@UninstallProtectionActivity, R.color.up_warning))
+                    },
+                )
+            }
+            row.addView(actions)
+            container.addView(row)
+            if (index != groups.size - 1) {
+                container.addView(
+                    View(this).apply {
+                        setBackgroundColor(ContextCompat.getColor(this@UninstallProtectionActivity, R.color.up_divider))
+                    },
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(1),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun actionButton(
+        text: String,
+        danger: Boolean,
+        enabled: Boolean = true,
+        onClick: () -> Unit,
+    ): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        isEnabled = enabled
+        alpha = if (enabled) 1f else 0.45f
+        setTextColor(
+            ContextCompat.getColor(
+                this@UninstallProtectionActivity,
+                if (danger) R.color.up_danger else R.color.up_text_primary,
+            ),
+        )
+        setBackgroundResource(
+            if (danger) R.drawable.up_action_danger_bg else R.drawable.up_action_button_bg,
+        )
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        minWidth = dp(64)
+        minHeight = dp(36)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(5) }
+    }
+
+    private fun confirmRemoveBlockingApp(
+        app: OwnerBridgeStatus.BlockingApp,
+        label: String,
+        accounts: String,
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.uninstall_owner_auto_uninstall_title, label))
+            .setMessage(
+                getString(
+                    if (app.restorable) {
+                        R.string.uninstall_owner_auto_uninstall_system_message
+                    } else {
+                        R.string.uninstall_owner_auto_uninstall_message
+                    },
+                    label,
+                    app.packageName,
+                    accounts.replace("\n", "，"),
+                ),
+            )
+            .setNegativeButton(R.string.uninstall_cancel, null)
+            .setPositiveButton(R.string.uninstall_owner_auto_uninstall) { _, _ ->
+                requestRemoveBlockingApp(app.packageName)
+            }
+            .show()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                        ?.setTextColor(ContextCompat.getColor(this, R.color.up_danger))
+                }
+            }
+    }
+
+    private fun requestRemoveBlockingApp(packageName: String) {
+        if (OwnerBridgeProbe.removeBlockingApp(this, packageName)) return
+        val message = getString(R.string.uninstall_owner_auto_uninstall_failed)
+        OwnerBridgeStatus.appendEvent(this, message)
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Opens the app that owns a blocking account. Some firmware marks a preinstalled app as
+     * unremovable but still lets the parent sign out inside it, which is the only safe path
+     * for accounts the system accounts page does not expose (Honor / Douyin "aweme").
+     */
+    private fun openApp(packageName: String) {
+        if (packageName.isBlank()) return
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+        if (intent == null) {
+            val message = getString(R.string.uninstall_owner_auto_open_app_failed)
+            OwnerBridgeStatus.appendEvent(this, message)
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "could not open $packageName", t)
+            val message = getString(R.string.uninstall_owner_auto_open_app_failed)
+            OwnerBridgeStatus.appendEvent(this, message)
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Opens the system uninstall confirmation directly. App details can disable its Uninstall
+     * button while the app is the current HOME (measured on ColorOS 14, OnePlus 9), which would
+     * make the exit-and-remove flow a dead end. ACTION_DELETE keeps the same system confirmation
+     * and stays available; a failure is shown explicitly instead of silently reopening details.
+     */
+    private fun openUninstallPage(packageName: String) {
+        if (packageName.isBlank()) return
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "could not open the system uninstall page for $packageName", t)
+            Toast.makeText(
+                this,
+                getString(R.string.uninstall_owner_auto_uninstall_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun renderPhone(ui: UninstallProtectionUiState) {
         val snapshot = ui.snapshot
-        val statusTitle: String
-        val statusHint: String
-        val statusTone: Int
-        if (snapshot == null) {
-            statusTitle = getString(
-                if (ui.checking) R.string.super_control_checking else R.string.super_control_read_failed,
-            )
-            statusHint = ""
-            statusTone = R.color.up_text_secondary
-        } else {
-            statusTitle = getString(
-                when (snapshot.level) {
-                    OwnerStatus.Level.NONE -> R.string.super_control_status_none
-                    OwnerStatus.Level.ADMIN -> R.string.super_control_status_admin
-                    OwnerStatus.Level.PROFILE_OWNER -> R.string.super_control_status_profile
-                    OwnerStatus.Level.DEVICE_OWNER -> R.string.super_control_status_owner
-                },
-            )
-            statusHint = getString(
-                when (snapshot.level) {
-                    OwnerStatus.Level.NONE -> R.string.super_control_none_hint
-                    OwnerStatus.Level.ADMIN -> R.string.super_control_admin_hint
-                    OwnerStatus.Level.PROFILE_OWNER -> R.string.super_control_profile_hint
-                    OwnerStatus.Level.DEVICE_OWNER -> R.string.super_control_owner_hint
-                },
-            )
-            statusTone = when (snapshot.level) {
-                OwnerStatus.Level.DEVICE_OWNER -> R.color.up_success
-                OwnerStatus.Level.PROFILE_OWNER, OwnerStatus.Level.ADMIN -> R.color.up_warning
-                OwnerStatus.Level.NONE -> R.color.up_text_secondary
-            }
+        val owner = snapshot != null && PhoneUninstallProtection.isEnabled(snapshot.level)
+        val status = PhoneUninstallProtection.state(snapshot, ui.checking)
+        val statusTitle = when (status) {
+            PhoneUninstallProtection.State.CHECKING ->
+                getString(R.string.super_control_checking)
+            PhoneUninstallProtection.State.READ_FAILED ->
+                getString(R.string.super_control_read_failed)
+            PhoneUninstallProtection.State.ENABLED ->
+                getString(R.string.uninstall_owner_top_on)
+            PhoneUninstallProtection.State.DISABLED ->
+                getString(R.string.uninstall_owner_top_off)
+        }
+        val statusHint = when (status) {
+            PhoneUninstallProtection.State.ENABLED ->
+                getString(R.string.super_control_owner_hint)
+            PhoneUninstallProtection.State.DISABLED ->
+                getString(R.string.uninstall_owner_top_off_hint)
+            else -> ""
+        }
+        val statusTone = when (status) {
+            PhoneUninstallProtection.State.ENABLED -> R.color.up_success
+            PhoneUninstallProtection.State.DISABLED -> R.color.up_danger
+            else -> R.color.up_text_secondary
         }
         findViewById<TextView>(R.id.upStatusTitle).text = statusTitle
         findViewById<TextView>(R.id.upStatusHint).apply {
@@ -632,24 +1567,34 @@ class UninstallProtectionActivity : ComponentActivity() {
             visibility = if (statusHint.isEmpty()) LinearLayout.GONE else LinearLayout.VISIBLE
         }
         val extra = when {
-            snapshot == null -> null
+            snapshot == null || !owner -> null
             snapshot.uninstallBlocked -> getString(R.string.super_control_uninstall_on)
-            isOwner(snapshot.level) -> getString(R.string.uninstall_uninstall_pending)
-            else -> null
+            else -> getString(R.string.uninstall_uninstall_pending)
         }
         findViewById<TextView>(R.id.upStatusExtra).apply {
             text = extra
             visibility = if (extra == null) LinearLayout.GONE else LinearLayout.VISIBLE
             setTextColor(
-                ContextCompat.getColor(
-                    this@UninstallProtectionActivity,
-                    if (snapshot?.uninstallBlocked == true) R.color.up_success else R.color.up_warning,
-                ),
+                ContextCompat.getColor(this@UninstallProtectionActivity, statusTone),
             )
         }
         findViewById<TextView>(R.id.upStatusTitle).setTextColor(
             ContextCompat.getColor(this, statusTone),
         )
+        renderOwnerAutoCard(ui)
+        renderDebugCard(ui)
+        renderOwnerBlockingApps(ui)
+        renderLog(ui)
+        // Shizuku builds manage the keep-alive account automatically: the worker
+        // removes it only for the dpm attempt and restores it on success or stop.
+        // Showing a manual switch there just leaves a way to forget it off.
+        val showKeepAliveRow = !OwnerBridgeProbe.hasBridge()
+        findViewById<View>(R.id.upRowKeepAlive).visibility =
+            if (showKeepAliveRow) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.upKeepAliveTopDivider).visibility =
+            if (showKeepAliveRow) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.upKeepAliveDivider).visibility =
+            if (showKeepAliveRow) View.VISIBLE else View.GONE
         // The old sheet refused to hide this warning before setup: on phones whose firmware
         // lacks the telephony provider, enabling device owner makes the app impossible to remove
         // or uninstall. Keep it visible regardless of the current level.
@@ -663,7 +1608,7 @@ class UninstallProtectionActivity : ComponentActivity() {
                 getString(R.string.uninstall_keepalive_unreadable)
             snapshot.revivalSuspended && snapshot.ownAccountCount > 0 ->
                 getString(R.string.uninstall_keepalive_abnormal)
-            keepOn && isOwner(snapshot.level) ->
+            keepOn && owner ->
                 getString(R.string.uninstall_keepalive_locked_hint)
             keepOn -> getString(R.string.uninstall_keepalive_on_hint)
             else -> getString(R.string.uninstall_keepalive_off_hint)
@@ -678,50 +1623,38 @@ class UninstallProtectionActivity : ComponentActivity() {
 
         findViewById<LinearLayout>(R.id.upRowSystem).isEnabled = !ui.busy
         findViewById<LinearLayout>(R.id.upRowUser).isEnabled = !ui.busy
-        findViewById<ImageButton>(R.id.upRefresh).isEnabled = !ui.busy && !ui.checking
+        findViewById<LinearLayout>(R.id.upRowFindDevice).isEnabled = !ui.busy
 
-        val owner = snapshot != null && isOwner(snapshot.level)
-        findViewById<TextView>(R.id.upFootnote).text = getString(
-            if (snapshot?.level == OwnerStatus.Level.DEVICE_OWNER) {
-                R.string.uninstall_owner_footnote
-            } else {
-                R.string.uninstall_pre_owner_footnote
-            },
+        findViewById<TextView>(R.id.upPrepTitle).text = getString(
+            if (owner) R.string.uninstall_prep_title_owner else R.string.uninstall_prep_title,
         )
-        val moreVisible = owner
-        findViewById<TextView>(R.id.upMoreTitle).visibility =
-            if (moreVisible) LinearLayout.VISIBLE else LinearLayout.GONE
-        findViewById<LinearLayout>(R.id.upMoreCard).visibility =
-            if (moreVisible) LinearLayout.VISIBLE else LinearLayout.GONE
-        val showHome = ProductTraits.isPhone && snapshot?.level == OwnerStatus.Level.DEVICE_OWNER
-        findViewById<LinearLayout>(R.id.upRowHome).apply {
-            visibility = if (showHome) LinearLayout.VISIBLE else LinearLayout.GONE
-            isEnabled = !ui.busy
-        }
-        findViewById<TextView>(R.id.upHomeValue).text = getString(
-            if (snapshot?.homeDefault == true) {
-                R.string.super_control_home_on
-            } else {
-                R.string.super_control_home_off
-            },
+        findViewById<TextView>(R.id.upPrepCount).visibility =
+            if (owner) LinearLayout.GONE else LinearLayout.VISIBLE
+        findViewById<TextView>(R.id.upPrepSub).text = getString(
+            if (owner) R.string.uninstall_owner_footnote_phone else R.string.uninstall_pre_owner_footnote,
         )
-        findViewById<TextView>(R.id.upHomeHint).visibility =
-            if (showHome) LinearLayout.VISIBLE else LinearLayout.GONE
+        val accountAction = getString(
+            if (owner) R.string.uninstall_manage_action else R.string.uninstall_exit_action,
+        )
+        findViewById<TextView>(R.id.upSystemAction).text = accountAction
+        findViewById<TextView>(R.id.upUserAction).text = accountAction
+
         val retry = owner && snapshot?.uninstallBlocked == false
+        // The exit entry lives in the title bar (same danger pill as the status page's
+        // uninstall action) so it is visible without scrolling to the bottom of the page.
+        findViewById<TextView>(R.id.upHeaderExit).apply {
+            visibility = if (owner) LinearLayout.VISIBLE else LinearLayout.GONE
+            isEnabled = !ui.busy
+            alpha = if (ui.busy) 0.4f else 1f
+        }
+        findViewById<TextView>(R.id.upMoreTitle).visibility =
+            if (retry) LinearLayout.VISIBLE else LinearLayout.GONE
+        findViewById<LinearLayout>(R.id.upMoreCard).visibility =
+            if (retry) LinearLayout.VISIBLE else LinearLayout.GONE
         findViewById<LinearLayout>(R.id.upRowRetryUninstall).apply {
             visibility = if (retry) LinearLayout.VISIBLE else LinearLayout.GONE
             isEnabled = !ui.busy
         }
-        findViewById<LinearLayout>(R.id.upRowExit).isEnabled = !ui.busy
-        val exitVisible = owner
-        findViewById<LinearLayout>(R.id.upRowExit).visibility =
-            if (exitVisible) LinearLayout.VISIBLE else LinearLayout.GONE
-        val dividerHome = findViewById<android.view.View>(R.id.upDividerHome)
-        val dividerRetry = findViewById<android.view.View>(R.id.upDividerRetry)
-        dividerHome.visibility =
-            if (showHome && (retry || exitVisible)) LinearLayout.VISIBLE else LinearLayout.GONE
-        dividerRetry.visibility =
-            if (retry && exitVisible) LinearLayout.VISIBLE else LinearLayout.GONE
         val noteView = findViewById<TextView>(R.id.upNote)
         noteView.apply {
             val note = ui.note
@@ -745,6 +1678,8 @@ class UninstallProtectionActivity : ComponentActivity() {
         const val TAG = "UninstallProtection"
         const val PHONE_POLL_INTERVAL_MS = 1_000L
         const val TV_POLL_INTERVAL_MS = 2_000L
+        const val OWNER_SERVICE_START_THROTTLE_MS = 3_000L
+        const val OWNER_LOG_LINES = 12
 
         /**
          * A vendor account bridge that closes itself (Honor when signed out) does so in well
@@ -755,6 +1690,13 @@ class UninstallProtectionActivity : ComponentActivity() {
 
         fun isOwner(level: OwnerStatus.Level): Boolean =
             level == OwnerStatus.Level.DEVICE_OWNER || level == OwnerStatus.Level.PROFILE_OWNER
+
+        fun isProtectionActive(level: OwnerStatus.Level): Boolean =
+            if (ProductTraits.isPhone) {
+                PhoneUninstallProtection.isEnabled(level)
+            } else {
+                isOwner(level)
+            }
 
         fun keepAliveIsOn(snapshot: OwnerStatus.Snapshot): Boolean =
             !snapshot.revivalSuspended && snapshot.ownAccountCount > 0

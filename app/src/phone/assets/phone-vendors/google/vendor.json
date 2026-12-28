@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 3,
+  "id": "google",
+  "match": {
+    "manufacturer": [
+      "google"
+    ],
+    "brand": [
+      "google"
+    ]
+  },
+  "routes": {},
+  "flags": {},
+  "manual": [],
+  "backgroundPopup": {
+    "required": "unknown",
+    "verifiedOn": [],
+    "manual": []
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "该品牌尚未验证可安全屏蔽的超级省电入口。",
+    "manual": []
+  },
+  "packageRoles": {
+    "brandPackageKeywords": [
+      "google"
+    ],
+    "stockLaunchers": [
+      "com.google.android.apps.nexuslauncher"
+    ],
+    "recentTasksHosts": []
+  }
+}

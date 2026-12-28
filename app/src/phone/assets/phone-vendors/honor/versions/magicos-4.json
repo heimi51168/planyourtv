@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 3,
+  "os": {
+    "family": "MagicOS",
+    "major": 4
+  },
+  "routes": {
+    "userAccounts": {
+      "candidates": [
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ],
+      "manual": [
+        "设置 → 账户"
+      ],
+      "verifiedOn": [
+        "AGM3-W09HN / MagicOS 4.0 / Android 10（2026-12-25 实测：SYNC_SETTINGS 被 com.android.settings/.HWSettings 设置首页接走，不是账号列表；真实账户页 Settings$UserAndAccountDashboardActivity 非导出、第三方无法直达；设置主列表入口名为「账户」）"
+      ]
+    }
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages -d",
+        "expect": "package:com.huawei.vassistant"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm disable-user --user 0 com.huawei.vassistant",
+              "verify": "pm list packages -d | grep -q '^package:com\\.huawei\\.vassistant$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在系统设置 → 应用 → 应用管理中停用「语音助手」"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "AGM3-W09HN / MagicOS 4.0 / Android 10（2026-12-25 实测：MagicOS 4 的语音助手包是 com.huawei.vassistant，pm disable-user 成功且读回已停用）"
+      ]
+    }
+  },
+  "brightness": {
+    "manualModeSetting": "system:hw_screen_brightness_mode_value",
+    "manualModeAction": "delete",
+    "verifiedOn": [
+      "AGM3-W09HN / MagicOS 4.0 / Android 10（2026-12-25 实测：息屏亮屏后 screen_brightness_mode 被 hw_screen_brightness_mode_value 改回自动；清空该键后保持手动亮度 100 / mode=0）"
+    ]
+  }
+}

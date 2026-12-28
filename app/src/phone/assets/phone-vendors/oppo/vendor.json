@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 3,
+  "id": "oppo",
+  "match": {
+    "manufacturer": [
+      "oppo",
+      "realme",
+      "oneplus"
+    ],
+    "brand": [
+      "oppo",
+      "realme",
+      "oneplus"
+    ]
+  },
+  "routes": {
+    "autostart": {
+      "candidates": [
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "backgroundPopup": {
+      "candidates": [
+        {
+          "action": "android.settings.APP_SEARCH_SETTINGS",
+          "query": "后台弹出界面"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "overlay": {
+      "candidates": [
+        {
+          "action": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+          "data": "package:{package}"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "accounts": {
+      "candidates": [
+        {
+          "action": "com.usercenter.action.activity.firstin",
+          "category": "android.intent.category.DEFAULT",
+          "component": "com.oplus.account/com.platform.account.userinfo.ui.AcUserCenterActivity"
+        }
+      ]
+    }
+  },
+  "flags": {
+    "requiresDisablePermissionMonitoring": true
+  },
+  "manual": [
+    "应用详情 → 耗电管理 → 选择「完全允许后台行为」→ 确认「允许」"
+  ],
+  "backgroundPopup": {
+    "required": "yes",
+    "verifiedOn": [
+      "ColorOS 14（parent_control 用户实测，PlanYourTV 待复测）"
+    ],
+    "manual": [
+      "设置 → 应用 → 特殊应用权限 → 后台弹出界面 → PlanYourTV → 允许",
+      "找不到该项时在设置顶部搜索「后台弹出界面」；部分 ColorOS 版本没有这个开关，说明系统未限制"
+    ]
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "ColorOS 14 实测：屏蔽电池管理包不能拦截快捷面板的超级省电入口；快捷设置磁贴改由 QsTileGuard 保活移除（已实测）。",
+    "manual": [
+      "设置 → 电池 → 关闭超级省电（系统设置内的入口仍需手动关闭）"
+    ]
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages -d | grep -q '^package:com\\.heytap\\.speechassist$' && pm list packages -d | grep -q '^package:com\\.oplus\\.ovoicemanager\\.wakeup$' && echo both-disabled || echo not-disabled",
+        "expect": "both-disabled"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm disable-user --user 0 com.heytap.speechassist",
+              "verify": "pm list packages -d | grep -q '^package:com\\.heytap\\.speechassist$'"
+            },
+            {
+              "cmd": "pm disable-user --user 0 com.oplus.ovoicemanager.wakeup",
+              "verify": "pm list packages -d | grep -q '^package:com\\.oplus\\.ovoicemanager\\.wakeup$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在系统设置 → 应用 → 应用管理中停用「小布助手」；语音唤醒可在小布助手设置中关闭"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "OPD2301 / ColorOS 14 / Android 14（29 号机：pm disable-user 停用 com.heytap.speechassist 与 com.oplus.ovoicemanager.wakeup，两包 enabled=3）"
+      ]
+    }
+  },
+  "navigation": {
+    "reads": [
+      {
+        "setting": "secure:hide_navigationbar_enable",
+        "values": {
+          "0": "threeButton",
+          "1": "threeButton",
+          "2": "gesture",
+          "3": "gesture"
+        },
+        "stopOnUnknown": true
+      },
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "setting": "secure:hide_navigationbar_enable",
+        "value": "0"
+      }
+    ],
+    "manual": [
+      "设置 → 其他设置 → 系统导航方式 → 虚拟按键"
+    ],
+    "verifiedOn": [
+      "OPD2301 / ColorOS 14 / Android 14（29 号机实测：实际切换键是 secure hide_navigationbar_enable，0/1=虚拟按键、2/3=全面屏手势；直接写 navigation_mode 会被系统忽略并残留旧值）"
+    ]
+  },
+  "packageRoles": {
+    "systemSettings": [
+      "com.android.settings",
+      "com.oplus.wirelesssettings"
+    ],
+    "childSafeSettingsScreens": [
+      "WifiSettingsActivity",
+      "WifiDialogActivity",
+      "BluetoothSettingsActivity",
+      "BluetoothPairingDialog",
+      "BluetoothPermissionActivity",
+      "WirelessSettingsActivity",
+      "WirelessNetworkSettingsActivity",
+      "NetworkDashboardActivity",
+      "MobileNetworkActivity",
+      "MobileNetworkSettings",
+      "MobileNetworkSettingsActivity",
+      "MobileNetworkListActivity",
+      "ConnectedDeviceDashboardActivity",
+      "com.android.settings.SettingsActivity"
+    ],
+    "stockLaunchers": [
+      "com.oppo.launcher",
+      "com.coloros.launcher",
+      "com.oneplus.launcher",
+      "com.realme.launcher"
+    ],
+    "recentTasksHosts": [],
+    "brandPackageKeywords": [
+      "coloros",
+      "oplus",
+      "heytap",
+      "oppo",
+      "oneplus",
+      "realme"
+    ]
+  }
+}

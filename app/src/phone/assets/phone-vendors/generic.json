@@ -1,0 +1,439 @@
+{
+  "schemaVersion": 3,
+  "id": "generic",
+  "match": {
+    "manufacturer": [],
+    "brand": []
+  },
+  "routes": {
+    "home": {
+      "candidates": [
+        { "action": "android.settings.HOME_SETTINGS" }
+      ],
+      "manual": [
+        "设置 → 应用 → 默认应用 → 主屏幕 → 选择 PlanYourTV"
+      ]
+    },
+    "accessibility": {
+      "candidates": [
+        { "action": "android.settings.ACCESSIBILITY_SETTINGS" }
+      ],
+      "manual": [
+        "设置 → 无障碍 → 已下载的应用 → PlanYourTV → 开启"
+      ]
+    },
+    "notificationListener": {
+      "candidates": [
+        {
+          "action": "android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS",
+          "os": { "sdkMin": 30 },
+          "extras": {
+            "android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME": "{package}/app.orchard.tv.guard.RevivalListener"
+          }
+        },
+        { "action": "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS" }
+      ],
+      "manual": [
+        "设置 → 通知使用权限（通知监听）→ PlanYourTV → 允许"
+      ]
+    },
+    "notifications": {
+      "candidates": [
+        {
+          "action": "android.settings.APP_NOTIFICATION_SETTINGS",
+          "os": { "sdkMin": 26 },
+          "extras": { "android.provider.extra.APP_PACKAGE": "{package}" }
+        },
+        { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+      ],
+      "manual": [
+        "设置 → 应用 → PlanYourTV → 通知 → 允许通知"
+      ]
+    },
+    "battery": {
+      "candidates": [
+        {
+          "action": "android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+          "data": "package:{package}"
+        },
+        { "action": "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" }
+      ],
+      "manual": [
+        "设置 → 电池 → 电池优化 → PlanYourTV → 不优化（不限制）"
+      ]
+    },
+    "usageAccess": {
+      "candidates": [
+        { "action": "android.settings.USAGE_ACCESS_SETTINGS" },
+        { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+      ],
+      "manual": [
+        "设置 → 应用 → 特殊权限 → 使用情况访问 → PlanYourTV → 允许"
+      ]
+    },
+    "overlay": {
+      "candidates": [
+        {
+          "action": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+          "data": "package:{package}"
+        },
+        { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+      ],
+      "manual": [
+        "设置 → 应用 → 特殊权限 → 显示在其他应用上层 → PlanYourTV → 允许"
+      ]
+    },
+    "installApps": {
+      "candidates": [
+        {
+          "action": "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
+          "data": "package:{package}",
+          "os": { "sdkMin": 26 }
+        },
+        { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+      ],
+      "manual": [
+        "设置 → 应用 → 特殊权限 → 安装未知应用 → PlanYourTV → 允许"
+      ]
+    },
+    "appDetails": {
+      "candidates": [
+        { "action": "android.settings.APPLICATION_DETAILS_SETTINGS", "data": "package:{package}" }
+      ],
+      "manual": [
+        "设置 → 应用 → PlanYourTV"
+      ]
+    },
+    "mobileData": {
+      "candidates": [
+        { "action": "android.settings.WIRELESS_SETTINGS" },
+        { "action": "android.settings.NETWORK_OPERATOR_SETTINGS" }
+      ],
+      "manual": [
+        "设置 → 移动网络 → 移动数据"
+      ]
+    }
+  },
+  "flags": {},
+  "manual": [],
+  "backgroundPopup": {
+    "required": "no",
+    "verifiedOn": [],
+    "manual": [
+      "原生 Android 没有「后台弹出界面」开关；后台拉起由悬浮窗权限放行，请检查上面的「悬浮窗」一项。"
+    ]
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "该品牌尚未验证可安全屏蔽的超级省电入口。",
+    "manual": [
+      "在系统设置中关闭超级省电"
+    ]
+  },
+  "capabilities": {
+    "commonPermissions": {
+      "required": "yes",
+      "state": {
+        "probe": "unknown"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm grant {package} android.permission.WRITE_SECURE_SETTINGS",
+              "verify": "dumpsys package {package} | grep -q 'android.permission.WRITE_SECURE_SETTINGS: granted=true'",
+              "declaredPermission": "android.permission.WRITE_SECURE_SETTINGS"
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 33
+          },
+          "shell": [
+            {
+              "cmd": "pm grant {package} android.permission.POST_NOTIFICATIONS",
+              "verify": "dumpsys package {package} | grep -q 'android.permission.POST_NOTIFICATIONS: granted=true'",
+              "declaredPermission": "android.permission.POST_NOTIFICATIONS"
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMax": 32
+          },
+          "shell": [
+            {
+              "cmd": "pm grant {package} android.permission.POST_NOTIFICATIONS",
+              "verify": "dumpsys package {package} | grep -q 'android.permission.POST_NOTIFICATIONS: granted=true'",
+              "optional": true,
+              "declaredPermission": "android.permission.POST_NOTIFICATIONS"
+            },
+            {
+              "cmd": "appops set {package} POST_NOTIFICATION allow",
+              "verify": "appops get {package} POST_NOTIFICATION | grep -q allow && ! appops get {package} POST_NOTIFICATION | grep -q 'Uid mode: POST_NOTIFICATION: ignore'",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "shell": [
+            {
+              "cmd": "pm grant {package} android.permission.ACCESS_FINE_LOCATION",
+              "verify": "dumpsys package {package} | grep -q 'android.permission.ACCESS_FINE_LOCATION: granted=true'",
+              "declaredPermission": "android.permission.ACCESS_FINE_LOCATION"
+            }
+          ]
+        },
+        {
+          "shell": [
+            {
+              "cmd": "pm grant {package} android.permission.RECORD_AUDIO",
+              "verify": "dumpsys package {package} | grep -q 'android.permission.RECORD_AUDIO: granted=true'",
+              "declaredPermission": "android.permission.RECORD_AUDIO"
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 31
+          },
+          "shell": [
+            {
+              "cmd": "pm grant {package} android.permission.BLUETOOTH_CONNECT",
+              "verify": "dumpsys package {package} | grep -q 'android.permission.BLUETOOTH_CONNECT: granted=true'",
+              "declaredPermission": "android.permission.BLUETOOTH_CONNECT"
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 30
+          },
+          "shell": [
+            {
+              "cmd": "pm grant {package} com.android.permission.GET_INSTALLED_APPS",
+              "verify": "dumpsys package {package} | grep -q 'com.android.permission.GET_INSTALLED_APPS: granted=true'",
+              "optional": true,
+              "declaredPermission": "com.android.permission.GET_INSTALLED_APPS"
+            }
+          ]
+        },
+        {
+          "shell": [
+            {
+              "cmd": "appops set {package} WRITE_SETTINGS allow",
+              "verify": "appops get {package} WRITE_SETTINGS | grep -q allow"
+            },
+            {
+              "cmd": "appops set {package} GET_USAGE_STATS allow",
+              "verify": "appops get {package} GET_USAGE_STATS | grep -q allow"
+            },
+            {
+              "cmd": "appops set {package} SYSTEM_ALERT_WINDOW allow",
+              "verify": "appops get {package} SYSTEM_ALERT_WINDOW | grep -q allow"
+            },
+            {
+              "cmd": "appops set {package} REQUEST_INSTALL_PACKAGES allow",
+              "verify": "appops get {package} REQUEST_INSTALL_PACKAGES | grep -q allow"
+            },
+            {
+              "cmd": "appops set {package} RUN_IN_BACKGROUND allow",
+              "verify": "appops get {package} RUN_IN_BACKGROUND | grep -q allow"
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 33
+          },
+          "shell": [
+            {
+              "cmd": "appops set {package} ACCESS_RESTRICTED_SETTINGS allow",
+              "verify": "appops get {package} ACCESS_RESTRICTED_SETTINGS | grep -q allow",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 28
+          },
+          "shell": [
+            {
+              "cmd": "appops set {package} RUN_ANY_IN_BACKGROUND allow",
+              "verify": "appops get {package} RUN_ANY_IN_BACKGROUND | grep -q allow",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 24
+          },
+          "shell": [
+            {
+              "cmd": "cmd package set-home-activity {package}/app.orchard.tv.MainActivity",
+              "verify": "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q '{package}/app.orchard.tv.MainActivity'",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "os": {
+            "sdkMin": 29
+          },
+          "shell": [
+            {
+              "cmd": "cmd role add-role-holder --user 0 android.app.role.HOME {package}",
+              "verify": "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q '{package}/app.orchard.tv.MainActivity'",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "shell": [
+            {
+              "cmd": "cmd deviceidle whitelist +{package}",
+              "verify": "cmd deviceidle whitelist | grep -q '{package}'"
+            }
+          ]
+        }
+      ],
+      "verifiedOn": []
+    },
+    "voiceAssistant": {
+      "required": "unknown",
+      "state": {
+        "probe": "unknown"
+      },
+      "provision": [],
+      "verifiedOn": []
+    }
+  },
+  "packageRoles": {
+    "systemSettings": [
+      "com.android.settings"
+    ],
+    "childSafeSettingsScreens": [
+      "WifiSettingsActivity",
+      "WifiDialogActivity",
+      "BluetoothSettingsActivity",
+      "BluetoothPairingDialog",
+      "BluetoothPermissionActivity",
+      "WirelessSettingsActivity",
+      "WirelessNetworkSettingsActivity",
+      "NetworkDashboardActivity",
+      "MobileNetworkActivity",
+      "MobileNetworkSettings",
+      "MobileNetworkSettingsActivity",
+      "MobileNetworkListActivity",
+      "ConnectedDeviceDashboardActivity"
+    ],
+    "childSafeSettingsHosts": [
+      "com.android.settings.SubSettings"
+    ],
+    "essentialDialer": [
+      "com.android.dialer",
+      "com.google.android.dialer",
+      "com.samsung.android.dialer",
+      "com.android.contacts",
+      "com.huawei.contacts",
+      "com.hihonor.contacts"
+    ],
+    "essentialSms": [
+      "com.android.mms",
+      "com.android.messaging",
+      "com.google.android.apps.messaging",
+      "com.samsung.android.messaging",
+      "com.hihonor.mms",
+      "com.huawei.mms",
+      "com.huawei.message",
+      "com.oplus.mms",
+      "com.coloros.mms",
+      "com.vivo.mms"
+    ],
+    "essentialGallery": [
+      "com.android.gallery3d",
+      "com.google.android.apps.photos",
+      "com.miui.gallery",
+      "com.coloros.gallery3d",
+      "com.oplus.gallery",
+      "com.vivo.gallery",
+      "com.huawei.photos",
+      "com.hihonor.photos",
+      "com.sec.android.gallery3d"
+    ],
+    "essentialAlarm": [
+      "com.android.deskclock",
+      "com.google.android.deskclock",
+      "com.miui.clock",
+      "com.coloros.alarmclock",
+      "com.oplus.alarmclock",
+      "com.vivo.alarmclock",
+      "com.huawei.deskclock",
+      "com.hihonor.deskclock",
+      "com.sec.android.app.clockpackage"
+    ],
+    "essentialCamera": [
+      "com.android.camera",
+      "com.android.camera2",
+      "com.google.android.GoogleCamera",
+      "com.miui.camera",
+      "com.coloros.camera",
+      "com.oplus.camera",
+      "com.vivo.camera",
+      "com.huawei.camera",
+      "com.hihonor.camera",
+      "com.sec.android.app.camera"
+    ],
+    "essentialCalendar": [
+      "com.android.calendar",
+      "com.google.android.calendar",
+      "com.miui.calendar",
+      "com.coloros.calendar",
+      "com.oplus.calendar",
+      "com.vivo.calendar",
+      "com.huawei.calendar",
+      "com.hihonor.calendar",
+      "com.sec.android.calendar"
+    ],
+    "stockLaunchers": [],
+    "boundaryExcluded": [
+      "com.android.systemui"
+    ],
+    "recentTasksHosts": [],
+    "brandPackageKeywords": []
+  },
+  "navigation": {
+    "reads": [
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "setting": "secure:navigation_mode",
+        "value": "0"
+      }
+    ],
+    "route": {
+      "candidates": [
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ]
+    },
+    "manual": [
+      "设置 → 系统 → 系统导航方式（或「手势与导航」）→ 三键导航"
+    ],
+    "verifiedOn": []
+  }
+}

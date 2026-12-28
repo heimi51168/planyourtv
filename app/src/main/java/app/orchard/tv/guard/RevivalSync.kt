@@ -43,12 +43,14 @@ object RevivalSync {
         // Accounts live in credential storage.
         if (!GuardSetup.isUserUnlocked(context)) return
         if (OwnerAccounts.isRevivalSuspended(context)) {
-            // The parent removed the account so device-owner setup can run. Once the app really
-            // holds device owner the account no longer blocks anything and is needed again for
-            // the sync framework to revive the guard, so resume without asking.
-            if (isDeviceOwner(context)) {
+            // The parent or the owner worker removed the account so device-owner setup can run.
+            // Once the app holds device owner OR profile owner the account no longer blocks
+            // setup and is needed again for the sync framework to revive the guard, so resume
+            // without asking. Profile owner matters here: Shizuku-assisted setup usually ends
+            // at profile owner, and checking only device owner left the account off forever.
+            if (hasOwner(context)) {
                 OwnerAccounts.setRevivalSuspended(context, false)
-                Log.i(TAG, "device owner is set; resuming the revival account")
+                Log.i(TAG, "an owner is set; resuming the revival account")
             } else {
                 return
             }
@@ -88,9 +90,10 @@ object RevivalSync {
         Log.i(TAG, "revival account restored")
     }
 
-    private fun isDeviceOwner(context: Context): Boolean {
+    private fun hasOwner(context: Context): Boolean {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        return dpm.isDeviceOwnerApp(context.packageName)
+        return dpm.isDeviceOwnerApp(context.packageName) ||
+            dpm.isProfileOwnerApp(context.packageName)
     }
 }
 

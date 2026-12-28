@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PHONE-SEAM: Android 12+ system splash. Solid background (the platform only accepts a single
+         color there); the medallion mark is a 288dp square whose artwork stays inside the inner
+         192dp circle the splash masks to. Exit fades this into the window background (same
+         gradient + mark) and Home's first frame, so there is no black frame in between. -->
+    <style name="Theme.Aerial.Phone" parent="@style/Theme.AerialPhoneBase">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">@color/phone_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/phone_splash_mark</item>
+    </style>
+</resources>

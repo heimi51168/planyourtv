@@ -14,8 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicText
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -43,24 +48,39 @@ import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.settings.RestrictedKind
-import app.orchard.tv.system.HisenseLaserPanel
+import app.orchard.tv.system.Brightness
 import app.orchard.tv.system.OutputDevice
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.control.BrightnessRow
+import app.orchard.tv.ui.control.PhoneChildPanelMode
+import app.orchard.tv.ui.control.PhoneControlChildPage
+import app.orchard.tv.ui.control.PhoneBrightnessRow
+import app.orchard.tv.ui.control.PhoneQuickTiles
 import app.orchard.tv.ui.control.PollBrightness
 import app.orchard.tv.ui.control.RoundButton
+import app.orchard.tv.ui.control.ScreenshotHint
 import app.orchard.tv.ui.control.VolumeRow
 import app.orchard.tv.ui.home.MenuRow
 import app.orchard.tv.ui.home.dateText
 import app.orchard.tv.ui.home.rememberNow
 import app.orchard.tv.ui.home.timeText
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.PhonePanelInnerPadding
+import app.orchard.tv.ui.phoneBottomSafeInset
+import app.orchard.tv.ui.phoneControlCenterContentMaxHeight
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phonePanelHeight
+import app.orchard.tv.ui.phonePanelWidth
+import app.orchard.tv.ui.phoneTopChromeTop
+import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.policy.KidsWallPanelContent
 import app.orchard.tv.ui.policy.KidsWallWebPage
 import app.orchard.tv.ui.policy.ParentCenterQrHint
 import app.orchard.tv.ui.policy.parentQrVisible
 import app.orchard.tv.ui.theme.Glyph
+import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Type
 
@@ -68,9 +88,11 @@ import app.orchard.tv.ui.theme.Type
  * The lock screen's parent panel, opened from the top-right status pill. It borrows Aerial's
  * Control Center model instead of re-implementing a menu: the same top-right drop-in, 300 dp
  * glass, 16 dp padding and scrim, and the same volume and brightness rows Control Center uses in
- * Kids mode. On a phone those two rows are left out: the phone's own quick settings have both.
- * Network and settings stay off the lock screen; the one addition is the children-only
- * Personalize row: the code page Control Center shows on TV, and on a phone the same page
+ * Kids mode. On a phone it also carries the controls the quick-settings shade would otherwise
+ * provide while it is disabled: Wi-Fi, mobile data when a SIM is present, Bluetooth, rotation and
+ * the screenshot chord. Each connectivity row opens its system settings page; the child guard
+ * lets only those compact pages through. The one addition is the children-only Personalize row:
+ * the code page Control Center shows on TV, and on a phone the same page
  * directly in a full-screen WebView (a phone has no second device to scan with). When the parent
  * turned on the TV-input switch, the same round input button Control Center puts at the panel's
  * top-left is a TV-use entry like an entertainment icon: it opens the challenge, and the earned
@@ -93,14 +115,15 @@ fun LockGuardPanel(
     onSourceEntry: () -> Unit,
 ) {
     val context = LocalContext.current
-    val laser = remember { HisenseLaserPanel.usable(context) }
-    // PHONE-SEAM: a phone changes sound and brightness from its own quick settings, so this
-    // panel does not repeat those sliders (TV keeps them).
-    val showsVolume = remember { !ProductTraits.isPhone && OutputDevice.showsVolume(context) }
-    val showsBrightness = remember { !ProductTraits.isPhone && OutputDevice.showsBrightness() }
-    // A null level means Aerial cannot change this panel's brightness; its row would fall back to
-    // the TV's picture settings, which a child must not reach from the lock screen. Leave it out.
-    val hasBrightness = showsBrightness && vm.brightness != null
+    val notches = remember { Brightness.notches(context) }
+    // PHONE-SEAM: a phone's quick settings may be disabled while the device owner guards child
+    // mode, so the panel keeps its own sliders and rotation switch. TV keeps them as before.
+    val showsVolume = remember { OutputDevice.showsVolume(context) }
+    val showsBrightness = remember { OutputDevice.showsBrightness() }
+    // A null level means Aerial cannot change this TV panel's brightness; its row would fall back
+    // to the TV's picture settings, which a child must not reach from the lock screen. The phone
+    // row reads Settings.System and handles a missing value by asking the view model to refresh.
+    val hasBrightness = showsBrightness && (ProductTraits.isPhone || vm.brightness != null)
     val volumeFocus = remember { FocusRequester() }
     val brightnessFocus = remember { FocusRequester() }
     val inputsFocus = remember { FocusRequester() }
@@ -137,7 +160,7 @@ fun LockGuardPanel(
         emptyList()
     }
     val showInputs = sources.isNotEmpty()
-    PollBrightness(vm, laser, enabled = visible)
+    PollBrightness(vm, notches != null, enabled = visible)
     // The level is not polled on every TV, and the lock screen keeps the view model alive, so read
     // it again when the panel opens rather than showing a stale or missing row.
     LaunchedEffect(visible) {
@@ -165,6 +188,21 @@ fun LockGuardPanel(
         KidsWallWebPage(onClose = { personalizeOpen = false })
         return
     }
+    if (ProductTraits.isPhone) {
+        // PHONE-SEAM: while the lock desktop is guarded the control panel is its own full light
+        // page (same system as the parent center and status check), never the old compact popup.
+        // A phone has no TV inputs, so no source row appears here.
+        if (!visible) return
+        PhoneControlChildPage(
+            mode = PhoneChildPanelMode.LOCKED,
+            onBack = onDismiss,
+            onPersonalize = { personalizeOpen = true },
+            onExit = onExitChildMode,
+            onOpenParentCenter = { PolicyProduct.openParentSettings() },
+            canPersonalize = personalizeVisible,
+        )
+        return
+    }
     // The scrim and the panel animate separately, as Control Center's do: it fades in over the
     // dock while the glass grows out of the corner.
     AnimatedVisibility(
@@ -180,9 +218,38 @@ fun LockGuardPanel(
                 .background(Color.Black.copy(alpha = 0.28f)),
         )
     }
+    // PHONE-SEAM: the child panel uses the exact Control Center geometry on phones / tablets
+    // (same width, padding, height and placement) so the quick tiles fit and a parent never
+    // sees the same panel change shape between temporary exit and child mode: a phone centers
+    // its full-width sheet, a tablet anchors to the right. TV keeps 300dp at the top-right with
+    // its 16dp padding and 32dp end gap.
+    val phone = ProductTraits.isPhone
+    val phoneTablet = phone && phoneIsTablet()
+    val (windowWidth, windowHeight) = phoneWindowSize()
+    val panelTop = phoneTopChromeTop(base = 24.dp, gap = 0.dp)
+    val panelBottom = if (phone) phoneBottomSafeInset() else 0.dp
+    val panelPad = if (phone) PhonePanelInnerPadding else 16.dp
+    val panelSize: Modifier = when {
+        !phone -> Modifier.width(300.dp)
+        phoneTablet -> Modifier
+            .width(phonePanelWidth(windowWidth, windowHeight, tablet = true))
+            .height(phonePanelHeight(windowWidth, windowHeight, panelTop, panelBottom))
+        else -> Modifier.fillMaxWidth()
+    }
+    // A tablet's panel stays anchored to the right edge in both orientations, where a large
+    // screen reads naturally; only a small phone window centers its sheet.
+    val panelOrigin = TransformOrigin(1f, 0f)
     Box(
-        Modifier.fillMaxSize().padding(top = 24.dp, end = 32.dp),
-        contentAlignment = Alignment.TopEnd,
+        Modifier.fillMaxSize().padding(
+            top = panelTop,
+            start = if (phone && !phoneTablet) PhoneLayout.sheetMargin else 0.dp,
+            end = when {
+                !phone -> 32.dp
+                phoneTablet -> PhoneLayout.overlayMargin
+                else -> PhoneLayout.sheetMargin
+            },
+        ),
+        contentAlignment = if (phone && !phoneTablet) Alignment.TopCenter else Alignment.TopEnd,
     ) {
         AnimatedVisibility(
             visible = visible,
@@ -191,32 +258,46 @@ fun LockGuardPanel(
                 scaleIn(
                     tween(280, easing = Motion.Drawer),
                     initialScale = 0.9f,
-                    transformOrigin = TransformOrigin(1f, 0f),
+                    transformOrigin = panelOrigin,
                 ),
             exit = fadeOut(tween(160, easing = Motion.EaseOut)) +
                 scaleOut(
                     tween(160, easing = Motion.EaseOut),
                     targetScale = 0.95f,
-                    transformOrigin = TransformOrigin(1f, 0f),
+                    transformOrigin = panelOrigin,
                 ),
         ) {
             val now by rememberNow()
             Box {
                 Column(
-                    Modifier
-                        .width(300.dp)
+                    panelSize
                         .consumeTaps()
                         // The lock screen's panel sits over the wallpaper alone, the case where
                         // Control Center uses its see-through film glass.
                         .liquidGlass(24.dp, seeThroughFilm = true)
-                        .padding(16.dp),
+                        .padding(panelPad)
+                        // PHONE-SEAM: the added controls can outgrow a short landscape window;
+                        // scroll inside the glass instead of drawing past the screen edge.
+                        .then(
+                            if (phone) {
+                                Modifier
+                                    .heightIn(max = phoneControlCenterContentMaxHeight())
+                                    .verticalScroll(rememberScrollState())
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
-                    BasicText(
-                        timeText(now),
-                        style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f),
-                    )
-                    BasicText(dateText(now), style = Type.Callout)
-                    Spacer(Modifier.height(12.dp))
+                    // PHONE-SEAM: the phone desktop already shows the clock and date, so the
+                    // panel starts with its quick tiles; TV keeps its clock header.
+                    if (!ProductTraits.isPhone) {
+                        BasicText(
+                            timeText(now),
+                            style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f),
+                        )
+                        BasicText(dateText(now), style = Type.Callout)
+                        Spacer(Modifier.height(12.dp))
+                    }
                     if (personalizeOpen) {
                         // The code page takes the whole panel while it is open; BACK returns here.
                         KidsWallPanelContent(
@@ -251,6 +332,7 @@ fun LockGuardPanel(
                             }
                             Spacer(Modifier.height(12.dp))
                         }
+                        if (ProductTraits.isPhone) PhoneQuickTiles(vm)
                         if (showsVolume) {
                             VolumeRow(
                                 vm = vm,
@@ -268,21 +350,26 @@ fun LockGuardPanel(
                             Spacer(Modifier.height(6.dp))
                         }
                         if (hasBrightness) {
-                            BrightnessRow(
-                                vm = vm,
-                                laser = laser,
-                                focusRequester = brightnessFocus,
-                                modifier = Modifier.focusProperties {
-                                    up = when {
-                                        showsVolume -> volumeFocus
-                                        showInputs -> inputsFocus
-                                        else -> brightnessFocus
-                                    }
-                                    down = if (personalizeVisible) personalizeFocus else exitFocus
-                                },
-                            )
+                            if (ProductTraits.isPhone) {
+                                PhoneBrightnessRow(vm = vm, focusRequester = brightnessFocus)
+                            } else {
+                                BrightnessRow(
+                                    vm = vm,
+                                    notches = notches,
+                                    focusRequester = brightnessFocus,
+                                    modifier = Modifier.focusProperties {
+                                        up = when {
+                                            showsVolume -> volumeFocus
+                                            showInputs -> inputsFocus
+                                            else -> brightnessFocus
+                                        }
+                                        down = if (personalizeVisible) personalizeFocus else exitFocus
+                                    },
+                                )
+                            }
                             Spacer(Modifier.height(6.dp))
                         }
+                        if (ProductTraits.isPhone) ScreenshotHint()
                         // Children only: the same Personalize door Control Center shows, here
                         // right above the exit row. It opens the phone code page, not an editor.
                         if (personalizeVisible) {

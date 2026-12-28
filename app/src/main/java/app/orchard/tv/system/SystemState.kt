@@ -39,7 +39,7 @@ fun ConnectivityManager.currentNetwork(): Network? {
 data class NetworkStatus(val kind: NetKind = NetKind.Offline, val name: String? = null, val level: Float = 1f, val vpn: Boolean = false)
 
 /** [external]: the steps go to a sound system over HDMI-CEC and [level] says nothing (issue #1562). */
-data class VolumeStatus(val level: Int = 0, val max: Int = 100, val muted: Boolean = false, val external: Boolean = false) {
+data class VolumeStatus(val level: Int = 0, val max: Int = 100, val muted: Boolean = false, val external: Boolean = false, val hdmiArc: Boolean = false) {
     val fraction: Float get() = if (max == 0) 0f else level / max.toFloat()
 }
 
@@ -117,11 +117,14 @@ object SystemProbe {
 
     fun volume(context: Context): VolumeStatus {
         val am = context.getSystemService<AudioManager>() ?: return VolumeStatus()
+        val hdmiArc = HisenseArcVolume.active(context)
+        val level = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         return VolumeStatus(
-            level = am.getStreamVolume(AudioManager.STREAM_MUSIC),
+            level = level,
             max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-            muted = if (Build.VERSION.SDK_INT >= 23) am.isStreamMute(AudioManager.STREAM_MUSIC) else legacyMuted,
-            external = externalVolume,
+            muted = if (Build.VERSION.SDK_INT >= 23) am.isStreamMute(AudioManager.STREAM_MUSIC) else legacyMuted && (mutedAtLevel == null || level == 0),
+            external = hdmiArc ?: externalVolume,
+            hdmiArc = hdmiArc == true,
         )
     }
 
@@ -158,7 +161,9 @@ object SystemProbe {
     /**
      * TCL tcl_m7642 (雷鸟 65S515D, Android 9) has adjustStreamVolume note the change in battery stats,
      * which needs a system permission: it threw and Control Center crashed at the first step (issue
-     * #15). Setting the level is the way left there.
+     * #15). Setting the level is the way left there. Wanbo WPB81 (Hi3751V553, Android 9) rejects
+     * ADJUST_RAISE / ADJUST_LOWER with IllegalArgumentException("Bad direction ±1"), which crashed
+     * Control Center the same way (issue #1955, the reporter's logcat).
      */
     fun adjustVolume(context: Context, direction: Int, fromKey: Boolean = false, showUi: Boolean = false) {
         val am = context.getSystemService<AudioManager>() ?: return
@@ -183,7 +188,8 @@ object SystemProbe {
                 if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
                 flags,
             )
-        } catch (e: SecurityException) {
+        } catch (e: RuntimeException) {
+            if (e !is SecurityException && e !is IllegalArgumentException) throw e
             runCatching {
                 val level = am.getStreamVolume(AudioManager.STREAM_MUSIC) + if (direction > 0) 1 else -1
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, level.coerceIn(0, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), flags)
@@ -197,11 +203,43 @@ object SystemProbe {
             // See adjustVolume: no other way to mute there.
             runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, volumeFlags(context, fromKey = false)) }
         } else {
-            legacyMuted = !legacyMuted
-            @Suppress("DEPRECATION")
-            am.setStreamMute(AudioManager.STREAM_MUSIC, legacyMuted)
+            // Not left to throw: an exception here ended Aerial, and the app before it came to the
+            // front, which is what MiTV-ANTL0 (Android 5.1.1, issue #1857) did on OK at the volume
+            // row; adjustVolume met firmware throwing on the same calls (#15, #1955). Unconfirmed
+            // there: the reporter's log was cut off before the press.
+            // A level raised by the keys since Aerial muted by level ends that mute.
+            mutedAtLevel?.let { if (runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0) > 0) { mutedAtLevel = null; legacyMuted = false } }
+            mutedAtLevel?.let { saved ->
+                runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0) }
+                    .onFailure { DiagLog.i("mute: restoring level $saved threw ${it.javaClass.simpleName}") }
+                mutedAtLevel = null
+                legacyMuted = false
+                return
+            }
+            val want = !legacyMuted
+            runCatching {
+                @Suppress("DEPRECATION")
+                am.setStreamMute(AudioManager.STREAM_MUSIC, want)
+                legacyMuted = want
+            }.onFailure {
+                DiagLog.i("mute: setStreamMute($want) threw ${it.javaClass.simpleName}: ${it.message}")
+                // MiTV-ANTL0 (Android 5.1.1, issue #1857, 2.28's log): SecurityException, the
+                // service writing a setting for user -2 as the caller. Steps work there, so mute
+                // by setting the level to 0 and put the level back on the next press.
+                if (want) runCatching {
+                    val level = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (level > 0) {
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                        mutedAtLevel = level
+                        legacyMuted = true
+                    }
+                }.onFailure { e -> DiagLog.i("mute: level 0 threw ${e.javaClass.simpleName}") }
+            }
         }
     }
+
+    /** The level before a mute done by setting the level to 0, where setStreamMute throws (#1857). */
+    @Volatile private var mutedAtLevel: Int? = null
 
     fun homeStatus(context: Context): HomeStatus {
         val resolved = context.packageManager.resolveActivity(
@@ -248,8 +286,61 @@ object SystemProbe {
         ChanghongSettings.intent(context)
             ?: fengOsSettingsIntent(context)
             ?: xgimiSettingsIntent(context, "Settings://com.xgimi.misckey.main/mainPage")
+            ?: smartisanSettingsIntent(context)
             ?: konkaSettingsIntent(context)
+            ?: haierSettingsPanel(context)
             ?: settingsActivityIntent(context)
+
+    /**
+     * The vendor account page used by the uninstall-protection page's "系统账号" row.
+     *
+     * Xiaomi's settings entry activity opens on its network page, while the account and security
+     * list lives in entry.SecurityActivity. Verified on MiTV-MFTR0 (Android 14). Firmware without
+     * a measured page returns null; the caller then opens general Settings and says so.
+     */
+    fun accountSettingsIntent(context: Context): Intent? =
+        resolvable(
+            context,
+            Intent().setComponent(
+                ComponentName(
+                    "com.xiaomi.mitv.settings",
+                    "com.xiaomi.mitv.settings.entry.SecurityActivity",
+                ),
+            ),
+        )
+
+    /**
+     * Haier's settings menu (picture, sound, energy, system) is a floating window its menusetting.ui
+     * app shows from a service, the one the remote's menu key brings up. Haier HRA982_ALI7G_A (YunOS,
+     * Amlogic, Android 9): settings went to com.haier.tv.menusetting/.RootActivity, which there is
+     * the HDMI / no-signal page; this service, started with command 0 while Aerial was in front,
+     * drew the menu over Aerial (issue #2041, the reporter's agent with adb). Only an exported one.
+     */
+    private fun haierSettingsPanel(context: Context): Intent? {
+        val intent = Intent(HAIER_SETTINGS_ACTION).setComponent(HAIER_SETTINGS_PANEL).putExtra("command", 0)
+        val info = runCatching { context.packageManager.resolveService(intent, 0)?.serviceInfo }.getOrNull() ?: return null
+        return intent.takeIf {
+            info.exported && info.enabled && info.applicationInfo.enabled &&
+                (info.permission.isNullOrEmpty() || context.checkCallingOrSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED)
+        }
+    }
+
+    private const val HAIER_SETTINGS_ACTION = "com.haier.settings.intent.action.SettingsService"
+    private val HAIER_SETTINGS_PANEL = ComponentName("com.haier.tv.menusetting.ui", "com.haier.tv.menusetting.ui.SettingsService")
+
+    /**
+     * Konka 9652 (kkm7642, Android 9) runs Smartisan TNT (ME柚OS): Konka's settings service is
+     * there but started, it shows nothing, and Control Center's Settings did nothing; the system's
+     * settings page answers ACTION_SETTINGS with Smartisan's own activity and opens (issue #2004,
+     * the reporter's adb on the TV). Known by that activity.
+     */
+    private fun smartisanSettingsIntent(context: Context): Intent? =
+        Intent(Settings.ACTION_SETTINGS).takeIf { i ->
+            runCatching {
+                context.packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.name
+                    ?.startsWith("com.smartisan.settings.") == true
+            }.getOrDefault(false)
+        }
 
     /**
      * Konka's full settings menu (picture, sound and the rest) is a panel its settings app shows as
@@ -344,6 +435,14 @@ object SystemProbe {
             Intent(Intent.ACTION_MAIN).setComponent(ComponentName(SKYWORTH_DIGITAL_SETTINGS, "$SKYWORTH_DIGITAL_SETTINGS.activity.MainActivity")),
             // Baofeng AML_T962 (issue #1339): see BAOFENG_SETTINGS.
             Intent(Intent.ACTION_MAIN).setComponent(ComponentName(BAOFENG_SETTINGS, "$BAOFENG_SETTINGS.MainActivity")),
+            // Fire OS 8 (Amazon AFTTOR001, Panasonic-built, Android 11): ACTION_SETTINGS lands on a
+            // CTS stub (com.amazon.tv.settings.v2/.compliance.CTSDummySettingsHandler) that sends
+            // Home to Amazon's launcher, which the guard then took back to Aerial in 0.27 s, so
+            // Settings never showed. The real page is the launcher's MainSettingsActivity, exported
+            // for LEANBACK_SETTINGS; opened that way it stayed in front (issue #1947, the reporter's
+            // adb on the TV). Not one of the launcher's Home activities, so the guard leaves it.
+            Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.LEANBACK_SETTINGS")
+                .setComponent(ComponentName("com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.MainSettingsActivity")),
             Intent(Settings.ACTION_SETTINGS),
             // Konka Android TV 553 (Hi3751V553, Android 5.1.1) has neither of the above: its settings
             // are a second app, opened by component on the TV by the reporter (issue #918).
@@ -361,6 +460,9 @@ object SystemProbe {
             Intent(Intent.ACTION_MAIN).setComponent(ComponentName("com.pptv.setting", "com.pptv.setting.root.SettingsActivity")),
             // XGIMI GMUI (Z7X, Android 9) neither; its settings open by link (issue #241).
             Intent(Intent.ACTION_VIEW, Uri.parse("Settings://com.xgimi.misckey.main/mainPage")),
+            // XGIMI XK03U (ironman, m7221, Android 8) neither; this activity of its settings app
+            // opens them (issue #1822, the reporter's adb on the TV).
+            Intent(Intent.ACTION_MAIN).setComponent(ComponentName("com.android.newsettings", "com.xgimi.newsettings.mock.MockActivity")),
             // Huawei smart screen V65 (HEGE-560, honghu818, Android 10) neither; its settings app
             // takes tvsetting:// links (issue #1394, the reporter's dumpsys package).
             Intent(Intent.ACTION_VIEW, Uri.parse("tvsetting://com.huawei.homevision.settings/main")),
@@ -483,11 +585,30 @@ object SystemProbe {
      * the same class; see [setXgimiBrightnessLevel].
      */
     fun xgimiBrightnessLevel(): Float? = runCatching {
+        if (xgimiHidesLumens) return@runCatching null
         val dm = xgimiDisplayManager() ?: return@runCatching null
         val get = xgimiDisplayManagerClass()?.getMethod("getDlpLumensLevel") ?: return@runCatching null
         val raw = (get.invoke(dm) as? Number)?.toInt() ?: return@runCatching null
         ((raw and 0xFF) / XGIMI_DLP_LUMENS_MAX.toFloat()).coerceIn(0f, 1f)
     }.getOrNull()
+
+    /**
+     * Whether XGIMI's own feature file for this product hides the lumens setting: the light-engine
+     * calls are in its SDK on every model, light engine or not. Z6X 4th gen XK03U (MStar m7221,
+     * Android 8, product Product_zm02): getDlpLumensLevel / setDlpLumensLevel are there, so
+     * Control Center showed a slider that moved nothing, and the file says
+     * "hide_lumens_performance": "true" (issue #1822, the reporter read it on the TV). Read once.
+     */
+    private val xgimiHidesLumens: Boolean by lazy {
+        runCatching {
+            java.io.File("/vendor/etc/xgimiconfig/feature_${Build.PRODUCT}.ini").takeIf { it.length() in 1..256_000 }?.readText()
+                ?.let(::xgimiFeaturesHideLumens) == true
+        }.getOrDefault(false)
+    }
+
+    internal fun xgimiFeaturesHideLumens(features: String): Boolean = XGIMI_HIDE_LUMENS.containsMatchIn(features)
+
+    private val XGIMI_HIDE_LUMENS = Regex("\"hide_lumens_performance\"\\s*[:=]\\s*\"?true\"?", RegexOption.IGNORE_CASE)
 
     /**
      * The class, only on devices that have XGIMI's SDK in their boot class path. Looked up once:
@@ -498,7 +619,25 @@ object SystemProbe {
     }
     private fun xgimiDisplayManagerClass(): Class<*>? = xgimiDisplayManagerClassOnce
 
+    /**
+     * Whether this is XGIMI's Chinese GMUI firmware, where a plain app may reach the light-engine
+     * HAL (Z7X on GMUI 6.11, `pig_chivalrous` on GMUI 9). The overseas Android TV firmware of the
+     * Halo (Amlogic tl1, Android 9) ships the same com.xgimi.api.jar, but SELinux denies an app the
+     * HAL and DisplayManager's native setup dereferences the missing service: a SIGSEGV no
+     * runCatching can catch, one second into every start of Aerial (issue #1867, the reporter's
+     * tombstone). That firmware has neither of GMUI's own packages. Null until a context told.
+     */
+    @Volatile internal var xgimiGmui: Boolean? = null
+    private val XGIMI_GMUI_PACKAGES = listOf("com.xgimi.home", "com.android.newsettings")
+
+    /** Looks once whether this is GMUI; see [xgimiGmui]. Called where a context is at hand. */
+    fun noteXgimiFirmware(context: Context) {
+        if (xgimiGmui != null) return
+        xgimiGmui = XGIMI_GMUI_PACKAGES.any { isInstalled(context, it) }
+    }
+
     internal fun xgimiDisplayManager(): Any? {
+        if (xgimiGmui != true) return null
         val c = xgimiDisplayManagerClass() ?: return null
         return runCatching { c.getMethod("getInstance").invoke(null) }.getOrNull()
             ?: runCatching { c.getDeclaredConstructor().also { it.isAccessible = true }.newInstance() }.getOrNull()
@@ -542,6 +681,8 @@ object SystemProbe {
     }
 
     fun startSettingsIntent(context: Context, intent: Intent) {
+        if (HisiliconTpvSources.open(context, intent)) return
+        if (DroidlogicTvControl.openHaier(context, intent)) return
         if (HisenseSources.open(context, intent)) return
         if (intent.component == ChanghongSettings.component) {
             if (ChanghongSettings.open(context, intent)) return
@@ -555,6 +696,14 @@ object SystemProbe {
         }
         if (intent.action == XIAOMI_SETTINGS_POPUP.action && intent.`package` == XIAOMI_SETTINGS_POPUP.`package`) {
             context.sendBroadcast(intent)
+            return
+        }
+        if (intent.component == HAIER_SETTINGS_PANEL) {
+            val shown = runCatching {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            }.getOrNull() != null
+            if (shown) return
+            context.startActivity(settingsLaunchIntent(context, settingsActivityIntent(context)))
             return
         }
         if (intent.component == KONKA_SETTINGS) {
@@ -860,6 +1009,13 @@ object SystemProbe {
                 .putExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TV_INPUT))
             if (runCatching { context.startService(key) }.getOrNull() != null) return true
         }
+        // Cultraview's own source list, the panel the remote's input key shows (Guomei TV, HiSilicon
+        // huanglong, Android 15, issue #1910: the reporter found it in the activity history, and
+        // the player's action below did nothing there). Opened by component, only an exported one.
+        val cultraviewList = Intent(Intent.ACTION_MAIN).setComponent(CULTRAVIEW_SOURCE_LIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { pm.getActivityInfo(CULTRAVIEW_SOURCE_LIST, 0) }.getOrNull()?.exported == true &&
+            runCatching { context.startActivity(cultraviewList) }.isSuccess
+        ) return true
         // Cultraview's TV player (com.cultraview.livetv), what the firmware's source menu and the
         // remote's input key open on boards that register no inputs with Android: its MainActivity
         // answers this action (Guomei TV, issue #1712; the reporter read it from the APK, the TV
@@ -892,11 +1048,17 @@ object SystemProbe {
         if (runCatching { pm.resolveActivity(yunos, 0)?.activityInfo }.getOrNull()?.exported == true &&
             runCatching { context.startActivity(yunos) }.isSuccess
         ) return true
+        // Haier YunOS: its source page, where the remote's input key turns to the list of inputs
+        // (see haierSourcePage). Last, so no TV that opened one of the panels above changes.
+        haierSourcePage(context)?.let { page ->
+            if (runCatching { context.startActivity(page) }.isSuccess) return true
+        }
         return false
     }
 
     private const val MSTAR_SOURCE_INFO = "com.mstar.tv.tvplayer.ui.intent.action.SOURCE_INFO"
     private const val CULTRAVIEW_SIGNAL_SOURCE = "com.cultraview.common.signalsource"
+    private val CULTRAVIEW_SOURCE_LIST = ComponentName("com.cultraview.setting", "com.cultraview.setting.SourceActivity")
     private val LETV_SOURCES = ComponentName("com.stv.signalsourcemanager", "com.stv.signalsourcemanager.MainActivity")
     private val MSTAR_SOURCE_LIST = ComponentName("com.mstar.tvsetting", "com.mstar.tvsetting.hotkey.InputSourceListViewActivity")
     private val FOXCONN_SOURCES = ComponentName("com.mstar.tvsetting", "com.foxconn.etvg.inputsource.FxcInputSourceActitvity")
@@ -922,15 +1084,22 @@ object SystemProbe {
      */
     fun tclInputPanel(context: Context): Intent? {
         val pm = context.packageManager
-        val intent = if (pm.hasSystemFeature("com.tcl.software.systemui_custom_tv_source")) {
-            Intent("com.tcl.tvstatusbar.action.SHOW_WINDOW").setPackage("com.android.systemui")
+        if (pm.hasSystemFeature("com.tcl.software.systemui_custom_tv_source")) {
+            return Intent("com.tcl.tvstatusbar.action.SHOW_WINDOW").setPackage("com.android.systemui")
                 .putExtra("TvStatusBar_Type", "Source")
                 .putExtra("TvStatusBar_StartFrom", "input")
-        } else {
-            Intent("com.tcl.insrc.SHOW_WINDOW").setPackage("com.tcl.settings")
+                .takeIf { runCatching { pm.resolveService(it, 0) }.getOrNull() != null }
         }
-        return intent.takeIf { runCatching { pm.resolveService(it, 0) }.getOrNull() != null }
+        // TCL 65C715 (RT51, Realtek RTD2851, Android 11) keeps the service in its TV app instead
+        // (com.tcl.sourcemenu.insrc.ShowWindowService); missed, the key opened both panels at once
+        // (issue #2047, the reporter's pm query-services). After TCL settings, so no TV that found
+        // it there changes.
+        return TCL_INPUT_PANEL_PACKAGES.asSequence()
+            .map { Intent("com.tcl.insrc.SHOW_WINDOW").setPackage(it) }
+            .firstOrNull { runCatching { pm.resolveService(it, 0) }.getOrNull() != null }
     }
+
+    private val TCL_INPUT_PANEL_PACKAGES = listOf("com.tcl.settings", "com.tcl.tv")
 
     /**
      * TCL's source manager on older Amlogic boards (TCL 55L2, "AOSP on p34a5", Android 5.1.1): the
@@ -1018,6 +1187,7 @@ object SystemProbe {
         .ifEmpty { HisenseSources.load(context) }
         .ifEmpty { VidaaSiloSources.load(context) }
         .ifEmpty { KonkaSources.load(context) }
+        .ifEmpty { HisiliconTpvSources.load(context) }
         .ifEmpty { tclSources(context) }
         .ifEmpty { whaleySources(context) }
         .ifEmpty { dangbeiHuanglongSources(context) }
@@ -1082,8 +1252,10 @@ object SystemProbe {
                 // which wakes it from standby as picking it in the TV's own list does; the port's
                 // only switches the picture (Sony BRAVIA XR90 with an Apple TV and a PS5, issue #259).
                 val cec = infos.firstOrNull { it.parentId == info.id }
-                val generic = genericRoute(cec ?: info, kind)
-                val intent = (if (xiaomi) xiaomiRoute(info, kind, label, profile)?.takeIf { resolves(context, it) } else null)
+                val generic = toTheTvApp(context, genericRoute(cec ?: info, kind))
+                // Mi TV 4's droidlogic ports, numbered by the firmware itself (see droidlogicSource).
+                val firmwareSource = if (xiaomi && kind == SourceKind.Hdmi) droidlogicSource(info.id, label, ::xiaomiHdmiOrder) else null
+                val intent = (if (xiaomi) xiaomiRoute(info, kind, label, profile, firmwareSource)?.takeIf { resolves(context, it) } else null)
                     // TCL's own inputs go to TCL's player before the generic intent: a file manager
                     // answers any content:// VIEW (with the provider's cursor type), so the
                     // passthrough intent "resolved" and every source tile opened Solid Explorer
@@ -1100,7 +1272,7 @@ object SystemProbe {
                     ?.takeIf { it.isNotBlank() && !GENERIC_CEC_NAME.matches(it) }
                 TvSource(
                     id = info.id,
-                    label = hw(info.id)?.let { profile.labels[it] } ?: label,
+                    label = firmwareSource?.let { "HDMI ${it - 22}" } ?: hw(info.id)?.let { profile.labels[it] } ?: label,
                     kind = kind,
                     connected = device != null || state == TvInputManager.INPUT_STATE_CONNECTED && kind != SourceKind.Tuner,
                     deviceName = device,
@@ -1202,17 +1374,34 @@ object SystemProbe {
     private fun haierRoute(context: Context, info: TvInputInfo): Intent? {
         if (info.type != TvInputInfo.TYPE_HDMI || !info.id.startsWith(DROIDLOGIC_INPUTS)) return null
         val hw = hw(info.id) ?: return null
-        val intent = Intent().setComponent(ComponentName(HAIER_MENU, "$HAIER_MENU.RootActivity"))
+        if (!haierRootStartable(context)) return null
+        // A new task each time: RootActivity is the TV's player and usually still running, and a
+        // start that matched its task only brought that task to the front, extras dropped, so
+        // every HDMI tile stayed on the input last played (Haier HRA982_ALI7G_A, Android 9, issue
+        // #2041: `am start` there answered "its current task has been brought to the front").
+        return Intent().setComponent(HAIER_ROOT)
             .putExtra("isNewSource", 1)
             .putExtra("sourceid", hw)
-        val activity = runCatching { context.packageManager.getActivityInfo(intent.component!!, 0) }.getOrNull() ?: return null
-        return intent.takeIf {
-            activity.exported && activity.enabled && activity.applicationInfo.enabled &&
-                (activity.permission == null || ContextCompat.checkSelfPermission(context, activity.permission) == PackageManager.PERMISSION_GRANTED)
-        }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     }
 
-    private const val HAIER_MENU = "com.haier.tv.menusetting"
+    /**
+     * Haier's source page (the input playing, or "no signal"), where the remote's input key turns
+     * to the list of inputs; null where Aerial may not start it. Haier HRA982_ALI7G_A (YunOS,
+     * Amlogic, Android 9): the input key did nothing with Aerial in front, and the reporter's agent
+     * opened this page and the key's second press showed the list (issue #2041).
+     */
+    fun haierSourcePage(context: Context): Intent? =
+        if (haierRootStartable(context)) Intent().setComponent(HAIER_ROOT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else null
+
+    private fun haierRootStartable(context: Context): Boolean {
+        val activity = runCatching { context.packageManager.getActivityInfo(HAIER_ROOT, 0) }.getOrNull() ?: return false
+        return activity.exported && activity.enabled && activity.applicationInfo.enabled &&
+            (activity.permission == null || ContextCompat.checkSelfPermission(context, activity.permission) == PackageManager.PERMISSION_GRANTED)
+    }
+
+    private val HAIER_ROOT = ComponentName("com.haier.tv.menusetting", "com.haier.tv.menusetting.RootActivity")
+
     private const val DROIDLOGIC_INPUTS = "com.droidlogic.tvinput/"
 
     private const val JMGO_TV = "com.jmgo.tv"
@@ -1232,9 +1421,25 @@ object SystemProbe {
         ComponentName(TCL_PLAYER, "$TCL_PLAYER.TVActivity")
             .takeIf { runCatching { context.packageManager.getActivityInfo(it, 0) }.isSuccess }
 
-    private fun tclIntent(player: ComponentName, ordinal: Int): Intent = Intent().setComponent(player)
+    /**
+     * [name] is the input's name in TCL's middleware (HDMI1, DTV, AV1), which the player on TCL
+     * Smart TV Pro (BeyondTV4, Android 11, firmware V8-R51MT02-LF1R006) reads as `targetSource`,
+     * ignoring `targetSourceId`: every tile opened the player on the input it was last on (issue
+     * #1878, the reporter's adb: `--es targetSource HDMI2` switched, the ids did not). Players that
+     * read the id ignore the extra they don't know.
+     */
+    private fun tclIntent(player: ComponentName, ordinal: Int, name: String?): Intent = Intent().setComponent(player)
         .putExtra("targetSourceId", ordinal)
+        .apply { if (name != null) putExtra("targetSource", name) }
         .putExtra("referer", "com.tcl.settings.module_source")
+
+    /** The middleware's name for an input of [kind] labelled [label]; see [tclIntent]. */
+    internal fun tclSourceName(kind: SourceKind, label: String): String? = when (kind) {
+        SourceKind.Hdmi -> HDMI_DIGIT.find(label.trim())?.groupValues?.get(1)?.let { "HDMI$it" }
+        SourceKind.Tuner -> "DTV"
+        SourceKind.Av -> "AV1"
+        else -> null
+    }
 
     /**
      * FFALCON/TCL T966D5 (Android 14) lists its inputs in the framework, but nothing there opens
@@ -1246,14 +1451,15 @@ object SystemProbe {
      * too. Without a hardware id, the MT5879 ordinals by the input's name (see tclSources).
      */
     private fun tclRoute(player: ComponentName, kind: SourceKind, label: String, hw: Int?): Intent? {
-        if (hw != null && kind != SourceKind.Other) return tclIntent(player, hw)
+        val name = tclSourceName(kind, label)
+        if (hw != null && kind != SourceKind.Other) return tclIntent(player, hw, name)
         val ordinal = when (kind) {
             SourceKind.Hdmi -> Regex("(\\d)").find(label)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..4 }?.let { 7 + it }
             SourceKind.Tuner -> 2
             SourceKind.Av -> 3
             else -> null
         } ?: return null
-        return tclIntent(player, ordinal)
+        return tclIntent(player, ordinal, name)
     }
 
     /**
@@ -1270,7 +1476,7 @@ object SystemProbe {
             kind = kind,
             connected = false,
             deviceName = null,
-            intent = tclIntent(player, ordinal).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            intent = tclIntent(player, ordinal, name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         return listOf(
             source("HDMI1", 8, SourceKind.Hdmi, "HDMI 1"),
@@ -1459,7 +1665,24 @@ object SystemProbe {
 
     fun hw(id: String): Int? = Regex("/HW(\\d+)$").find(id)?.groupValues?.get(1)?.toIntOrNull()
 
-    private fun xiaomiRoute(info: TvInputInfo, kind: SourceKind, label: String, profile: DeviceProfile): Intent? {
+    /**
+     * The player's source id for one of droidlogic's HDMI inputs on a Xiaomi TV, from the
+     * firmware's own hdmiN_order for the port the input's service names (Hdmi1InputService,
+     * labelled "HDMI1"), or null. Mi TV 4 boards wire droidlogic's ports to the panel's in
+     * different orders, even on one firmware: Hdmi3InputService/HW7 is panel HDMI 1 (source 23)
+     * on 22.8.15 and 22.11 (#592 #584 #514), Hdmi1InputService/HW5 is on a 22.10.20.3354 board
+     * (MiTV4-ANSM0, #1906: hdmi1_order 23, source 23 shows that port's picture, the profile's 25
+     * found nothing), and hdmi1_order was 25 = panel HDMI 3 on 20.3.9 and 22.8.15 (#874 #923).
+     * Every one of those agrees with the order, so it goes ahead of the model's profile. Only
+     * 23–25, the three ports these TVs have.
+     */
+    internal fun droidlogicSource(id: String, label: String, order: (Int) -> String?): Int? {
+        if (!id.startsWith("com.droidlogic.tvinput/") || hw(id) == null) return null
+        val port = Regex("HDMI\\s*(\\d+)", RegexOption.IGNORE_CASE).find(label)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+        return order(port)?.trim()?.toIntOrNull()?.takeIf { it in 23..25 }
+    }
+
+    private fun xiaomiRoute(info: TvInputInfo, kind: SourceKind, label: String, profile: DeviceProfile, firmwareSource: Int? = null): Intent? {
         val n = hw(info.id) ?: return null
         return when (kind) {
             // MediaTek hardware ids HW5.. map onto Xiaomi's source ids 23.. for HDMI. Models whose
@@ -1469,7 +1692,7 @@ object SystemProbe {
                 .setComponent(ComponentName(XIAOMI_PLAYER, "$XIAOMI_PLAYER.ExternalSourceActivity"))
                 .putExtra(
                     "input",
-                    profile.xiaomiSourceIds[n] ?: xiaomiConfiguredSource(label)
+                    firmwareSource ?: profile.xiaomiSourceIds[n] ?: xiaomiConfiguredSource(label)
                         ?: profile.xiaomiFallbackSourceIds[n] ?: (n + 18),
                 )
             // DP and USB-C numbers do not follow the HDMI ones (#62), so only models whose numbers
@@ -1525,6 +1748,20 @@ object SystemProbe {
         // digital tuner the profile shows as DTMB (Redmi X50 MiTV-NSOP0, #738).
         label.contains("DVB", ignoreCase = true) -> true
         else -> hw == 0
+    }
+
+    /**
+     * The TV's own app for [intent] where an installed app answers it too: a file manager takes
+     * any content:// VIEW, so the tuners' channel link asked which app to use, the firmware's
+     * 信源播放 or ES File Explorer (OPPO OPPOCNM632, Android 9, issue #1908, the reporter's
+     * screenshots). Only where exactly one of those answering is a system app; unchanged otherwise.
+     */
+    private fun toTheTvApp(context: Context, intent: Intent): Intent {
+        val all = runCatching { context.packageManager.queryIntentActivities(intent, 0) }.getOrNull().orEmpty()
+        if (all.size < 2) return intent
+        val system = all.map { it.activityInfo.applicationInfo }.filter { it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }
+            .map { it.packageName }.distinct()
+        return if (system.size == 1) intent.setPackage(system.single()) else intent
     }
 
     private fun genericRoute(info: TvInputInfo, kind: SourceKind): Intent =

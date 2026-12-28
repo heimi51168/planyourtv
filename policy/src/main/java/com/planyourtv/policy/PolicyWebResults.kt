@@ -11,10 +11,16 @@ sealed interface SwitchResult {
     data class CloudSettlementFailed(val message: String) : SwitchResult
     data object NotReady : SwitchResult
     /**
-     * A bound TV executes the family's cloud configuration only. LOCAL stays available after
-     * the family is unbound (NONE, i.e. child mode off, remains selectable while bound).
+     * A bound device executes the family's cloud configuration only. LOCAL stays available
+     * after the family is unbound.
      */
     data object ModeLockedWhileBound : SwitchResult
+    /**
+     * While remote management is bound, child mode cannot be turned off on the device: the
+     * remote side has to unbind first, otherwise it would keep running against a local state
+     * change it never saw. Unbinding turns child mode off automatically.
+     */
+    data object ChildModeLockedWhileBound : SwitchResult
 }
 
 /** Why the web page may or may not offer its temporary unlock action. */

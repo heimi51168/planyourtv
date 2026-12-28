@@ -40,6 +40,11 @@ data class RemotePolicy(
     val sourceEntryVisible: Boolean? = null,
     val quizEntryVisible: Boolean? = null,
     /**
+     * Parent-set device name (device_list.device_name). `null` means an older backend that
+     * does not project it; the quota prompts then fall back to a generic label (2026-12-20).
+     */
+    val deviceName: String? = null,
+    /**
      * Device-level switch protection pushed by the garden backend (2026-11-25). It mirrors the
      * TV local web V57「切换用户需要密码」+「电视免密切换时间区间」, but the password is the
      * target garden member's login password (verified by the backend) instead of the local

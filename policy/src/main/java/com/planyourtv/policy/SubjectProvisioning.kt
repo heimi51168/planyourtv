@@ -18,6 +18,7 @@ object SubjectProvisioning {
         source: SubjectConfigDocument?,
         sourceVersion: String?,
         now: Long,
+        role: MemberRole = MemberRole.CHILD,
     ): SubjectConfigDocument {
         val copySource = source?.takeIf { it.ruleSets.isUsable }
         return SubjectConfigDocument(
@@ -28,7 +29,7 @@ object SubjectProvisioning {
             revision = 1L,
             activation = Activation.MANUAL,
             ruleSets = copySource?.ruleSets
-                ?: LocalRuleSets.from(LocalRules.DEFAULTS),
+                ?: LocalRuleSets.from(LocalRules.defaultsFor(role)),
             sourceVersion = sourceVersion,
             updatedAt = now,
         )

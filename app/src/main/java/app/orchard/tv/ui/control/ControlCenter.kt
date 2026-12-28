@@ -1,11 +1,9 @@
 package app.orchard.tv.ui.control
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import androidx.core.content.ContextCompat
+import android.widget.Toast
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -41,6 +39,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +53,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Image
@@ -66,6 +66,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import app.orchard.tv.ui.components.smoothBackground
+import app.orchard.tv.ui.phone.PhoneLightColors
+import app.orchard.tv.ui.phone.PhonePressable
+import app.orchard.tv.ui.phonePillSpec
+import app.orchard.tv.ui.phoneTopChromeTop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -89,6 +93,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,6 +110,7 @@ import app.orchard.tv.Overlay
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.phoneWindowSize
+import app.orchard.tv.ui.wallpaper.PhoneWallpaperWebActivity
 import app.orchard.tv.R
 import app.orchard.tv.apps.SourceLooks
 import androidx.lifecycle.Lifecycle
@@ -110,6 +118,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.orchard.tv.guard.GuardForegroundService
 import app.orchard.tv.guard.GuardHealth
+import app.orchard.tv.guard.GuardStatusEvaluator
+import app.orchard.tv.guard.GuardStatusKind
+import app.orchard.tv.guard.GuardStatusSummary
 import app.orchard.tv.phone.compat.BackgroundPopupRequirement
 import app.orchard.tv.phone.compat.BackgroundPopupState
 import app.orchard.tv.phone.compat.PowerSaveGuard
@@ -117,9 +128,12 @@ import app.orchard.tv.phone.compat.PowerSaveState
 import app.orchard.tv.phone.compat.RouteKey
 import app.orchard.tv.phone.compat.SettingsRoute
 import app.orchard.tv.phone.compat.VendorCatalog
+import app.orchard.tv.phone.compat.VendorCompat
 import app.orchard.tv.phone.compat.VendorDevice
 import app.orchard.tv.phone.compat.VendorProbe
 import app.orchard.tv.phone.compat.VendorProfile
+import app.orchard.tv.phone.guard.PhoneDebuggingGuard
+import app.orchard.tv.phone.guard.PhonePermissionChecks
 import app.orchard.tv.phone.nav.NavigationMode
 import app.orchard.tv.phone.nav.PhoneNavigation
 import app.orchard.tv.policy.PolicyModeCoordinator
@@ -127,29 +141,40 @@ import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.SystemEntrySettings
 import app.orchard.tv.owner.OwnerStatus
+import app.orchard.tv.owner.ProtectionLevel
 import app.orchard.tv.owner.UninstallProtectionActivity
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.settings.RestrictedKind
 import app.orchard.tv.ui.home.kidsTimeLine
-import app.orchard.tv.system.HisenseLaserPanel
+import app.orchard.tv.system.Brightness
+import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.HomeStatus
 import app.orchard.tv.system.LaunchFallback
 import app.orchard.tv.system.NetKind
 import app.orchard.tv.system.SourceKind
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.system.OutputDevice
+import app.orchard.tv.system.PhoneNetworkControls
+import app.orchard.tv.system.PhoneScreenControls
 import app.orchard.tv.system.SystemProbe
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
-import app.orchard.tv.ui.phoneContentMaxHeight
+import app.orchard.tv.ui.PhonePanelInnerPadding
+import app.orchard.tv.ui.phoneBottomSafeInset
+import app.orchard.tv.ui.phoneControlCenterContentMaxHeight
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phonePanelHeight
+import app.orchard.tv.ui.phonePanelWidth
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.home.LocalMenuRowLarge
 import app.orchard.tv.ui.home.MenuRow
 import app.orchard.tv.ui.home.VpnBadge
 import app.orchard.tv.ui.home.dateText
 import app.orchard.tv.ui.home.timeText
 import app.orchard.tv.ui.policy.KidsWallPanelContent
+import app.orchard.tv.ui.policy.KidsWallWebPage
 import app.orchard.tv.ui.policy.KidsWallQr
 import app.orchard.tv.ui.policy.LockButton
 import app.orchard.tv.ui.policy.ParentCenterQrHint
@@ -195,6 +220,25 @@ fun ControlCenter(
     focus: ControlCenterFocus = ControlCenterFocus.Default,
 ) {
     val phone = ProductTraits.isPhone
+    // PHONE-SEAM: phone panel spans the window with symmetric edges and grows its content; a
+    // tablet keeps half of the portrait width and a fixed 4:3 height in both orientations,
+    // anchored to the right edge (a large screen reads better there than centered). TV keeps
+    // the 300dp panel at the top-right corner with its 16dp inner padding.
+    val phoneTablet = phone && phoneIsTablet()
+    val (windowWidth, windowHeight) = phoneWindowSize()
+    val panelTop = phoneTopChromeTop(base = 24.dp, gap = 0.dp)
+    val panelBottom = if (phone) phoneBottomSafeInset() else 0.dp
+    val panelPad = if (phone) PhonePanelInnerPadding else 16.dp
+    val panelSize: Modifier = when {
+        !phone -> Modifier.width(300.dp)
+        phoneTablet -> Modifier
+            .width(phonePanelWidth(windowWidth, windowHeight, tablet = true))
+            .height(phonePanelHeight(windowWidth, windowHeight, panelTop, panelBottom))
+        else -> Modifier.fillMaxWidth()
+    }
+    // A tablet's panel stays anchored to the right edge in both orientations, where a large
+    // screen reads naturally; only a small phone window centers its sheet.
+    val panelOrigin = TransformOrigin(1f, 0f)
     BackHandler(enabled = visible) {
         when (page) {
             CcPage.Main -> onClose()
@@ -214,6 +258,14 @@ fun ControlCenter(
         )
         return
     }
+    // PHONE-SEAM: the update page on a phone is its own light full page too, opened from the
+    // parent states' Version & Upgrade card and returning to it.
+    if (phone && page == CcPage.Update) {
+        PhoneUpdatePage(
+            onBack = { vm.overlay = Overlay.ControlCenter(CcPage.Main) },
+        )
+        return
+    }
 
     LaunchedEffect(visible) { if (visible) Updates.checkIfStale(maxAgeMs = Updates.CONTROL_CENTER_MAX_AGE_MS) }
     // Whether Aerial is the default home, read again each time the panel opens. Recreated after a
@@ -221,6 +273,50 @@ fun ControlCenter(
     // still waking, and the activity's polling (MainActivity) never ran: Xiaomi MiTV-AZFP0,
     // Android 9, whose log showed onCreate but no onStart for that instance (issue #892).
     LaunchedEffect(visible) { if (visible) vm.refreshPanel() }
+
+    if (phone && page == CcPage.Main && !Restricted.active) {
+        // PHONE-SEAM: the control panel is a full independent light page (same system as the
+        // parent center, status check and personalization pages), never the old compact popup.
+        // It follows who owns the session: parent mode and a temporary exit keep the parent
+        // entries, while a guarded child session (timed rule session or study mode) gets the
+        // child's rows only. The page owns its background; while hidden nothing is drawn.
+        if (visible) {
+            val context = LocalContext.current
+            val compactRestriction = rememberChildRestriction()
+            if (compactRestriction == ChildRestriction.NONE) {
+                PhoneControlParentPage(
+                    vm = vm,
+                    onBack = onClose,
+                    onPersonalize = {
+                        // Keep this page underneath: closing the wallpaper page returns here.
+                        context.startActivity(
+                            Intent(context, PhoneWallpaperWebActivity::class.java),
+                        )
+                    },
+                    onOpenParentCenter = { PolicyProduct.openParentSettings() },
+                    onOpenStatusCheck = vm::openGuardStatusCheck,
+                    onOpenUpdate = { vm.overlay = Overlay.ControlCenter(CcPage.Update) },
+                    onOpenSettings = {
+                        vm.whenUnlocked {
+                            LaunchFallback.arm(SystemProbe.settingsFallbacks(context))
+                            onOpen(SystemProbe.settingsIntent(context))
+                        }
+                    },
+                    onEnterChildMode = {
+                        vm.overlay = Overlay.None
+                        PolicyModeCoordinator.resumeChildGuard()
+                    },
+                )
+            } else {
+                PhoneControlChildPanel(
+                    vm = vm,
+                    restriction = compactRestriction,
+                    onDismiss = onClose,
+                )
+            }
+        }
+        return
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -232,28 +328,41 @@ fun ControlCenter(
         Box(Modifier.fillMaxSize().dismissOnTap(onClose).background(Color.Black.copy(alpha = 0.28f)))
     }
 
-    // PHONE-SEAM: a phone keeps a narrower gap to the screen edge so the 300dp panel clears
-    // the smallest windows it runs on; the TV keeps its 32dp.
-    Box(Modifier.fillMaxSize().padding(top = 24.dp, end = if (phone) 16.dp else 32.dp), contentAlignment = Alignment.TopEnd) {
+    // PHONE-SEAM: the phone panel is symmetric left/right; the tablet panel sits at the right
+    // edge like the TV; the TV keeps its top-right corner with a 32dp end gap. The top clears a
+    // tall status bar / cutout.
+    Box(
+        Modifier.fillMaxSize().padding(
+            top = panelTop,
+            start = if (phone && !phoneTablet) PhoneLayout.sheetMargin else 0.dp,
+            end = when {
+                !phone -> 32.dp
+                phoneTablet -> PhoneLayout.overlayMargin
+                else -> PhoneLayout.sheetMargin
+            },
+        ),
+        contentAlignment = if (phone && !phoneTablet) Alignment.TopCenter else Alignment.TopEnd,
+    ) {
         // The first opening composed the panel and then, frame after frame, gave the GPU its
         // pictures, glyphs and shaders for the first time: 55-95 ms a frame for the whole drop-in,
         // against about 26 ms on the second opening (Xiaomi MiTV-MFTR0, release build). Drawn once
         // at 1% while Home is idle, without focus, the first opening is like the second.
         if (warm && !visible) {
-            Column(Modifier.graphicsLayer { alpha = 0.01f }.width(300.dp).liquidGlass(24.dp).padding(16.dp)) {
-                MainPage(vm, now, takeFocus = false, poll = false, onOpen = onOpen)
+            CompositionLocalProvider(LocalMenuRowLarge provides true) {
+                Column(Modifier.graphicsLayer { alpha = 0.01f }.then(panelSize).liquidGlass(24.dp).padding(panelPad)) {
+                    MainPage(vm, now, takeFocus = false, poll = false, onOpen = onOpen)
+                }
             }
         }
         AnimatedVisibility(
             visible = visible,
             // Grows out of the corner where the status pill lives; leaves faster than it came.
-            enter = fadeIn(tween(200, easing = Motion.EaseOut)) + scaleIn(tween(280, easing = Motion.Drawer), initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)),
-            exit = fadeOut(tween(160, easing = Motion.EaseOut)) + scaleOut(tween(160, easing = Motion.EaseOut), targetScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
+            enter = fadeIn(tween(200, easing = Motion.EaseOut)) + scaleIn(tween(280, easing = Motion.Drawer), initialScale = 0.9f, transformOrigin = panelOrigin),
+            exit = fadeOut(tween(160, easing = Motion.EaseOut)) + scaleOut(tween(160, easing = Motion.EaseOut), targetScale = 0.95f, transformOrigin = panelOrigin),
         ) {
             Box {
                 Column(
-                    Modifier
-                        .width(300.dp)
+                    panelSize
                         .consumeTaps()
                         .liquidGlass(24.dp, seeThroughFilm = onShelf),
                 ) {
@@ -270,20 +379,22 @@ fun ControlCenter(
                         label = "cc-page",
                     ) { p ->
                         // Keep room for focused rows inside the fade layer so their scaled edges are not clipped.
-                        Box(Modifier.padding(16.dp)) {
-                            // Closing sets the page back to Main while the panel fades out; that page must
-                            // not take focus from the tile Home has just put it back on.
-                            when (p) {
-                                CcPage.Main -> if (Restricted.active) {
-                                    KidsPage(vm, now, visible)
-                                } else {
-                                    MainPage(vm, now, takeFocus = visible, focus = focus, poll = visible, onOpen = onOpen)
+                        Box(Modifier.padding(panelPad)) {
+                            CompositionLocalProvider(LocalMenuRowLarge provides true) {
+                                // Closing sets the page back to Main while the panel fades out; that page must
+                                // not take focus from the tile Home has just put it back on.
+                                when (p) {
+                                    CcPage.Main -> if (Restricted.active) {
+                                        KidsPage(vm, now, visible)
+                                    } else {
+                                        MainPage(vm, now, takeFocus = visible, focus = focus, poll = visible, onOpen = onOpen)
+                                    }
+                                    CcPage.Inputs -> InputsPage(vm, visible && page == p, focusInputSettings, onOpen)
+                                    CcPage.InputSettings -> InputSettingsPage(vm, visible && page == p)
+                                    CcPage.Update -> UpdatePage(vm, visible)
+                                    CcPage.Setup -> SetupPage(vm, visible, onOpen)
+                                    CcPage.KidsWall -> KidsWallPage(vm, visible && page == p)
                                 }
-                                CcPage.Inputs -> InputsPage(vm, visible && page == p, focusInputSettings, onOpen)
-                                CcPage.InputSettings -> InputSettingsPage(vm, visible && page == p)
-                                CcPage.Update -> UpdatePage(vm, visible)
-                                CcPage.Setup -> SetupPage(vm, visible, onOpen)
-                                CcPage.KidsWall -> KidsWallPage(vm, visible && page == p)
                             }
                         }
                     }
@@ -359,7 +470,7 @@ private fun rememberSystemEntriesReleased(): Boolean {
  * one-press return to the child guard instead of asking the parent to power-cycle.
  */
 @Composable
-private fun rememberParentOverrideActive(): Boolean {
+internal fun rememberParentOverrideActive(): Boolean {
     fun isOverride(state: PolicyUiState): Boolean =
         state.loaded && state.mode != PolicyMode.NONE &&
             state.guardState == GuardStatus.PARENT_OVERRIDE
@@ -486,22 +597,23 @@ private fun ExitTimerDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 
 /**
  * Control Center in Kids and Elders mode (Restricted): the time, the day's time left, and leaving
- * the mode with the PIN, plus volume and brightness on a TV (a phone hides those two: its quick
- * settings have both). No inputs, network or settings. Personalization stays for children only:
+ * the mode with the PIN, plus volume, brightness and rotation on a phone or tablet (its quick
+ * settings can be taken away while the guard owns the device). No inputs, network or settings.
+ * Personalization stays for children only:
  * it opens the QR to their own wallpaper page, since a child may choose their own wallpaper.
  */
 @Composable
 private fun KidsPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean) {
     val first = remember { FocusRequester() }
     val context = LocalContext.current
-    val laser = remember { HisenseLaserPanel.usable(context) }
-    // PHONE-SEAM: a phone changes sound and brightness from its own quick settings, so the
-    // panel does not repeat those sliders (TV keeps them).
-    val showsVolume = remember { !ProductTraits.isPhone && OutputDevice.showsVolume(context) }
+    val notches = remember { Brightness.notches(context) }
+    // PHONE-SEAM: the phone's quick settings can be taken away while the child guard owns the
+    // device, so the panel keeps the essential sliders and the rotation switch.
+    val showsVolume = remember { OutputDevice.showsVolume(context) }
     val showsBrightness = remember {
-        !ProductTraits.isPhone && OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context)
+        OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context)
     }
-    PollBrightness(vm, laser, enabled = takeFocus)
+    PollBrightness(vm, notches != null, enabled = takeFocus)
     LaunchedEffect(Unit) {
         if (!takeFocus) return@LaunchedEffect
         withFrameNanos { }
@@ -511,25 +623,31 @@ private fun KidsPage(vm: HomeViewModel, now: LocalDateTime, takeFocus: Boolean) 
     Column(
         Modifier.then(
             if (ProductTraits.isPhone) {
-                Modifier.heightIn(max = phoneContentMaxHeight(72.dp)).verticalScroll(rememberScrollState())
+                Modifier.heightIn(max = phoneControlCenterContentMaxHeight()).verticalScroll(rememberScrollState())
             } else {
                 Modifier
             },
         ),
     ) {
-        BasicText(timeText(now), style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f))
-        BasicText(dateText(now), style = Type.Callout)
+        if (!ProductTraits.isPhone) {
+            BasicText(timeText(now), style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f))
+            BasicText(dateText(now), style = Type.Callout)
+        }
         kidsTimeLine()?.let {
             Spacer(Modifier.height(6.dp))
             BasicText(it, style = Type.Callout.copy(color = Palette.SecondaryLabel))
         }
         Spacer(Modifier.height(12.dp))
+        if (ProductTraits.isPhone) PhoneQuickTiles(vm)
         // A box or stick has neither a panel nor, with its volume fixed, a sound level of its own (#1307).
         if (showsVolume) {
             VolumeRow(vm, first)
             Spacer(Modifier.height(6.dp))
         }
-        if (showsBrightness) BrightnessRow(vm, laser)
+        if (showsBrightness) {
+            if (ProductTraits.isPhone) PhoneBrightnessRow(vm) else BrightnessRow(vm, notches)
+        }
+        if (ProductTraits.isPhone) ScreenshotHint()
         // Personalization belongs to children mode only: the page behind it is the children
         // wallpaper, keyed by the child the TV shows. An elders-mode TV has no such page.
         if (Restricted.kind == RestrictedKind.Kids) {
@@ -563,6 +681,64 @@ private fun KidsWallPage(vm: HomeViewModel, takeFocus: Boolean) {
     )
 }
 
+/**
+ * PHONE-SEAM: the child-owned states of the new full-page phone control center, wrapped with
+ * the existing exit-timer confirmation and the full-screen Personalize WebView. The page itself
+ * lives in PhoneControlCenterPage; the parent states are hosted directly from [ControlCenter].
+ */
+@Composable
+private fun PhoneControlChildPanel(
+    vm: HomeViewModel,
+    restriction: ChildRestriction,
+    onDismiss: () -> Unit,
+) {
+    val ruleSessionActive = rememberRuleSessionActive()
+    var confirmExitTimer by remember { mutableStateOf(false) }
+    var personalizeOpen by remember { mutableStateOf(false) }
+    // A phone cannot scan its own screen: like the lock desktop's guard panel, Personalize opens
+    // the children wallpaper page in its full-screen WebView activity, and closing it returns to
+    // this page.
+    if (personalizeOpen) {
+        KidsWallWebPage(onClose = { personalizeOpen = false })
+        return
+    }
+    val mode = when {
+        restriction == ChildRestriction.STUDY -> PhoneChildPanelMode.STUDY
+        ruleSessionActive -> PhoneChildPanelMode.TIMING
+        else -> PhoneChildPanelMode.LOCKED
+    }
+    PhoneControlChildPage(
+        mode = mode,
+        onBack = onDismiss,
+        onPersonalize = { personalizeOpen = true },
+        onExit = {
+            when (mode) {
+                PhoneChildPanelMode.STUDY -> {
+                    vm.overlay = Overlay.None
+                    PolicyModeCoordinator.exitStudyMode()
+                }
+                PhoneChildPanelMode.TIMING -> confirmExitTimer = true
+                // A locked child desktop is the lock screen's job; Home never owns its PIN flow.
+                PhoneChildPanelMode.LOCKED -> Unit
+            }
+        },
+        onOpenParentCenter = { PolicyProduct.openParentSettings() },
+        canExit = mode != PhoneChildPanelMode.LOCKED,
+    )
+    if (confirmExitTimer) {
+        ExitTimerDialog(
+            onDismiss = { confirmExitTimer = false },
+            onConfirm = {
+                confirmExitTimer = false
+                // Return to the lock screen immediately; the runtime settles active time.
+                vm.overlay = Overlay.None
+                PolicyModeCoordinator.endSessionByUser()
+            },
+        )
+    }
+}
+
+
 @Composable
 private fun MainPage(
     vm: HomeViewModel,
@@ -574,6 +750,7 @@ private fun MainPage(
     onOpen: (android.content.Intent) -> Unit,
 ) {
     val context = LocalContext.current
+    val phone = ProductTraits.isPhone
     // A child must not reach the system Settings page: from there apps can be uninstalled,
     // which would remove the guarded player and its allow-list. The whole system row goes with
     // it: in study mode inputs and network would let the child leave the study apps or change the
@@ -595,29 +772,65 @@ private fun MainPage(
     val showInputs = !ProductTraits.isPhone && (!childRestricted || sourcesAllowed)
     val showNetwork = !childRestricted
     val showSettings = !childRestricted || systemEntriesReleased
-    val systemRowVisible = showInputs || showNetwork || showSettings
+    // PHONE-SEAM: a phone's entries moved into PhoneQuickTiles, so its focus chain starts at the
+    // sliders; TV keeps the three round buttons above them.
+    val systemRowVisible = !phone && (showInputs || showNetwork || showSettings)
     val ruleSessionActive = rememberRuleSessionActive()
     val parentOverrideActive = rememberParentOverrideActive()
     val guardHealth = vm.guardHealth
-    val guardSummary = when {
-        vm.guardHealthRepairing -> stringResource(R.string.cc_status_repairing)
-        vm.guardHealthChecking && guardHealth == null -> stringResource(R.string.cc_status_checking)
-        guardHealth == null -> "›"
-        guardHealth.healthy -> stringResource(R.string.cc_status_summary_ok)
-        guardHealth.issues > 0 -> stringResource(R.string.cc_status_summary_issue, guardHealth.issues)
-        else -> stringResource(R.string.cc_status_summary_unknown)
+    val statusKey = guardHealth to vm.guardHealthChecking to vm.guardHealthRepairing
+    val statusOwnerLevel = remember(statusKey) {
+        if (phone) OwnerStatus.level(context) else null
+    }
+    val statusInstallAllowed = remember(statusKey) {
+        if (phone) PhonePermissionChecks.installAllowed(context) else null
+    }
+    val statusMicGranted = remember(statusKey) {
+        if (phone) PhonePermissionChecks.micGranted(context) else null
+    }
+    val statusDebuggingClosed = remember(statusKey) {
+        PhoneDebuggingGuard.read(context).closed
+    }
+    val guardStatus = GuardStatusEvaluator.evaluate(
+        phone = phone,
+        health = guardHealth,
+        ownerLevel = statusOwnerLevel,
+        installAllowed = statusInstallAllowed,
+        micGranted = statusMicGranted,
+        debuggingClosed = statusDebuggingClosed,
+        checking = vm.guardHealthChecking,
+        repairing = vm.guardHealthRepairing,
+    )
+    val guardSummary = when (guardStatus.kind) {
+        GuardStatusKind.OK -> stringResource(R.string.cc_status_summary_ok)
+        GuardStatusKind.WARN ->
+            stringResource(R.string.cc_status_summary_issue, guardStatus.issueCount)
+        GuardStatusKind.CHECKING -> stringResource(R.string.cc_status_checking)
+        GuardStatusKind.UNKNOWN -> stringResource(R.string.cc_status_summary_unknown)
+        GuardStatusKind.REPAIRING -> stringResource(R.string.cc_status_repairing)
+    }
+    val guardStatusGlyph = when (guardStatus.kind) {
+        GuardStatusKind.OK -> Glyph.Check
+        GuardStatusKind.WARN -> Glyph.Shield
+        GuardStatusKind.REPAIRING -> Glyph.Power
+        GuardStatusKind.CHECKING, GuardStatusKind.UNKNOWN -> Glyph.Info
+    }
+    val guardStatusTone = when (guardStatus.kind) {
+        GuardStatusKind.OK -> Palette.Green
+        GuardStatusKind.WARN, GuardStatusKind.REPAIRING -> Palette.Orange
+        GuardStatusKind.CHECKING, GuardStatusKind.UNKNOWN -> Palette.TertiaryLabel
     }
     var confirmExitTimer by remember { mutableStateOf(false) }
-    // The laser level belongs to the laser sets only (HisenseLaserPanel); every other TV keeps
+    // A Hisense laser set's level and a VIDAA panel's backlight are the TV's own notches;
     // the brightness row it had.
-    val laser = remember { HisenseLaserPanel.usable(context) }
-    // PHONE-SEAM: a phone changes sound and brightness from its own quick settings, so the
-    // panel does not repeat those sliders (TV keeps them).
-    val showsVolume = remember { !ProductTraits.isPhone && OutputDevice.showsVolume(context) }
+    val notches = remember { Brightness.notches(context) }
+    // PHONE-SEAM: the phone's quick settings can be taken away while the child guard owns the
+    // device, so the panel keeps the two essential sliders the shade would otherwise provide.
+    val showsVolume = remember { OutputDevice.showsVolume(context) }
     val showsBrightness = remember {
-        !ProductTraits.isPhone && OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context)
+        OutputDevice.showsBrightness() && !SystemProbe.hidesBrightness(context)
     }
-    PollBrightness(vm, laser, poll)
+    PollBrightness(vm, notches != null, poll)
     val first = remember { FocusRequester() }
     val personalizeFocus = remember { FocusRequester() }
     val networkFocus = remember { FocusRequester() }
@@ -630,6 +843,11 @@ private fun MainPage(
     val noControls = !systemRowVisible && !showsVolume && !showsBrightness
     val menuFallback = if (noControls) menuFocus else null
     val initialFocus = when {
+        phone -> when {
+            showsVolume -> volumeFocus
+            showsBrightness -> brightnessFocus
+            else -> menuFocus
+        }
         showInputs -> first
         showNetwork -> networkFocus
         showSettings -> settingsFocus
@@ -658,6 +876,11 @@ private fun MainPage(
         if (!takeFocus) return@LaunchedEffect
         withFrameNanos { }
         val target = when {
+            phone -> when {
+                showsVolume -> volumeFocus
+                showsBrightness -> brightnessFocus
+                else -> menuFocus
+            }
             focus == ControlCenterFocus.Personalize -> personalizeFocus
             showInputs -> first
             showNetwork -> networkFocus
@@ -674,33 +897,70 @@ private fun MainPage(
     Column(
         Modifier.then(
             if (ProductTraits.isPhone) {
-                Modifier.heightIn(max = phoneContentMaxHeight(72.dp)).verticalScroll(rememberScrollState())
+                Modifier.heightIn(max = phoneControlCenterContentMaxHeight()).verticalScroll(rememberScrollState())
             } else {
                 Modifier
             },
         ),
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                BasicText(timeText(now), style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f))
-                BasicText(dateText(now), style = Type.Callout)
+        if (phone) {
+            // PHONE-SEAM: the desktop already shows the clock and date, so the phone panel's top
+            // line keeps only the network status on the left and the round settings gear on the
+            // right (the quick tiles below carry the connectivity entries).
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                val net = vm.network
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlyphIcon(
+                        when (net.kind) { NetKind.Wifi -> Glyph.Wifi; NetKind.Ethernet -> Glyph.Ethernet; NetKind.Offline -> Glyph.Offline },
+                        Palette.SecondaryLabel, 16.dp, level = net.level,
+                    )
+                    BasicText(
+                        when (net.kind) {
+                            NetKind.Wifi -> net.name ?: stringResource(R.string.net_wifi)
+                            NetKind.Ethernet -> stringResource(R.string.net_ethernet)
+                            NetKind.Offline -> stringResource(R.string.net_offline)
+                        },
+                        style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 140.dp),
+                    )
+                    if (net.vpn) VpnBadge(Palette.SecondaryLabel, fontSize = 9.sp)
+                }
+                if (showSettings) {
+                    PhoneHeaderGear(onClick = {
+                        vm.whenUnlocked {
+                            LaunchFallback.arm(SystemProbe.settingsFallbacks(context))
+                            onOpen(SystemProbe.settingsIntent(context))
+                        }
+                    })
+                }
             }
-            val net = vm.network
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlyphIcon(
-                    when (net.kind) { NetKind.Wifi -> Glyph.Wifi; NetKind.Ethernet -> Glyph.Ethernet; NetKind.Offline -> Glyph.Offline },
-                    Palette.SecondaryLabel, 14.dp, level = net.level,
-                )
-                BasicText(
-                    when (net.kind) {
-                        NetKind.Wifi -> net.name ?: stringResource(R.string.net_wifi)
-                        NetKind.Ethernet -> stringResource(R.string.net_ethernet)
-                        NetKind.Offline -> stringResource(R.string.net_offline)
-                    },
-                    style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 110.dp),
-                )
-                if (net.vpn) VpnBadge(Palette.SecondaryLabel, fontSize = 9.sp)
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(timeText(now), style = Type.SmallClock.copy(fontSize = Type.LargeTitle.fontSize * 1.05f))
+                    BasicText(dateText(now), style = Type.Callout)
+                }
+                val net = vm.network
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlyphIcon(
+                        when (net.kind) { NetKind.Wifi -> Glyph.Wifi; NetKind.Ethernet -> Glyph.Ethernet; NetKind.Offline -> Glyph.Offline },
+                        Palette.SecondaryLabel, 14.dp, level = net.level,
+                    )
+                    BasicText(
+                        when (net.kind) {
+                            NetKind.Wifi -> net.name ?: stringResource(R.string.net_wifi)
+                            NetKind.Ethernet -> stringResource(R.string.net_ethernet)
+                            NetKind.Offline -> stringResource(R.string.net_offline)
+                        },
+                        style = Type.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 110.dp),
+                    )
+                    if (net.vpn) VpnBadge(Palette.SecondaryLabel, fontSize = 9.sp)
+                }
             }
         }
 
@@ -747,6 +1007,13 @@ private fun MainPage(
             }
         }
 
+        // PHONE-SEAM: one row of round quick tiles carries the connectivity entries, rotation lock
+        // and the torch; the parent panel and the child's panel share the same row.
+        if (phone) {
+            Spacer(Modifier.height(10.dp))
+            PhoneQuickTiles(vm)
+        }
+
         Spacer(Modifier.height(12.dp))
         // A box or stick has neither a panel nor, with its volume fixed, a sound level of its own (#1307).
         if (showsVolume) {
@@ -758,11 +1025,19 @@ private fun MainPage(
             Spacer(Modifier.height(6.dp))
         }
         if (showsBrightness) {
-            BrightnessRow(
-                vm, laser,
-                focusRequester = if (!systemRowVisible && !showsVolume) brightnessFocus else null,
-            )
+            if (ProductTraits.isPhone) {
+                PhoneBrightnessRow(
+                    vm,
+                    focusRequester = if (!systemRowVisible && !showsVolume) brightnessFocus else null,
+                )
+            } else {
+                BrightnessRow(
+                    vm, notches,
+                    focusRequester = if (!systemRowVisible && !showsVolume) brightnessFocus else null,
+                )
+            }
         }
+        if (ProductTraits.isPhone) ScreenshotHint()
 
         Spacer(Modifier.height(6.dp))
         if (childRestricted) {
@@ -826,8 +1101,21 @@ private fun MainPage(
                 )
             }
             // How Home looks (wallpaper, screensaver, focus style, hidden apps, weather) lives in one place.
-            // PHONE-SEAM: wallpapers, screensaver and the TV focus style have no phone meaning.
-            if (!ProductTraits.isPhone) {
+            // PHONE-SEAM: the phone shell's Personalize only changes the wallpaper. The TV sheet is a
+            // landscape, remote-first layout with TV-only settings (layout, clock, screensaver,
+            // weather, focus style, hidden apps), so the phone opens the Aerial phone page's
+            // wallpaper section in its own activity-hosted WebView instead.
+            if (ProductTraits.isPhone) {
+                MenuRow(
+                    Glyph.Photo,
+                    stringResource(R.string.cc_personalize),
+                    focusRequester = if (Restricted.enabled && Restricted.suspended) null else menuFallback,
+                    onClick = {
+                        vm.overlay = Overlay.None
+                        context.startActivity(Intent(context, PhoneWallpaperWebActivity::class.java))
+                    },
+                )
+            } else {
                 MenuRow(
                     Glyph.Photo,
                     stringResource(R.string.cc_personalize),
@@ -845,10 +1133,11 @@ private fun MainPage(
             // visible to a parent afterwards. It is hidden in child and study modes with the rest
             // of the parent-facing rows above.
             MenuRow(
-                Glyph.Check,
+                guardStatusGlyph,
                 stringResource(R.string.cc_status_title),
                 onClick = vm::openGuardStatusCheck,
                 trailing = guardSummary,
+                trailingColor = guardStatusTone,
             )
             // During a parent temporary unlock, power-cycling was the only way back to the
             // child guard. Offer the same transition here when child mode is on.
@@ -901,11 +1190,11 @@ private fun MainPage(
                 vm.homeStatus == HomeStatus.Guarded -> Palette.Green to stringResource(R.string.cc_home_guarded)
                 else -> Palette.Orange to stringResource(R.string.cc_home_not_default)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = if (phone) 18.dp else 14.dp)) {
+                Box(Modifier.size(if (phone) 8.dp else 7.dp).clip(CircleShape).background(dot))
+                Spacer(Modifier.width(if (phone) 9.dp else 8.dp))
                 BasicText(text, style = Type.Caption, modifier = Modifier.weight(1f))
-                BasicText("PlanYourTV ${Updates.current}", style = Type.Caption.copy(color = Palette.TertiaryLabel), modifier = Modifier.padding(end = 14.dp))
+                BasicText("PlanYourTV ${Updates.current}", style = Type.Caption.copy(color = Palette.TertiaryLabel), modifier = Modifier.padding(end = if (phone) 18.dp else 14.dp))
             }
         }
     }
@@ -955,7 +1244,16 @@ private fun UpdatePage(vm: HomeViewModel, takeFocus: Boolean) {
         }
         qr = withContext(Dispatchers.Default) { PhoneServer.qr(url).asImageBitmap() }
     }
-    Column {
+    // PHONE-SEAM: a phone / tablet page scrolls inside its panel when the panel is shorter.
+    Column(
+        Modifier.then(
+            if (ProductTraits.isPhone) {
+                Modifier.heightIn(max = phoneControlCenterContentMaxHeight()).verticalScroll(rememberScrollState())
+            } else {
+                Modifier
+            },
+        ),
+    ) {
         MenuRow(
             Glyph.ChevronLeft, stringResource(R.string.cc_update_title, Updates.available ?: Updates.current),
             focusRequester = if (canInstall) null else first,
@@ -974,7 +1272,7 @@ private fun UpdatePage(vm: HomeViewModel, takeFocus: Boolean) {
                 onClick = { Updates.install(context) },
             )
         }
-        Column(Modifier.padding(horizontal = 14.dp)) {
+        Column(Modifier.padding(horizontal = if (ProductTraits.isPhone) 18.dp else 14.dp)) {
             Spacer(Modifier.height(10.dp))
             val status = when (val state = Updates.install) {
                 Updates.Install.Waiting -> stringResource(R.string.cc_update_waiting)
@@ -1101,6 +1399,7 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
     // the launcher survives without it, so it must not inflate the "not ready"
     // count, but a family that answers read-aloud questions needs to see it.
     var micGranted by remember { mutableStateOf(recordAudioGranted(context)) }
+    var usbDebuggingClosed by remember { mutableStateOf(PhoneDebuggingGuard.read(context).closed) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (!takeFocus) return@LaunchedEffect
@@ -1116,6 +1415,7 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshGuardHealth()
                 micGranted = recordAudioGranted(context)
+                usbDebuggingClosed = PhoneDebuggingGuard.read(context).closed
             }
         }
         lifecycle.addObserver(observer)
@@ -1137,10 +1437,28 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
     }
     val health = vm.guardHealth
     val ownerLevel = OwnerStatus.level(context)
+    val protectionLevel = ProtectionLevel.resolve(ownerLevel, usbDebuggingClosed)
+    val setupStatusSummary = GuardStatusEvaluator.evaluate(
+        phone = phone,
+        health = health,
+        ownerLevel = ownerLevel,
+        installAllowed = if (phone) PhonePermissionChecks.installAllowed(context) else null,
+        micGranted = if (phone) micGranted else null,
+        debuggingClosed = usbDebuggingClosed,
+        checking = vm.guardHealthChecking,
+        repairing = vm.guardHealthRepairing,
+    )
+    val protectionTone = when (protectionLevel) {
+        ProtectionLevel.FULL -> Palette.Green
+        ProtectionLevel.ENHANCED -> Palette.Blue
+        ProtectionLevel.BASIC -> Palette.Orange
+        ProtectionLevel.NONE -> Palette.Red
+        ProtectionLevel.UNKNOWN -> Palette.SecondaryLabel
+    }
     // PHONE-SEAM: the 540dp TV canvas caps pages at 470dp; a phone caps at its own window.
     Column(
         Modifier
-            .heightIn(max = if (ProductTraits.isPhone) phoneContentMaxHeight(72.dp) else 470.dp)
+            .heightIn(max = if (ProductTraits.isPhone) phoneControlCenterContentMaxHeight() else 470.dp)
             .verticalScroll(rememberScrollState()),
     ) {
         MenuRow(
@@ -1149,7 +1467,7 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
             focusRequester = first,
             onClick = { vm.overlay = Overlay.ControlCenter(CcPage.Main) },
         )
-        HealthSummary(vm)
+        HealthSummary(setupStatusSummary)
         BasicText(
             stringResource(R.string.cc_status_hint),
             style = Type.Caption,
@@ -1158,14 +1476,8 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
         MenuRow(
             Glyph.Shield,
             stringResource(R.string.super_control_title),
-            trailing = stringResource(
-                when (ownerLevel) {
-                    OwnerStatus.Level.NONE -> R.string.super_control_status_none
-                    OwnerStatus.Level.ADMIN -> R.string.super_control_status_admin
-                    OwnerStatus.Level.PROFILE_OWNER -> R.string.super_control_status_profile
-                    OwnerStatus.Level.DEVICE_OWNER -> R.string.super_control_status_owner
-                },
-            ),
+            trailing = stringResource(protectionLevel.labelRes),
+            trailingColor = protectionTone,
             onClick = {
                 context.startActivity(
                     Intent(context, UninstallProtectionActivity::class.java)
@@ -1256,7 +1568,7 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
 
         // PHONE-SEAM: the phone's last recovery step is the system autostart switch, which
         // has no readable state — only a measured route or explicit manual steps.
-        if (phone) PhoneKeepAliveBlock(vm, onOpen)
+        if (phone) PhoneKeepAliveBlock(vm, health, ownerLevel, onOpen)
 
         StatusGroupTitle(R.string.cc_status_group_permissions)
         if (phone) PhoneKeepAlivePermissionRows(vm, health, notificationsPage, batteryPage, onOpen)
@@ -1291,6 +1603,36 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
                 { vm.whenUnlocked { onOpen(intent) } }
             },
         )
+
+        HealthRow(
+            glyph = when (usbDebuggingClosed) {
+                true -> Glyph.Check
+                false -> Glyph.Usb
+                null -> Glyph.Info
+            },
+            text = stringResource(R.string.uninstall_debug_title),
+            value = when (usbDebuggingClosed) {
+                true -> stringResource(R.string.uninstall_debug_state_closed)
+                false -> stringResource(R.string.cc_status_debugging_on)
+                null -> stringResource(R.string.uninstall_debug_state_unknown)
+            },
+            good = usbDebuggingClosed,
+            onClick = {
+                vm.whenUnlocked {
+                    context.startActivity(
+                        Intent(context, UninstallProtectionActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
+        )
+        if (usbDebuggingClosed == false) {
+            BasicText(
+                stringResource(R.string.cc_status_debugging_last_hint),
+                style = Type.Caption,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+            )
+        }
 
         if (phone) {
             HealthRow(
@@ -1333,8 +1675,7 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
 }
 
 internal fun recordAudioGranted(context: android.content.Context): Boolean =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-        PackageManager.PERMISSION_GRANTED
+    PhonePermissionChecks.micGranted(context)
 
 /**
  * App details is the route that can also recover a "don't ask again" grant on
@@ -1362,6 +1703,12 @@ internal sealed interface PhoneVendorState {
         val backgroundPopupState: BackgroundPopupState,
         val autostartSteps: List<String>,
         val backgroundPopupSteps: List<String>,
+        val routes: Map<RouteKey, SettingsRoute> = emptyMap(),
+        val routeManuals: Map<RouteKey, List<String>> = emptyMap(),
+        val navigationSteps: List<String> = emptyList(),
+        val requiresDeveloperOptions: Boolean = false,
+        val developerOptionsEnabled: Boolean? = null,
+        val requiresPermissionMonitoring: Boolean = false,
     ) : PhoneVendorState
 }
 
@@ -1388,17 +1735,45 @@ internal fun rememberPhoneVendorState(refreshKey: Int = 0): PhoneVendorState {
                 val probe = VendorProbe(context, catalog)
                 val device = VendorDevice.current()
                 val profile = probe.profileFor(device)
+                val requiresDeveloperOptions = profile.flags.requiresDeveloperOptions == true
+                val developerOptionsEnabled = if (requiresDeveloperOptions) {
+                    VendorCompat.hooks(context).developerOptionsEnabled(context)
+                } else {
+                    null
+                }
+                val requiresPermissionMonitoring =
+                    profile.flags.requiresDisablePermissionMonitoring == true
+                val statusKeys = listOf(
+                    RouteKey.HOME,
+                    RouteKey.ACCESSIBILITY,
+                    RouteKey.NOTIFICATION_LISTENER,
+                    RouteKey.NOTIFICATIONS,
+                    RouteKey.BATTERY,
+                    RouteKey.USAGE_ACCESS,
+                    RouteKey.OVERLAY,
+                    RouteKey.INSTALL_APPS,
+                    RouteKey.APP_DETAILS,
+                    RouteKey.AUTOSTART,
+                    RouteKey.BACKGROUND_POPUP,
+                )
+                val routes = statusKeys.associateWith { probe.resolve(profile, it, device) }
+                val routeManuals = statusKeys.associateWith {
+                    probe.manualSteps(profile, it, device)
+                }
+                val navigationSteps = probe.navigationManualSteps(profile, device)
                 PhoneVendorState.Loaded(
                     profile = profile,
-                    autostart = probe.resolve(profile, RouteKey.AUTOSTART, device),
-                    backgroundPopup = probe.resolve(profile, RouteKey.BACKGROUND_POPUP, device),
+                    autostart = routes.getValue(RouteKey.AUTOSTART),
+                    backgroundPopup = routes.getValue(RouteKey.BACKGROUND_POPUP),
                     backgroundPopupState = probe.backgroundPopupState(profile),
-                    autostartSteps = probe.manualSteps(profile, RouteKey.AUTOSTART, device),
-                    backgroundPopupSteps = probe.manualSteps(
-                        profile,
-                        RouteKey.BACKGROUND_POPUP,
-                        device,
-                    ),
+                    autostartSteps = routeManuals.getValue(RouteKey.AUTOSTART),
+                    backgroundPopupSteps = routeManuals.getValue(RouteKey.BACKGROUND_POPUP),
+                    routes = routes,
+                    routeManuals = routeManuals,
+                    navigationSteps = navigationSteps,
+                    requiresDeveloperOptions = requiresDeveloperOptions,
+                    developerOptionsEnabled = developerOptionsEnabled,
+                    requiresPermissionMonitoring = requiresPermissionMonitoring,
                 )
             } catch (e: Exception) {
                 Log.e(AUTOSTART_TAG, "phone vendor catalog could not be read", e)
@@ -1410,10 +1785,22 @@ internal fun rememberPhoneVendorState(refreshKey: Int = 0): PhoneVendorState {
 }
 
 @Composable
-private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Intent) -> Unit) {
+private fun PhoneKeepAliveBlock(
+    vm: HomeViewModel,
+    health: GuardHealth?,
+    ownerLevel: OwnerStatus.Level,
+    onOpen: (android.content.Intent) -> Unit,
+) {
     val state = rememberPhoneVendorState()
+    val autostartAutoConfigured = rememberPhoneAutostartAutoConfigured(state, health, ownerLevel)
     BasicText(
-        stringResource(R.string.cc_status_autostart_hint),
+        stringResource(
+            if (autostartAutoConfigured) {
+                R.string.cc_status_keepalive_hint_auto
+            } else {
+                R.string.cc_status_autostart_hint
+            },
+        ),
         style = Type.Caption,
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
     )
@@ -1425,7 +1812,27 @@ private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Inte
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
         )
         is PhoneVendorState.Loaded -> {
-            VendorRouteRow(vm, onOpen, current.autostart, Glyph.Power, R.string.cc_status_autostart_open)
+            if (autostartAutoConfigured) {
+                BasicText(
+                    "${stringResource(R.string.cc_status_autostart)} · " +
+                        stringResource(R.string.cc_status_autoconfigured),
+                    style = Type.Caption,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                )
+                BasicText(
+                    stringResource(R.string.cc_status_autoconfig_hint),
+                    style = Type.Caption,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                )
+            } else {
+                VendorRouteRow(
+                    vm,
+                    onOpen,
+                    current.autostart,
+                    Glyph.Power,
+                    R.string.cc_status_autostart_open,
+                )
+            }
             val popupShown =
                 current.profile.backgroundPopup.required != BackgroundPopupRequirement.NO
             if (popupShown) {
@@ -1465,7 +1872,8 @@ private fun PhoneKeepAliveBlock(vm: HomeViewModel, onOpen: (android.content.Inte
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                 )
             }
-            val autostartManual = current.autostart is SettingsRoute.Unavailable
+            val autostartManual =
+                !autostartAutoConfigured && current.autostart is SettingsRoute.Unavailable
             val popupManual = popupShown &&
                 (current.backgroundPopup is SettingsRoute.Unavailable ||
                     current.backgroundPopupState == BackgroundPopupState.DENIED ||
@@ -1717,14 +2125,18 @@ private fun GuardFixCard(qr: ImageBitmap?) {
 }
 
 @Composable
-private fun HealthSummary(vm: HomeViewModel) {
-    val health = vm.guardHealth
-    val (dot, text) = when {
-        vm.guardHealthRepairing -> Palette.Orange to stringResource(R.string.cc_status_repairing)
-        health == null -> Palette.TertiaryLabel to stringResource(R.string.cc_status_checking)
-        health.healthy -> Palette.Green to stringResource(R.string.cc_status_summary_ok)
-        health.issues > 0 -> Palette.Orange to stringResource(R.string.cc_status_summary_issue, health.issues)
-        else -> Palette.TertiaryLabel to stringResource(R.string.cc_status_summary_unknown)
+private fun HealthSummary(summary: GuardStatusSummary) {
+    val (dot, text) = when (summary.kind) {
+        GuardStatusKind.REPAIRING ->
+            Palette.Orange to stringResource(R.string.cc_status_repairing)
+        GuardStatusKind.CHECKING ->
+            Palette.TertiaryLabel to stringResource(R.string.cc_status_checking)
+        GuardStatusKind.UNKNOWN ->
+            Palette.TertiaryLabel to stringResource(R.string.cc_status_summary_unknown)
+        GuardStatusKind.OK ->
+            Palette.Green to stringResource(R.string.cc_status_summary_ok)
+        GuardStatusKind.WARN ->
+            Palette.Orange to stringResource(R.string.cc_status_summary_issue, summary.issueCount)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1837,21 +2249,26 @@ private fun SliderRow(
     onStep: (Int) -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    showTrack: Boolean = true,
     onClick: () -> Unit,
 ) {
     // Each step ticks, as focus does; a step past either end bumps instead. Read through state:
     // the drag handler below is made once and outlives this composition's values.
     val atLevel by rememberUpdatedState(level)
+    val trackVisible by rememberUpdatedState(showTrack)
     val doStep by rememberUpdatedState(onStep)
     val step = { by: Int ->
-        if ((by > 0 && atLevel >= 0.999f) || (by < 0 && atLevel <= 0.001f)) Sounds.limit() else Sounds.step()
+        if (trackVisible && ((by > 0 && atLevel >= 0.999f) || (by < 0 && atLevel <= 0.001f))) Sounds.limit() else Sounds.step()
         doStep(by)
     }
     val stepCount by rememberUpdatedState(steps.coerceAtLeast(1))
+    // PHONE-SEAM: a phone has no remote focus, so its sliders keep the white highlight on all the
+    // time instead of turning white only while focused; the TV rows still follow focus.
+    val phone = ProductTraits.isPhone
     Pressable(
         onClick = onClick,
         focusRequester = focusRequester,
-        focusedScale = 1.03f,
+        focusedScale = if (phone) 1f else 1.03f,
         modifier = modifier.fillMaxWidth(),
         label = label,
         onKey = { e ->
@@ -1861,9 +2278,17 @@ private fun SliderRow(
             true
         },
     ) { state ->
-        val bg by animateColorAsState(if (state.focused) Palette.Focus else Palette.Fill, tween(140, easing = Motion.EaseOut), label = "slider-bg")
-        val fg = if (state.focused) Palette.OnFocus else Palette.Label
+        val highlighted = phone || state.focused
+        val bg by animateColorAsState(if (highlighted) Palette.Focus else Palette.Fill, tween(140, easing = Motion.EaseOut), label = "slider-bg")
+        val fg = if (highlighted) Palette.OnFocus else Palette.Label
         val fraction by animateFloatAsState(level, spring(dampingRatio = 1f, stiffness = 700f), label = "slider-level")
+        // PHONE-SEAM: the touch sliders grow a step; TV keeps its 40 dp row and 6 dp track.
+        val rowHeight = if (phone) 48.dp else 40.dp
+        val rowPadding = if (phone) 16.dp else 14.dp
+        val rowSpacing = if (phone) 14.dp else 12.dp
+        val corner = if (phone) 16.dp else 14.dp
+        val glyphSize = if (phone) 21.dp else 18.dp
+        val trackHeight = if (phone) 8.dp else 6.dp
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1879,20 +2304,25 @@ private fun SliderRow(
                         while (travelled <= -pitch) { step(-1); travelled += pitch }
                     }
                 }
-                .smoothBackground({ bg }, 14.dp).height(40.dp).padding(horizontal = 14.dp),
+                .smoothBackground({ bg }, corner).height(rowHeight).padding(horizontal = rowPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(rowSpacing),
         ) {
-            GlyphIcon(glyph, fg, 18.dp, level = level)
-            Canvas(Modifier.weight(1f).height(6.dp)) {
-                val r = CornerRadius(size.height / 2)
-                drawRoundRect(fg.copy(alpha = 0.2f), cornerRadius = r)
-                drawRoundRect(fg, size = Size(size.width * fraction, size.height), cornerRadius = r)
+            GlyphIcon(glyph, fg, glyphSize, level = level)
+            if (showTrack) {
+                Canvas(Modifier.weight(1f).height(trackHeight)) {
+                    val r = CornerRadius(size.height / 2)
+                    drawRoundRect(fg.copy(alpha = 0.2f), cornerRadius = r)
+                    drawRoundRect(fg, size = Size(size.width * fraction, size.height), cornerRadius = r)
+                }
             }
             BasicText(
                 value,
                 style = Type.Headline.copy(color = fg, textAlign = TextAlign.End),
-                modifier = Modifier.widthIn(min = 28.dp),
+                modifier = if (showTrack) Modifier.widthIn(min = 28.dp) else Modifier.weight(1f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1913,11 +2343,13 @@ internal fun VolumeRow(
         glyph = if (volume.muted && !volume.external) Glyph.SpeakerMuted else Glyph.Speaker,
         level = if (volume.muted || volume.external) 0f else volume.fraction,
         value = when {
+            volume.external && volume.hdmiArc -> stringResource(R.string.cc_volume_external_arc)
             volume.external -> stringResource(R.string.cc_volume_external)
             volume.muted -> stringResource(R.string.cc_muted)
             else -> volume.level.toString()
         },
         steps = volume.max,
+        showTrack = !volume.external,
         onStep = vm::adjustVolume,
         modifier = modifier.focusProperties { up = returnTo },
         focusRequester = focusRequester,
@@ -1934,11 +2366,11 @@ internal fun VolumeRow(
  * too — that copy would read the picture service for a panel nobody can see.
  */
 @Composable
-internal fun PollBrightness(vm: HomeViewModel, laser: Boolean, enabled: Boolean) {
+internal fun PollBrightness(vm: HomeViewModel, native: Boolean, enabled: Boolean) {
     val context = LocalContext.current
     val xgimi = remember { SystemProbe.xgimiBrightnessLevel() != null }
-    LaunchedEffect(xgimi, laser, enabled) {
-        if (!enabled || (!xgimi && !laser)) return@LaunchedEffect
+    LaunchedEffect(xgimi, native, enabled) {
+        if (!enabled || (!xgimi && !native && !ProductTraits.isPhone)) return@LaunchedEffect
         // XGIMI's Boost is discovered once, before the first poll; it has no saying on a laser set.
         if (xgimi) vm.discoverBrightnessBoost()
         while (isActive) {
@@ -1955,16 +2387,17 @@ internal fun PollBrightness(vm: HomeViewModel, laser: Boolean, enabled: Boolean)
 @Composable
 internal fun BrightnessRow(
     vm: HomeViewModel,
-    laser: Boolean,
+    notches: Int?,
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
+    showTrack: Boolean = true,
 ) {
     val context = LocalContext.current
     // XGIMI (GMUI): the real brightness is the DLP light-engine level. It reads through the HAL
     // class (SystemProbe.xgimiBrightnessLevel) and, on this firmware, writes through it too, so the
     // row is a slider of the light engine's own levels (1..10) rather than a percentage of the
-    // system setting that moves nothing. [laser] comes from the page: it is the light source's own
-    // 0..10 level, which the system setting does not move either.
+    // system setting that moves nothing. [notches] comes from the page: a Hisense laser set's 0..10
+    // or a VIDAA panel's 0..30 level, which the system setting does not move either.
     val xgimi = remember { SystemProbe.xgimiBrightnessLevel() != null }
     val level = vm.brightness
     if (level == null) {
@@ -1977,18 +2410,18 @@ internal fun BrightnessRow(
             label = stringResource(R.string.cc_brightness),
             glyph = Glyph.Sun,
             level = level,
-            // A laser set's level is 11 notches of its own, not a percentage of anything: show the
-            // notch, the number the TV's own slider shows (4, not 40).
+            // A Hisense level is notches of its own, not a percentage of anything: show the notch,
+            // the number the TV's own slider shows (4, not 40).
             value = when {
                 vm.brightnessBoost == true -> "10+"
-                laser -> Math.round(level * HisenseLaserPanel.LEVEL_MAX).toString()
+                notches != null -> Math.round(level * notches).toString()
                 else -> Math.round(level * 100).toString()
             },
             // Brightness.adjust moves 5% a step, and stops at 1%; XGIMI steps its own levels and a
-            // Hisense laser set its own 11 notches. Only the drag pitch follows this; a key is one
-            // step either way.
+            // Hisense set its own notches. Only the drag pitch follows this; a key is one step
+            // either way.
             steps = when {
-                laser -> HisenseLaserPanel.LEVEL_MAX
+                notches != null -> notches
                 xgimi -> SystemProbe.xgimiBrightnessMax
                 else -> 20
             },
@@ -1998,6 +2431,66 @@ internal fun BrightnessRow(
             onClick = {},
         )
     }
+}
+
+/**
+ * Brightness where the phone flavor can write Settings.System (the TV row's picture-service and
+ * light-engine paths do not apply). The first step turns auto-brightness off, as the system
+ * slider does; a missing WRITE_SETTINGS grant shows a dead row instead of a fake one.
+ */
+@Composable
+internal fun PhoneBrightnessRow(vm: HomeViewModel, focusRequester: FocusRequester? = null) {
+    val context = LocalContext.current
+    // The grant can arrive after the row was first composed (Shizuku layer 1 runs off the
+    // foreground); re-read it while the row is on screen instead of caching it for the panel.
+    var canWrite by remember { mutableStateOf(PhoneScreenControls.canWrite(context)) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            canWrite = PhoneScreenControls.canWrite(context)
+            delay(1_000)
+        }
+    }
+    val level = vm.brightness
+    when {
+        !canWrite -> MenuRow(
+            Glyph.Sun,
+            stringResource(R.string.cc_brightness),
+            focusRequester = focusRequester,
+            trailing = stringResource(R.string.cc_unavailable),
+            onClick = {},
+        )
+        level == null -> {
+            LaunchedEffect(Unit) { vm.refreshBrightness() }
+            MenuRow(
+                Glyph.Sun,
+                stringResource(R.string.cc_brightness),
+                focusRequester = focusRequester,
+                trailing = "…",
+                onClick = { vm.refreshBrightness() },
+            )
+        }
+        else -> SliderRow(
+            glyph = Glyph.Sun,
+            label = stringResource(R.string.cc_brightness),
+            level = level,
+            value = Math.round(level * 100).toString(),
+            steps = 20,
+            onStep = vm::adjustBrightness,
+            focusRequester = focusRequester,
+            onClick = {},
+        )
+    }
+}
+
+/** The system screenshot chord keeps working with the shade disabled; the panel says how. */
+@Composable
+internal fun ScreenshotHint() {
+    val phone = ProductTraits.isPhone
+    BasicText(
+        stringResource(R.string.cc_screenshot_hint),
+        style = Type.Caption.copy(color = Palette.TertiaryLabel),
+        modifier = Modifier.padding(start = if (phone) 18.dp else 14.dp, end = if (phone) 18.dp else 14.dp, top = 8.dp),
+    )
 }
 
 @Composable
@@ -2027,7 +2520,7 @@ private fun InputsPage(
     // PHONE-SEAM: the 540dp TV canvas caps pages at 470dp; a phone caps at its own window.
     Column(
         Modifier
-            .heightIn(max = if (ProductTraits.isPhone) phoneContentMaxHeight(72.dp) else 470.dp)
+            .heightIn(max = if (ProductTraits.isPhone) phoneControlCenterContentMaxHeight() else 470.dp)
             .verticalScroll(rememberScrollState()),
     ) {
         MenuRow(Glyph.ChevronLeft, stringResource(R.string.cc_inputs), onClick = { vm.overlay = Overlay.ControlCenter(CcPage.Main) })
@@ -2081,7 +2574,7 @@ private fun InputSettingsPage(vm: HomeViewModel, takeFocus: Boolean) {
     // PHONE-SEAM: the 540dp TV canvas caps pages at 470dp; a phone caps at its own window.
     Column(
         Modifier
-            .heightIn(max = if (ProductTraits.isPhone) phoneContentMaxHeight(72.dp) else 470.dp)
+            .heightIn(max = if (ProductTraits.isPhone) phoneControlCenterContentMaxHeight() else 470.dp)
             .verticalScroll(rememberScrollState()),
     ) {
         MenuRow(Glyph.ChevronLeft, stringResource(R.string.cc_inputs_settings), onClick = {

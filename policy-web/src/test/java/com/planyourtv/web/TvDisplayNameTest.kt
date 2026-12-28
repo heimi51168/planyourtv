@@ -41,4 +41,14 @@ class TvDisplayNameTest {
     fun capsTheNameLength() {
         assertEquals(64, TvDisplayName.choose("x".repeat(100), null, null).length)
     }
+
+    @Test
+    fun compactLabelCollapsesWhitespaceAndCapsLength() {
+        assertEquals("OPPO K12x 5G", TvDisplayName.compact("  OPPO   K12x 5G "))
+        assertEquals("Xiaomi Pad 6 Pro", TvDisplayName.compact("Xiaomi Pad 6 Pro"))
+        assertEquals("荣耀平板X9", TvDisplayName.compact("荣耀平板X9"))
+        assertEquals("", TvDisplayName.compact("   "))
+        assertEquals("", TvDisplayName.compact(null))
+        assertEquals("abcdefghijklmnopq…", TvDisplayName.compact("abcdefghijklmnopqrstuvwxyz"))
+    }
 }

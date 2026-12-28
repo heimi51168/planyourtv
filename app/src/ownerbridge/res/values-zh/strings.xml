@@ -1,0 +1,58 @@
+<resources>
+    <string name="ownerbridge_channel_name">设备所有者设置</string>
+    <string name="ownerbridge_title">设备所有者设置</string>
+    <string name="ownerbridge_stop">停止</string>
+    <string name="ownerbridge_waiting_shizuku">正在等待 Shizuku。请在电脑上通过 adb 启动 Shizuku。</string>
+    <string name="ownerbridge_waiting_accounts">等待移除账号（本机还有 %1$d 个）。移除后会自动继续设置。</string>
+    <string name="ownerbridge_waiting_accounts_unknown">等待移除账号。移除后会自动继续设置。</string>
+    <string name="ownerbridge_waiting_users">等待移除多余用户（本机还有 %1$d 个用户）。</string>
+    <string name="ownerbridge_waiting_users_unknown">等待移除多余用户。</string>
+    <string name="ownerbridge_owner_conflict">另一个应用已经是设备所有者或配置文件所有者。</string>
+    <string name="ownerbridge_attempting">正在设置设备所有者…</string>
+    <string name="ownerbridge_device_owner">设备所有者已生效，防卸载已开启。</string>
+    <string name="ownerbridge_profile_owner">配置文件所有者已生效，防卸载已开启。</string>
+    <string name="ownerbridge_failed">设备所有者设置失败，请查看日志后重试。</string>
+    <string name="ownerbridge_timeout">等待时间过长，设置已停止。准备好后请重新启动。</string>
+    <string name="ownerbridge_stopped">设置已停止。</string>
+    <string name="ownerbridge_common_title">Shizuku 常用权限</string>
+    <string name="ownerbridge_common_running">正在开启常用权限…</string>
+
+    <string name="ownerbridge_log_started">自动获取权限已启动</string>
+    <string name="ownerbridge_log_accounts">检测到 %1$d 个账号：%2$s</string>
+    <string name="ownerbridge_log_own_removed">已自动移除本应用的 %1$d 个保活账号</string>
+    <string name="ownerbridge_log_own_remove_failed">无法移除本应用的保活账号：%1$s</string>
+    <string name="ownerbridge_log_read_failed">读取 %1$s 失败</string>
+    <string name="ownerbridge_log_parse_failed">无法解析 %1$s 的输出</string>
+    <string name="ownerbridge_log_owner_conflict_detail">检测到其他所有者：%1$s</string>
+    <string name="ownerbridge_log_attempt_do">执行 dpm set-device-owner（%1$s）</string>
+    <string name="ownerbridge_log_attempt_po">执行 dpm set-profile-owner（%1$s）</string>
+    <string name="ownerbridge_log_owner_attempts_failed">设备所有者和配置文件所有者均设置失败</string>
+    <string name="ownerbridge_log_device_owner_attempt_failed">设备所有者设置失败</string>
+    <string name="ownerbridge_log_clear_legacy_role">检测到旧的配置文件所有者或设备管理员（%1$s），正在清除</string>
+    <string name="ownerbridge_log_clear_legacy_role_failed">清除旧的配置文件所有者或设备管理员失败：%1$s</string>
+    <string name="ownerbridge_log_command">%1$s 返回码 %2$d：%3$s</string>
+    <string name="ownerbridge_log_no_output">（无输出）</string>
+
+    <string name="ownerbridge_log_common_not_ready">Shizuku 未就绪，常用权限没有开启</string>
+    <string name="ownerbridge_log_common_manifest_failed">无法读取应用的权限清单，常用权限没有开启</string>
+    <string name="ownerbridge_log_common_done">常用权限：成功 %1$d 项，失败 %2$d 项</string>
+    <string name="ownerbridge_log_common_failed">%1$s 失败：%2$s</string>
+    <string name="ownerbridge_log_common_optional">当前系统拒绝了这些附加项：%1$s</string>
+    <string name="ownerbridge_log_route_manual">%1$s 需要手动设置（%2$s）：%3$s</string>
+
+    <string name="ownerbridge_log_static_ip_applied">已固定局域网 IP：%1$s</string>
+    <string name="ownerbridge_log_static_ip_skipped">当前未连接 Wi-Fi，未设置固定 IP</string>
+    <string name="ownerbridge_log_static_ip_unsupported">当前系统版本不支持固定局域网 IP，已跳过</string>
+    <string name="ownerbridge_log_static_ip_failed">设置固定局域网 IP 失败，请稍后重试</string>
+
+    <string name="ownerbridge_removing_app">正在卸载占用账号的应用…</string>
+    <string name="ownerbridge_log_account_guidance">如果系统账号页看不到这个账号，请在上方卸载对应的应用。</string>
+    <string name="ownerbridge_log_remove_app">正在卸载 %1$s（%2$s）</string>
+    <string name="ownerbridge_log_remove_success">已卸载 %1$s，正在重新检查账号。</string>
+    <string name="ownerbridge_log_remove_failed">卸载 %1$s 失败；请查看命令输出或重试。</string>
+    <string name="ownerbridge_log_remove_refused">拒绝卸载 %1$s：它不在当前占用账号列表中。</string>
+    <string name="ownerbridge_log_restore_app">正在恢复 %1$s（%2$s）</string>
+    <string name="ownerbridge_log_restore_success">已恢复 %1$s（%2$s）</string>
+    <string name="ownerbridge_log_restore_failed">恢复 %1$s（%2$s）失败</string>
+    <string name="ownerbridge_log_restore_unavailable">内置 ADB 助手未运行，无法恢复此前卸载的应用</string>
+</resources>

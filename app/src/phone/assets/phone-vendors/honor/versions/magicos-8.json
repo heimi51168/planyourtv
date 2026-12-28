@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 3,
+  "os": {
+    "family": "MagicOS",
+    "major": 8
+  },
+  "flags": {
+    "recentTasksTrimExcluded": false
+  },
+  "routes": {
+    "mobileData": {
+      "candidates": [
+        { "action": "android.settings.NETWORK_OPERATOR_SETTINGS" },
+        { "action": "android.settings.WIRELESS_SETTINGS" }
+      ],
+      "verifiedOn": [
+        "CLK-AN00 / MagicOS 8.0 / Android 14（8 号机实测：WIRELESS_SETTINGS 落入 HWSettings 设置首页；NETWORK_OPERATOR_SETTINGS 打开移动网络页 Settings$WirelessSettingsActivity）"
+      ]
+    }
+  },
+  "brightness": {
+    "manualModeSetting": "system:screen_brightness_mode_value",
+    "manualModeAction": "delete",
+    "verifiedOn": [
+      "CLK-AN00 / MagicOS 8.0 / Android 14（118 号机实测：只写 SCREEN_BRIGHTNESS_MODE=0 会被改回自动；write-zero 虽保持自动亮度关闭，但息屏亮屏仍按 hw_screen_temp_brightness 恢复旧亮度；清空 screen_brightness_mode_value 后 Notifier.resumeSystemBrightness 跳过恢复，多次息屏亮屏 screen_brightness=200 / mode=0 保持不变、hw_screen_temp_brightness=23 不再覆盖亮度）"
+    ]
+  }
+}

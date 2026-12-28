@@ -10,3 +10,6 @@
 # Paho MQTT is used by the product policy command channel.
 -keep class org.eclipse.paho.client.mqttv3.** { *; }
 -dontwarn org.eclipse.paho.**
+
+# Vendor hooks are resolved reflectively from the phone-vendors catalog (`hooksClass`).
+-keep class app.orchard.tv.phone.vendor.** { *; }

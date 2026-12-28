@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 3,
+  "id": "huawei",
+  "hooksClass": "app.orchard.tv.phone.vendor.huawei.HuaweiVendorHooks",
+  "match": {
+    "manufacturer": [
+      "huawei"
+    ],
+    "brand": [
+      "huawei"
+    ]
+  },
+  "routes": {
+    "autostart": {
+      "candidates": [
+        {
+          "component": "com.huawei.systemmanager/com.huawei.systemmanager.mainscreen.MainScreenActivity"
+        }
+      ]
+    },
+    "backgroundPopup": {
+      "candidates": [
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "userAccounts": {
+      "candidates": [
+        {
+          "action": "android.settings.USER_SETTINGS"
+        },
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ],
+      "manual": [
+        "设置 → 用户和账户 → 用户（移除普通用户或访客）"
+      ],
+      "verifiedOn": [
+        "ELS-AN00 / HarmonyOS 4.2 / Android 12（52 号机实测：USER_SETTINGS 打开「用户」页 Settings$UserSettingsActivity，含机主/管理员/添加用户/添加访客；SYNC_SETTINGS 与 SETTINGS 均落入 HWSettings 首页）"
+      ]
+    },
+    "mobileData": {
+      "candidates": [
+        {
+          "action": "android.settings.NETWORK_OPERATOR_SETTINGS"
+        },
+        {
+          "action": "android.settings.WIRELESS_SETTINGS"
+        }
+      ],
+      "manual": [
+        "设置 → 移动网络 → 移动数据"
+      ],
+      "verifiedOn": [
+        "ELS-AN00 / HarmonyOS 4.2 / Android 12（52 号机实测：WIRELESS_SETTINGS 实际落入 HWSettings 设置首页；NETWORK_OPERATOR_SETTINGS 打开移动网络页 Settings$WirelessSettingsActivity）"
+      ]
+    }
+  },
+  "flags": {
+    "autostartAutoConfigured": true
+  },
+  "manual": [
+    "打开手机管家 → 应用启动管理 → PlanYourTV → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动"
+  ],
+  "backgroundPopup": {
+    "required": "yes",
+    "verifiedOn": [
+      "ELS-AN00 / HarmonyOS 4.2（52 号机实测）",
+      "BTK-W00 / EMUI 14.2 / Android 12（4 号机实测：POPUP_BACKGROUND_WINDOW granted=true 不代表系统管家开关已开，ADB 无可读状态，显示待确认）"
+    ],
+    "manual": [
+      "设置 → 应用 → 应用管理 → PlanYourTV → 其他权限 → 后台弹窗 → 允许",
+      "「其他权限」里没有该项时，在设置顶部搜索「后台弹窗」"
+    ]
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "华为的系统管理器同时承载自启动和应用管理，屏蔽会破坏系统设置。",
+    "manual": []
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages -d | grep '^package:com\\.huawei\\.vassistant$'",
+        "expect": "package:com.huawei.vassistant"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm disable-user --user 0 com.huawei.vassistant",
+              "verify": "pm list packages -d | grep -q '^package:com\\.huawei\\.vassistant$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在系统设置 → 应用 → 应用管理中停用「智慧语音」"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "BTK-W00 / EMUI 14.2 / Android 12（4 号机核对：com.huawei.vassistant 接管 VoiceInteractionService 与 VOICE_COMMAND）",
+        "ELS-AN00 / EMUI 14.2 / Android 12（52 号机实测：pm disable-user 后语音助手关闭）"
+      ]
+    }
+  },
+  "packageRoles": {
+    "stockLaunchers": [
+      "com.huawei.android.launcher"
+    ],
+    "recentTasksHosts": [
+      "com.huawei.android.launcher"
+    ],
+    "brandPackageKeywords": [
+      "huawei",
+      "harmonyos"
+    ]
+  },
+  "brightness": {
+    "manualModeSetting": "system:hw_screen_brightness_mode_value",
+    "manualModeAction": "delete",
+    "verifiedOn": [
+      "ELS-AN00 / HarmonyOS 4.2 / Android 12（52 号机实测：只写 SCREEN_BRIGHTNESS_MODE=0 息屏亮屏后被改回自动；设置 hw_screen_temp_brightness 被 SettingsProvider 拒绝，清空 hw_screen_brightness_mode_value 后 resumeSystemBrightness 跳过、保持手动亮度）"
+    ]
+  },
+  "navigation": {
+    "reads": [
+      {
+        "setting": "secure:secure_gesture_navigation",
+        "values": {
+          "0": "threeButton",
+          "1": "gesture"
+        },
+        "stopOnUnknown": true
+      },
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "ifSettingPresent": "secure:secure_gesture_navigation",
+        "setting": "secure:secure_gesture_navigation",
+        "value": "0"
+      },
+      {
+        "shell": {
+          "cmd": "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton",
+          "verify": "cmd overlay list | grep -q '^\\[x\\] com\\.android\\.internal\\.systemui\\.navbar\\.threebutton$'"
+        }
+      },
+      {
+        "shell": {
+          "cmd": "cmd overlay enable-exclusive --category com.android.internal.navigation_bar_mode com.android.internal.systemui.navbar.threebutton",
+          "verify": "cmd overlay list | grep -q '^\\[x\\] com\\.android\\.internal\\.systemui\\.navbar\\.threebutton$'"
+        }
+      }
+    ],
+    "route": {
+      "candidates": [
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ]
+    },
+    "manual": [
+      "设置 → 系统和更新 → 系统导航方式 → 屏幕内三键导航"
+    ],
+    "verifiedOn": [
+      "BTK-W00 / EMUI 14.2 / Android 12（4 号机实测：secure_gesture_navigation 为权威值；1→0 实际切到三键，navigation_mode=201 不随动；APP_SEARCH_SETTINGS 打开空白设置页，手动跳转改用 SETTINGS）"
+    ]
+  }
+}

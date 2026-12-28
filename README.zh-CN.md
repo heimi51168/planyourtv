@@ -17,7 +17,7 @@
 <img alt="Android TV 5.0+" src="https://img.shields.io/badge/Android%20TV-5.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white">
 <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.x-7f52ff?style=flat-square&logo=kotlin&logoColor=white">
 <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack-Compose-4285f4?style=flat-square&logo=jetpackcompose&logoColor=white">
-<img alt="基于 Aerial 2.22" src="https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-Aerial%202.22-1f6feb?style=flat-square">
+<img alt="基于 Aerial 2.34" src="https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-Aerial%202.34-1f6feb?style=flat-square">
 
 </div>
 
@@ -27,7 +27,9 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 > 常见搜索：Android TV 儿童模式、小米电视儿童锁、TCL 电视时间管理、电视屏幕时间、儿童电视桌面、答题解锁电视、Aerial 儿童桌面。
 
-> **当前社区源码版本：`2.22.009`（versionCode 174009），基于 Aerial 2.22。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
+> **当前社区源码版本：`2.34.000`（versionCode 195000），基于 Aerial 2.34。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
+
+> **本版真机实测，放心升级**：在 7 大品牌 13 款手机/平板真机及 HK1RBOX-X50 电视盒子上完成安装与功能验收，覆盖 Android 10–16 多代系统 —— 华为 HUAWEI ELS-AN00、HUAWEI BTK-W00 平板；荣耀 HONOR CLK-AN00、AGM3-W09HN 平板、NDL-W09 平板；OPPO PJT110、OPD2301 平板；一加 OnePlus LE2110；vivo V2162A、V2309A；小米 23046RP50C 平板、Redmi K60 Ultra（本次未验证防卸载）；联想 LENOVO TB350FU 平板；电视端 HK1RBOX-X50。系统覆盖 HarmonyOS 4.2、MagicOS 4.0/8.0/10、ColorOS 14/16、OriginOS 4/6、HyperOS 3、ZUI 16 及 Android 14 电视系统。
 
 ## 项目速览
 
@@ -37,8 +39,8 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 | 类型 | Android TV 桌面 / 儿童时间管理 / 家长控制 |
 | 平台 | Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root |
 | 包名 | `com.planyourtv.tv` |
-| 当前版本 | `2.22.009` / 174009 |
-| 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.22（MIT） |
+| 当前版本 | `2.34.000` / 195000 |
+| 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.34（MIT） |
 | 许可证 | MIT |
 | 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机/平板版（同版本）](https://planyourtv.me/download/planyourtv-phone.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
 | 数据 | 本地优先；不需要账号；本地模式不依赖服务器 |
@@ -113,7 +115,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 - **家长中心统一到手机**：时间与应用、答题关卡、题库、自动升级等在手机网页配置；儿童模式壁纸、闯关片头、壁纸声音和背景音乐改由电视儿童桌面【个性化】面板扫码配置，不再经过家长中心。电视家长中心只保留儿童模式开关、状态和扫码入口。手机「控制」页还可以临时退出儿童模式、回到儿童模式、强制锁屏或解除强制锁屏（5–120 分钟）、结束计时或开始一次单次计时，电视会重新校验状态并要求家长密码或二次确认。
 - **自动更新（可选）**：支持静默安装的电视可在手机页开启自动更新；新版本会在后台下载，并在其他 App 停留一段时间后安装，设置和题库保留。其他电视仍可在控制中心手动下载安装。
 - **手机局域网设置页**：电视运行时，同一 Wi-Fi 下的手机可以打开设置页，管理规则、题库、错题、壁纸、App 布局和电视控制操作；不需要账号，也不经过公网。
-- **手机/平板版（同版本）**：Android 5.0+ 手机和平板可以安装完整的 PlanYourTV 桌面，复用电视版的桌面、家长中心、答题和守护逻辑，触摸优先、默认竖屏并跟随旋转，支持 iPad 风格图标、拖动和文件夹；独立包名 `com.planyourtv.phone`、独立签名，与电视版同版本发布。本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证，并在手机、平板的桌面、答题、弹窗和果实兑换上按屏幕尺寸做了细致适配。它不是手机家长端，也不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-phone.apk)。
+- **手机/平板版（同版本）**：Android 5.0+（ARM 32/64 位）手机和平板可以安装完整的 PlanYourTV 桌面，复用电视版的桌面、家长中心、答题和守护逻辑，触摸优先、默认竖屏并跟随旋转；采用横向分页桌面、固定 Dock 与圆点指示器，支持拖拽排序、文件夹和跨页移动；本地与远程模式支持「孩子 / 家长」角色切换，家长账号可免密切入并使用全部应用，免密时段结束自动切回孩子账号。独立包名 `com.planyourtv.phone`，与电视版同版本发布；本版在小米、OPPO、一加、vivo、荣耀、联想和华为机型上完成适配验证。它不是手机家长端，也不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-phone.apk)。
 - **手机家长端（可选）**：Android 7.0+ 手机可以安装独立的家长端壳，扫码打开电视的家长中心并记住地址；可以保存多台电视、切换、命名和删除，DHCP 换址后会更新原条目，并可通过发布说明检查、校验和安装家长端自己的更新。扫码改用 CameraX 取景和原生解码，支持连续对焦、点击对焦、变焦和手电筒，斜角、弱光或距离较远时更容易识别。它不是电视 APK，不要装到电视上：[下载 APK](https://planyourtv.me/download/planyourtv-parent.apk)。
 - **Aerial 桌面体验**：App 网格、文件夹、壁纸、屏保、控制中心、HDMI 信号源和按键声音都保留；支持 `standard`、`guard` 和 `phone` 三种构建。控制中心的「信号源设置」可以选择要显示的信号源、是否随 HDMI-CEC 设备开机自动切换，以及开机时进入哪个信号源。
 - **Home Guard**：在固件强行把 Home 键交给自带桌面的电视上，通过无障碍服务守住 PlanYourTV 的入口。

@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.home
 
+import app.orchard.tv.system.Receivers
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.snapshotFlow
+import app.orchard.tv.ui.components.frozenDisplay
 import app.orchard.tv.ui.components.smoothBorder
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.State
@@ -111,7 +114,8 @@ import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.frozen
 import app.orchard.tv.ui.components.glassEdge
 import app.orchard.tv.ui.components.rememberFrostSwap
-import app.orchard.tv.ui.components.smoothMask
+import androidx.compose.ui.graphics.asAndroidPath
+import app.orchard.tv.ui.components.smoothRectPath
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.LocalReducedMotion
@@ -119,7 +123,10 @@ import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.wallpaper.Wallpapers
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
+import app.orchard.tv.ui.theme.phoneClockTimeStyle
 import app.orchard.tv.ui.components.diagLayer
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phonePillSpec
 import app.orchard.tv.weather.Weather
 import app.orchard.tv.weather.WeatherKind
 import app.orchard.tv.weather.WeatherNow
@@ -158,7 +165,7 @@ fun rememberNow(): State<LocalDateTime> {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
-                    ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                    Receivers.register(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
                     registered = true
                     refresh()
                 }
@@ -183,10 +190,16 @@ fun rememberNow(): State<LocalDateTime> {
  * tvOS and the iPhone's lock screen: the screensaver's clock takes over from Home's, and the two
  * must read the same.
  */
+private val TIME_FMT_12 = DateTimeFormatter.ofPattern("h:mm")
+private val TIME_FMT_24 = DateTimeFormatter.ofPattern("H:mm")
+
 @Composable
 fun timeText(now: LocalDateTime): String {
-    val twelve = twelveHour(LocalContext.current, AerialSettings.clockHours)
-    return now.format(DateTimeFormatter.ofPattern(if (twelve) "h:mm" else "H:mm"))
+    val context = LocalContext.current
+    val hours = AerialSettings.clockHours
+    val minuteKey = now.hour * 60 + now.minute
+    val twelve = remember(hours, minuteKey) { twelveHour(context, hours) }
+    return remember(minuteKey, twelve) { now.format(if (twelve) TIME_FMT_12 else TIME_FMT_24) }
 }
 
 /** Whether to show 12-hour time: as chosen, or as the TV is set (24-hour where it says nothing). */
@@ -199,6 +212,7 @@ fun twelveHour(context: Context, hours: ClockHours): Boolean = when (hours) {
 @Composable
 fun dateText(now: LocalDateTime): String {
     val locale = Locale.getDefault()
+    val day = now.toLocalDate()
     // zh's best pattern runs the weekday into the date ("M月d日EEEE"); a space keeps them apart.
     val pattern = remember(locale) {
         DateFormat.getBestDateTimePattern(locale, "MMMMdEEEE")
@@ -207,8 +221,10 @@ fun dateText(now: LocalDateTime): String {
     }
     // Android's SimpleDateFormat (ICU), not java.time: through desugaring, java.time gave the month
     // its stand-alone form, "23 октябрь" in Russian where a date needs "23 октября".
-    val millis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    return SimpleDateFormat(pattern, locale).format(Date(millis))
+    return remember(day, locale, pattern) {
+        val millis = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        SimpleDateFormat(pattern, locale).format(Date(millis))
+    }
 }
 
 /**
@@ -284,7 +300,7 @@ fun HomeBackground(
             drawImage(shade, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low, alpha = stopped)
         }
         Box(Modifier.fillMaxSize().diagLayer("picture")) {
-            Pictures(backdrop, gridGlass ?: frosted, filmGlass.takeIf { glassAwaitsStop }, wallpaper, scroll, collapse, cover, filmStopped, toSaver)
+            Pictures(backdrop, gridGlass ?: frosted, filmGlass.takeIf { glassAwaitsStop }, wallpaper, scroll, collapse, cover, filmStopped, toSaver, saverReveal)
         }
         if (saverImage != null) Canvas(Modifier.fillMaxSize()) {
             val a = saverReveal()
@@ -363,6 +379,7 @@ private fun Pictures(
     cover: () -> Float,
     filmStopped: () -> Float,
     toSaver: () -> Float,
+    saverReveal: () -> Float,
 ) {
     // The grid's glass goes as the film carries on into the screensaver, as the apps do: the
     // screensaver over it is see-through, and the film showed frosted under it.
@@ -387,6 +404,8 @@ private fun Pictures(
             val film = cover()
             // On the top row, the film alone through the window: nothing of Compose's full-screen.
             if (film > 0.99f && scroll() < collapse * 0.3f) return@Canvas
+            // Once the carried photo screensaver fully covers the screen, skip drawing the occluded backdrop.
+            if (saverReveal() >= 0.99f) return@Canvas
             if (bmp == null) {
                 drawRect(Color.Black)
                 return@Canvas
@@ -479,8 +498,11 @@ private fun Plate(glass: ImageBitmap?, film: ImageBitmap?, filmPlate: Boolean, d
     var filmBottom by remember { mutableStateOf<ImageBitmap?>(null) }
     var smoke by remember { mutableStateOf<ImageBitmap?>(null) }
     val filmSwap = remember { Animatable(1f) }
-    LaunchedEffect(plate, screen, deepSmoke) {
-        if (plate == null || screen == Size.Zero) return@LaunchedEffect
+    LaunchedEffect(plate, screen, deepSmoke, filmPlate) {
+        if (plate == null || screen == Size.Zero || (!filmPlate && !deepSmoke && !Wallpapers.moves() && !Wallpapers.isSource())) {
+            smoke = null
+            return@LaunchedEffect
+        }
         smoke = withContext(Dispatchers.Default) { bakePlate(smokeGlass(if (deepSmoke) FILM_SMOKE_ALONE else FILM_SMOKE), screen, plate, with(density) { PlateCorner.toPx() }, with(density) { 1.2.dp.toPx() }) }
     }
     LaunchedEffect(film, plate, screen) {
@@ -607,10 +629,15 @@ private val PlateTint = floatArrayOf(
 )
 
 /** The glass picture with the plate's tint applied ahead of time, so the plate is one plain draw. */
-private fun plateTinted(src: ImageBitmap): ImageBitmap {
-    val out = src.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+internal fun plateTinted(src: ImageBitmap): ImageBitmap {
+    val bmp = src.asAndroidBitmap()
+    val soft = if (android.os.Build.VERSION.SDK_INT >= 26 && bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
+        bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+    } else bmp
+    val out = android.graphics.Bitmap.createBitmap(soft.width, soft.height, android.graphics.Bitmap.Config.ARGB_8888)
     val paint = android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(PlateTint) }
-    android.graphics.Canvas(out).drawBitmap(src.asAndroidBitmap(), 0f, 0f, paint)
+    android.graphics.Canvas(out).drawBitmap(soft, 0f, 0f, paint)
+    if (soft !== bmp) soft.recycle()
     return out.frozen().asImageBitmap()
 }
 
@@ -627,14 +654,18 @@ private fun bakePlate(glass: ImageBitmap, screen: Size, plate: Rect, radius: Flo
     val h = plate.height.roundToInt().coerceAtLeast(1)
     val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(out)
-    canvas.drawBitmap(
-        glass.asAndroidBitmap(),
-        Matrix().apply { setScale(screen.width / glass.width, screen.height / glass.height); postTranslate(-plate.left, -plate.top) },
-        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
-    )
-    canvas.drawBitmap(smoothMask(w, h, radius), 0f, 0f, android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+    val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+        shader = android.graphics.BitmapShader(
+            glass.asAndroidBitmap(),
+            android.graphics.Shader.TileMode.CLAMP,
+            android.graphics.Shader.TileMode.CLAMP,
+        ).apply {
+            setLocalMatrix(Matrix().apply { setScale(screen.width / glass.width, screen.height / glass.height); postTranslate(-plate.left, -plate.top) })
+        }
+    }
+    canvas.drawPath(smoothRectPath(Rect(0f, 0f, w.toFloat(), h.toFloat()), radius).asAndroidPath(), fill)
     if (edge) canvas.drawBitmap(glassEdge(w, h, radius, rim).asAndroidBitmap(), 0f, 0f, null)
-    return out.frozen().asImageBitmap()
+    return out.frozenDisplay().asImageBitmap()
 }
 
 /**
@@ -690,6 +721,8 @@ fun ShelfClock(
      * screen edge. TV and tablets keep 1.0.
      */
     scale: Float = 1f,
+    /** PHONE-SEAM: phone / pad large clock digits (10% smaller, W560, pure white). */
+    phoneTimeStyle: Boolean = false,
     /** How far the time has moved to the screensaver's place ([toSaverClock]); the date and weather go. */
     toSaver: () -> Float = { 0f },
     /** The screensaver is up over Home, carrying this clock: it wanders as the screensaver's does. */
@@ -699,7 +732,14 @@ fun ShelfClock(
 ) {
     val drift = heldDrift(saving, now)
     val dateStyle = if (scale == 1f) Type.ClockDate else Type.ClockDate.copy(fontSize = Type.ClockDate.fontSize * scale)
-    val timeStyle = shelfClockTimeStyle(scale)
+    // Layout keeps the original line box; only the phone digits are drawn smaller inside it.
+    val layoutTimeStyle = shelfClockTimeStyle(scale)
+    val timeStyle = if (phoneTimeStyle) phoneClockTimeStyle(scale) else layoutTimeStyle
+    val timeCapTop = if (phoneTimeStyle) {
+        with(LocalDensity.current) {
+            ((layoutTimeStyle.fontSize.toPx() - timeStyle.fontSize.toPx()) * CAP_HEIGHT).toDp()
+        }
+    } else 0.dp
     val detailStyle = if (scale == 1f) Type.ClockDetail else Type.ClockDetail.copy(fontSize = Type.ClockDetail.fontSize * scale)
     val timeGap = 16.dp * scale
     val detailGap = 18.dp * scale
@@ -742,8 +782,8 @@ fun ShelfClock(
             timeText(now),
             style = timeStyle.copy(shadow = shadow),
             modifier = Modifier.padding(top = timeGap)
-                .toSaverClock(toSaver, timeStyle.fontSize, 0.dp, drift)
-                .capBox(timeStyle.fontSize)
+                .toSaverClock(toSaver, timeStyle.fontSize, timeCapTop, drift)
+                .capBox(layoutTimeStyle.fontSize)
                 .then(if (softDigits) Modifier.softwareText({ timeLayout }, toSaver) else Modifier),
             onTextLayout = { timeLayout = it },
         )
@@ -774,16 +814,36 @@ fun ShelfClock(
 internal fun shelfClockTimeStyle(scale: Float): TextStyle =
     if (scale == 1f) Type.Clock else Type.Clock.copy(fontSize = Type.Clock.fontSize * scale)
 
+/** PHONE-SEAM: the child face beside the phone / pad large clock: same height and vertical
+ *  position as the 10% smaller digits, so its outer edges stay inside the clock's top and bottom. */
+internal data class PhoneClockAvatarGeometry(val diameter: Dp, val topInset: Dp)
+
+internal fun phoneClockAvatarGeometry(scale: Float, fontScale: Float = 1f): PhoneClockAvatarGeometry {
+    val dateCap = Type.ClockDate.fontSize.value * scale * fontScale * CAP_HEIGHT
+    val timeGap = 16f * scale
+    val layoutTime = Type.Clock.fontSize.value * scale * fontScale
+    val drawnTime = Type.PhoneClock.fontSize.value * scale * fontScale
+    val topInset = dateCap + timeGap + (layoutTime - drawnTime) * CAP_HEIGHT
+    return PhoneClockAvatarGeometry(
+        diameter = (drawnTime * CAP_HEIGHT).dp,
+        topInset = topInset.dp,
+    )
+}
+
 /**
  * How far the clock has wandered with the screensaver ([saverDrift]), held once it ends: the time
  * goes back from where it was, the wander shrinking with the rest of the way ([toSaverClock]).
  * Dropped at once on waking, the time jumped up to 24 dp in the first frame of its way back.
  */
 @Composable
-private fun heldDrift(saving: Boolean, now: LocalDateTime): DpOffset {
-    var held by remember { mutableStateOf(DpOffset.Zero) }
-    if (saving) held = saverDrift(now)
-    return held
+private fun heldDrift(saving: Boolean, now: LocalDateTime): () -> DpOffset {
+    val held = remember { mutableStateOf(DpOffset.Zero) }
+    val live = if (saving) saverDrift(now) else null
+    return remember(saving, live) {
+        {
+            if (live != null) live().also { held.value = it } else held.value
+        }
+    }
 }
 
 /** Inter's cap top below the top of a line of natural height, as a share of the font size. */
@@ -798,7 +858,7 @@ private const val CAP_HEIGHT = 0.727f
  * becomes the screensaver's rather than one fading out and another in. [fontSize] is the time's
  * size on Home and [capTop] where its digits' cap top lies in this element's box.
  */
-private fun Modifier.toSaverClock(progress: () -> Float, fontSize: TextUnit, capTop: Dp, drift: DpOffset = DpOffset.Zero): Modifier = composed {
+private fun Modifier.toSaverClock(progress: () -> Float, fontSize: TextUnit, capTop: Dp, drift: () -> DpOffset = { DpOffset.Zero }): Modifier = composed {
     // Where Home lays the time out, read before this element's own transform.
     var placed by remember { mutableStateOf<Pair<Rect, Float>?>(null) }
     onGloballyPositioned { placed = it.boundsInRoot() to it.findRootCoordinates().size.width.toFloat() }
@@ -806,6 +866,7 @@ private fun Modifier.toSaverClock(progress: () -> Float, fontSize: TextUnit, cap
             val p = progress()
             val (box, rootW) = placed ?: return@graphicsLayer
             if (p <= 0f) return@graphicsLayer
+            val d = drift()
             val s = SaverClockStyle.fontSize.toPx() / fontSize.toPx()
             val k = 1f + (s - 1f) * p
             transformOrigin = TransformOrigin(0f, 0f)
@@ -813,8 +874,8 @@ private fun Modifier.toSaverClock(progress: () -> Float, fontSize: TextUnit, cap
             scaleY = k
             val targetCapTop = SaverClockTop.toPx() + SaverClockStyle.fontSize.toPx() * CAP_TOP
             val targetLeft = if (AerialSettings.clockRight) rootW - SaverClockSide.toPx() - box.width * s else SaverClockSide.toPx()
-            translationX = p * (targetLeft - box.left + drift.x.toPx())
-            translationY = p * (targetCapTop - s * capTop.toPx() - box.top + drift.y.toPx())
+            translationX = p * (targetLeft - box.left + d.x.toPx())
+            translationY = p * (targetCapTop - s * capTop.toPx() - box.top + d.y.toPx())
             // The screensaver shows no time: Home's goes as the screensaver comes.
             if (!AerialSettings.screensaverClock) alpha = 1f - p
             // Its shadow lies outside the capBox: an offscreen buffer would cut it as it fades.
@@ -931,6 +992,13 @@ fun VpnBadge(color: Color, modifier: Modifier = Modifier, fontSize: TextUnit = 1
 val LocalStatusPillTrailing = compositionLocalOf<(@Composable (Color) -> Unit)?> { null }
 
 /**
+ * Product extension point: whether the status pill shows the permission warning triangle
+ * (left of the gear on phone, leftmost before the network glyph on TV). Aerial supplies the
+ * slot; product code owns the state.
+ */
+val LocalStatusPillPermissionAlert = compositionLocalOf { false }
+
+/**
  * Top right: network and, once the shelf clock has scrolled away, the time. Focusable: it is
  * where Up from the top row leads, and it opens Control Center.
  */
@@ -945,43 +1013,83 @@ fun StatusPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val phone = ProductTraits.isPhone
+    // PHONE-SEAM: a tablet's window is far wider than a phone's in dp, so the pill grows with the
+    // tablet step; TV keeps its own 34 dp pill and literals untouched.
+    val tablet = phone && phoneIsTablet()
+    val spec = if (phone) phonePillSpec(tablet) else null
+    val pillHeight = if (spec != null) spec.height else 34.dp
+    val pillPadding = if (spec != null) spec.horizontalPadding else 14.dp
+    val pillSpacing = if (spec != null) spec.spacing else 10.dp
+    val gearSize = if (spec != null) spec.gearSize else 17.dp
     Pressable(
         onClick = onClick,
         enabled = enabled,
         focusRequester = focusRequester,
-        focusedScale = 1.08f,
+        focusedScale = if (phone) 1f else 1.08f,
         modifier = modifier,
-        label = stringResource(R.string.cc_title),
+        label = stringResource(
+            if (LocalStatusPillPermissionAlert.current) {
+                R.string.cc_title_permission_alert
+            } else {
+                R.string.cc_title
+            },
+        ),
     ) { state ->
         LaunchedEffect(state.focused) { onFocused(state.focused) }
-        val bg by animateColorAsState(
+        val focusBg by animateColorAsState(
             if (state.focused) Palette.Focus else Color.Transparent,
             tween(160, easing = Motion.EaseOut), label = "pill-bg",
         )
-        val fg = if (state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        // PHONE-SEAM: the phone has no remote focus, so the collapsed pill keeps one look:
+        // no plate and no outline over the wallpaper, only the light glyphs, never a white
+        // filled highlight or inverted glyphs. The TV pill still follows focus as before.
+        val fg = if (!phone && state.focused) Palette.OnFocus else Color.White.copy(alpha = 0.9f)
+        val shape = RoundedCornerShape(50)
         Row(
             Modifier
-                .clip(RoundedCornerShape(50))
-                .drawBehind { drawRect(bg) }
-                .height(34.dp)
-                .padding(horizontal = 14.dp),
+                .clip(shape)
+                .drawBehind { if (!phone) drawRect(focusBg) }
+                .height(pillHeight)
+                .padding(horizontal = pillPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(pillSpacing),
         ) {
-            val glyph = when (network.kind) {
-                NetKind.Wifi -> Glyph.Wifi
-                NetKind.Ethernet -> Glyph.Ethernet
-                NetKind.Offline -> Glyph.Offline
+            if (ProductTraits.isPhone) {
+                // PHONE-SEAM: the native status bar now carries network, signal and battery;
+                // the desktop pill keeps the gear (Control Center) entry and the product's mode
+                // badge (local shield / remote cloud) with the session countdown. The gear uses
+                // the mainstream Android settings glyph, matching the system status settings.
+                // PHONE-SEAM: a permission warning triangle sits left of the gear when some
+                // required item is off, in child and parent mode alike. It shares the pill's
+                // transparent glyph style; orange matches the status page's warning tone.
+                if (LocalStatusPillPermissionAlert.current) {
+                    val alertSize = if (spec != null) spec.alertGlyphSize else 22.dp
+                    GlyphIcon(Glyph.Warning, Palette.Orange, alertSize)
+                }
+                GlyphIcon(Glyph.Gear, fg, gearSize)
+                LocalStatusPillTrailing.current?.invoke(fg)
+            } else {
+                // Leftmost: a permission warning triangle when some required item is off;
+                // orange matches the status page's warning tone.
+                if (LocalStatusPillPermissionAlert.current) {
+                    GlyphIcon(Glyph.Warning, Palette.Orange, 16.dp)
+                }
+                val glyph = when (network.kind) {
+                    NetKind.Wifi -> Glyph.Wifi
+                    NetKind.Ethernet -> Glyph.Ethernet
+                    NetKind.Offline -> Glyph.Offline
+                }
+                GlyphIcon(glyph, fg, 17.dp, level = network.level)
+                if (network.vpn) VpnBadge(fg)
+                rememberBattery()?.let { BatteryBadge(it, fg) }
+                if (showTime) {
+                    BasicText(timeText(now), style = Type.Headline.copy(color = fg))
+                }
+                GlyphIcon(Glyph.Switches, fg, 17.dp)
+                // Product hook: guard status and session countdown. Aerial does not know either.
+                LocalStatusPillTrailing.current?.invoke(fg)
             }
-            GlyphIcon(glyph, fg, 17.dp, level = network.level)
-            if (network.vpn) VpnBadge(fg)
-            rememberBattery()?.let { BatteryBadge(it, fg) }
-            if (showTime) {
-                BasicText(timeText(now), style = Type.Headline.copy(color = fg))
-            }
-            GlyphIcon(Glyph.Switches, fg, 17.dp)
-            // Product hook: guard status and session countdown. Aerial does not know either.
-            LocalStatusPillTrailing.current?.invoke(fg)
         }
     }
 }

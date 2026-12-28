@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.planyourtv.policy.FamilyMember
 import com.planyourtv.policy.MemberPin
+import com.planyourtv.policy.MemberRole
 import com.planyourtv.policy.switchPinExemptAt
 import com.planyourtv.runtime.FamilyHub
 import java.time.LocalDateTime
@@ -77,6 +78,22 @@ object MemberSwitchAuth {
 
     /** True until the pre-V48 device-wide switch has been copied and marked migrated. */
     fun legacyFallbackActive(): Boolean = legacyFallbackRequired
+
+    /**
+     * Direction-aware switch requirement for the TV/phone sheet.
+     *
+     * A parent account may switch to any other account without a password. A child (or an
+     * unknown/legacy role) keeps the existing device-wide policy for every target. Roles are
+     * fixed at creation, so the active member is the only new input.
+     */
+    fun requiresPin(
+        active: FamilyMember?,
+        target: FamilyMember,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): Boolean {
+        if (active?.role == MemberRole.PARENT) return false
+        return requiresPin(target, now)
+    }
 
     /**
      * True when entering [member] must ask for its password at [now].

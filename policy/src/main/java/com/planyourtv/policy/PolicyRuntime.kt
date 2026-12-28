@@ -454,6 +454,11 @@ object PolicyRuntime {
         // A product blocklist is a device-level restriction, not a session scope: keep it even
         // on the lock desktop, during study mode, and when no grant is active.
         if (packageName in productBlocklist) return false
+        // Maker child environments stay usable for the parent when child mode is off or
+        // temporarily unlocked; inside any child scope they are never authorized.
+        if (ExclusiveSystemModes.isExclusive(packageName)) {
+            return !isStudyMode() && !isAppScopeActive()
+        }
         return when {
             isStudyMode() ->
                 packageName in studyPackages() && packageName !in accessBlocklist
@@ -491,6 +496,11 @@ object PolicyRuntime {
     fun shouldBlock(context: Context, packageName: String): Boolean {
         if (packageName == context.packageName) return false
         if (packageName in productBlocklist) return true
+        // The maker's own child environment replaces this guard; it is sent back whenever the
+        // guard surface (lock or a live scope) is in control. The parent unlock is not guarded.
+        if (ExclusiveSystemModes.isExclusive(packageName)) {
+            return isStudyMode() || isAppScopeActive() || isLockScreen()
+        }
         if (isStudyMode()) {
             return packageName in accessBlocklist || packageName !in studyPackages()
         }
@@ -1713,7 +1723,7 @@ object PolicyRuntime {
     }
 
     private fun publish() {
-        val packages = studyPackages()
+        val packages = studyPackages() - ExclusiveSystemModes.packages
         val studyActive = isStudyMode()
         _state.value = PolicyUiState(
             loaded = loaded,
@@ -1731,7 +1741,8 @@ object PolicyRuntime {
             // Study replaces the desktop scope with the study list; the grant itself is kept
             // untouched underneath so leaving study returns to the same lock screen.
             accessMode = if (studyActive) AccessMode.APPS else accessMode,
-            allowedPackages = if (studyActive) packages else allowedPackages,
+            allowedPackages = (if (studyActive) packages else allowedPackages) -
+                ExclusiveSystemModes.packages,
             validUntil = validUntil,
             userIconUrl = userIconUrl,
             cloudActiveMemberId = cloudActiveMemberId,

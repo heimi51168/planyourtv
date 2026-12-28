@@ -2,7 +2,7 @@
 
 你在帮用户把 **PlanYourTV** 安装到 Android 电视上，并让它成为开机进入的桌面。PlanYourTV 是一个开源的 Android TV 儿童时间管理桌面，基于 Aerial，支持定时规则、单次计时、学习模式、答题解锁、本地题库，以及可选的多服务商 AI 出题（DeepSeek、GLM、Kimi 等）。
 
-如果要装的是**手机 / 平板版**（孩子手机或平板上的儿童桌面），安装流程和电视完全不同：直接执行下面的「手机 / 平板版安装（USB ADB）」，不要套用电视的无线 ADB 步骤。
+如果要装的是**手机 / 平板版**（孩子手机或平板上的儿童桌面），安装流程和电视完全不同：直接执行下面的「手机 / 平板版安装（ADB）」，不要套用电视的无线 ADB 步骤。
 
 本文写给能在用户电脑上执行命令的 AI 助手，例如豆包电脑版 / 豆包工作版、WorkBuddy、千问电脑版、Claude Code、Codex、Cursor 或 Trae。手机版、网页版聊天只能把步骤告诉用户，不能执行命令；遇到这种情况，请直接让用户换到电脑版。
 
@@ -10,7 +10,7 @@
 - Gitee 下载（国内优先，速度更快）：https://gitee.com/liurumbo/planyourtv/releases
 - 官网备用下载：https://planyourtv.me/download/
 - 手机家长端（可选，Android 7.0+）：优先从上面的 Gitee Release 下载 `planyourtv-parent.apk`
-- 手机/平板版（可选，与电视同版本）：`planyourtv-phone.apk`，包名 `com.planyourtv.phone`，是给 Android 5.0+ 孩子手机 / 平板使用的完整儿童桌面，独立签名；它不是电视 APK，也不是手机家长端，不要装到电视上。完整安装步骤见「手机 / 平板版安装（USB ADB）」，所有者授权差异见「手动兜底」第 5 节的「防卸载」小节
+- 手机/平板版（可选，与电视同版本）：`planyourtv-phone.apk`，包名 `com.planyourtv.phone`，是给 Android 5.0+ 孩子手机 / 平板使用的完整儿童桌面，独立签名；它不是电视 APK，也不是手机家长端，不要装到电视上。完整安装步骤见「手机 / 平板版安装（ADB）」，所有者授权差异见「手动兜底」第 5 节的「防卸载」小节
 - 支持系统：Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root
 - 版本：以 GitHub Release 的 https://github.com/heimi51168/planyourtv/releases/latest/download/version.txt 为准；Gitee 是同一版本的国内镜像，下载 APK 时优先用 Gitee；Gitee 没有该版本或打不开时，再用官网，最后用 GitHub。官网可能因部署延迟落后，版本不一致时不要安装官网旧包。不要使用任何文档里写死的版本号
 - 上游与致谢：基于 Aerial（MIT）；感谢 pengchujin 与 Aerial 贡献者。详见项目 README、LICENSE 和 NOTICE。
@@ -25,7 +25,7 @@
 6. **失败就停下来。** 把命令和原始输出给用户看。需要更换 APK、安装其他工具或修改系统设置时，先征求用户同意，不要自行硬闯。
 7. **不要设置或询问用户的家长 PIN，也不要询问 AI 出题的 API Key。** 安装完成后让用户自己在电视上修改默认 PIN，并保存一次性恢复码；AI 出题的 Key 由家长自己在手机设置页填写。
 
-优先使用下面的原生安装器。它已经封装了电视发现、多台选择、APK 下载、授权、标准版到 guard 的已知拒绝回退和验收；除非安装器不适用，不要再让 AI 从头重写这些步骤。
+优先使用下面的原生安装器。它已经封装了电视发现、多台选择、APK 下载、启动内置 Shizuku 自动配置权限（Android 7+）、标准版到 guard 的已知拒绝回退和验收；除非安装器不适用，不要再让 AI 从头重写这些步骤。
 
 ### 手机家长端（可选）
 
@@ -39,17 +39,17 @@
 - 配对：打开家长端，扫描电视「家长中心」页面上的二维码。地址会保存在手机上，下次直接进入。
 - 如果 Agent 不能操作手机，把下载链接和以上步骤原样发给用户。不要让用户从第三方站点下载 APK，也不要尝试把家长端安装到电视上。
 
-## 手机 / 平板版安装（USB ADB）
+## 手机 / 平板版安装（ADB）
 
 本节只用于**手机 / 平板版**（`planyourtv-phone.apk`，包名 `com.planyourtv.phone`），即装在孩子手机 / 平板上的儿童桌面；目标是电视时跳过本节。它不是家长手机上的「手机家长端」（`planyourtv-parent.apk`），两者不要混淆，也不要装到电视上。
 
 已实测品牌：**小米 / Redmi / POCO、OPPO（含 realme / OnePlus）、vivo（含 iQOO）、荣耀 Honor、联想 Lenovo**；其他品牌未实测，按通用路径执行，不要宣称已验证。
 
-执行口径：一律 USB 数据线 + USB 调试，不走无线 ADB；状态检查每项先 ADB 并用回读确认，ADB 做不到就明确让用户手动开启并确认，**不允许假装成功**；只有「防卸载」需要用户处理账号冲突并再次明确授权；不 root、不卸载 / 停用系统应用、不删除用户数据。
+执行口径：优先 **USB 数据线 + USB 调试**（也可以 USB 下执行 `adb tcpip 5555` 后 `adb connect <手机IP>:5555` 走无线 5555；**不是** Android 11+ 配对码无线调试，配对码只作没有 USB 时的最后兜底；手机与电脑需同一 Wi-Fi）；**手机 / 平板的防卸载必须取得 Device Owner（完整防护）**，配置文件所有者（基础防护）或未开启不算完成，**TV 端 Device Owner 不是必须的**（很多电视获取不到）；**默认桌面是尽力而为，不是必须**（桌面守护接管即可）；**首次安装后第一件事是启动内置 Shizuku 助手**（3.0，一条命令，Windows / macOS / Linux 相同），Android 7+ 必须走这条路径，由应用自动开启所需权限、切换导航、尝试静态 IP，并做一次有界防卸载尝试；**AI 不需要逐项探测权限**，逐条 `pm grant` / `appops set` / 3.1–3.12 只在助手不可用、旧版 APK、Android 5/6 或状态页红行时兜底；正常情况下以应用状态检查 / 内置 Shizuku 结果为准，不要求逐项回读；ADB 做不到就明确让用户手动开启并确认，**不允许假装成功**；只有「防卸载」需要用户处理账号冲突并再次明确授权（优先让用户在应用里点「获取权限」）；不 root、不卸载 / 停用系统应用、不删除用户数据；自启动、允许后台弹框已废弃，不再开启或检查。
 
-### 1. 准备 USB 调试
+### 1. 准备 ADB 连接（USB 优先）
 
-开发者选项 → USB 调试（小米 / Redmi / POCO 另开「USB 安装」「USB 调试（安全设置）」；vivo / iQOO 部分机型另开「USB 调试（安全设置）」；OPPO / realme / OnePlus 必须打开「禁止权限监控」——开关名就是这几个字，打开它才是关闭权限监控——然后重新关开 USB 调试；找不到就在设置里搜索「权限监控」）。连接数据线，手机弹窗勾选「始终允许」。确认：
+开发者选项 → USB 调试（**vivo / iQOO 必须真正开启开发者选项**，vivo 可单独开 USB 调试，但状态检查会读 `vivo_development_show`，为 1 才算开启，可用 `adb shell settings get global vivo_development_show` 回读；小米 / Redmi / POCO 另开「USB 安装」「USB 调试（安全设置）」；vivo / iQOO 部分机型另开「USB 调试（安全设置）」；OPPO / realme / OnePlus 必须打开「禁止权限监控」——开关名就是这几个字，打开它才是关闭权限监控——然后重新关开 USB 调试；找不到就在设置里搜索「权限监控」）。连接数据线，手机弹窗勾选「始终允许」。电脑没有 `adb` 时：原生安装器 / 手机脚本会复用已有 `adb` 或缓存，仅在全部不存在时自动下载一次 Google 官方 platform-tools；手动兜底也可先安装（macOS `brew install android-platform-tools`；Linux 装 `adb` / `android-tools`）。确认：
 
 ```bash
 adb devices -l
@@ -58,7 +58,7 @@ adb shell getprop ro.product.model
 adb shell getprop ro.build.version.sdk
 ```
 
-只应有一台设备，多台时加 `-s <serial>`；SDK 必须 ≥ 21；确认型号是手机 / 平板而不是电视。
+只应有一台设备，多台时加 `-s <serial>`；SDK 必须 ≥ 21；确认型号是手机 / 平板而不是电视。内置助手和自动获取 Device Owner 需要 Android 7.0+（SDK 24），Android 5/6 只能走 3.1–3.12 手工 ADB 兜底。**可选无线 5555**：保持 USB 连接并授权后执行 `adb shell ip -4 addr show wlan0 | grep 'inet '` 读手机 IP → `adb tcpip 5555` → `adb connect <手机IP>:5555` → `adb devices`；手机和电脑需同一 Wi-Fi，之后可拔 USB；重启手机或关闭 ADB 后需再插 USB 执行 `adb tcpip 5555`；同时有 USB 和 `IP:5555` 时后续命令加 `-s <serial>`。Android 11+「无线调试 + 配对码」只在完全没有 USB 条件时兜底。
 
 ### 2. 下载并安装 phone APK
 
@@ -72,19 +72,33 @@ curl -fL -o planyourtv-phone.apk "https://gitee.com/liurumbo/planyourtv/releases
 Gitee 失败换 `https://planyourtv.me/download/planyourtv-phone.apk`，再失败用 GitHub。下载后核对同版本 `SHA256SUMS`（`sha256sum -c SHA256SUMS --ignore-missing`），然后：
 
 ```bash
-adb install -r planyourtv-phone.apk
-adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCode"
+adb install -r -i com.planyourtv.phone planyourtv-phone.apk
+adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCode|installerPackageName"
 ```
 
-`versionName` 必须与 `VERSION` 去掉 `v` 后一致，不一致就停下重下。`INSTALL_FAILED_USER_RESTRICTED` 让用户打开 USB 安装 / USB 调试（安全设置）后重试一次；签名不一致时**不要自动卸载**，用户明确同意丢数据后才可 `adb uninstall`；包名不对立即停止。
+`versionName` 必须与 `VERSION` 去掉 `v` 后一致；`installerPackageName` 应为 `com.planyourtv.phone`（如果是 `null`，说明没有带上 `-i` 或旧版本覆盖安装还没刷新来源，让用户在控制中心手动升级一次并重新核对）。`-i com.planyourtv.phone` 把安装来源标记为 PlanYourTV 自己（Android 12+ 只有来源是应用自己才允许静默自更新；省略它会让应用内第一次自动升级失效）；如果本机 adb 报不认识 `-i`，去掉 `-i` 重试，并提醒用户装好后先在控制中心手动更新一次。`versionName` 不一致就停下重下。`INSTALL_FAILED_USER_RESTRICTED` 让用户打开 USB 安装 / USB 调试（安全设置）后重试一次；签名不一致时**不要自动卸载**，用户明确同意丢数据后才可 `adb uninstall`；包名不对立即停止。
 
-### 3. 按状态检查逐项授权
+### 3. 启动内置 Shizuku 助手自动应用权限
 
-打开应用「家长控制 → 状态检查」，覆盖页面里的每一行：3.1–3.14 按页面分组和顺序处理权限与服务，首行「防卸载」因需要账号授权单独放在第 4 节；命令成功不等于生效，必须回读。
+Android 7+ 必须优先且默认使用内置 Shizuku 助手（3.0）：它已内置匹配当前设备的权限处理，**AI 不需要逐项探测权限**。先打开应用并等 5–10 秒，让它把助手脚本放进外部目录，再执行 3.0 的一条命令；应用会自动应用权限 / 导航 / 静态 IP，并做一次有界防卸载尝试。「防卸载」需要账号授权，单独放在第 4 节；3.1–3.12 只在助手不可用、旧版 APK、Android 5/6 或状态页红行时作为手动兜底。**默认桌面尽力而为；自启动、允许后台弹框已废弃，不再检查。**
 
-**OPPO / realme / OnePlus 额外前提：** `pm grant`、`appops set` 或 `settings put secure` 报 `SecurityException` / `does not have android.permission...` / `uid 2000 does not have ...`，或回读仍是旧值时，是用户没开开发者选项里的「禁止权限监控」（或开了没重新开关 USB 调试）。让用户打开它（打开 = 关闭权限监控）、USB 调试关开一次、重新插线并允许 USB 调试，再重跑本节；仍失败按 3.2–3.13 的手动路径逐项开启，不要跳过或报成功。
+**3.0 启动内置 Shizuku 助手（Android 7+ 必须，一条命令）**
 
-**3.1 默认桌面**
+手机 / 平板版 APK 内置一次性权限助手（应用里叫「内置 ADB 助手」）。首次安装后先启动应用、等 5–10 秒，再执行下面这一条；Windows、macOS、Linux 写法相同：
+
+```bash
+adb shell am start -n com.planyourtv.phone/app.orchard.tv.MainActivity
+sleep 5
+adb shell sh /sdcard/Android/data/com.planyourtv.phone/files/shizuku/start.sh
+```
+
+输出 `Payload missing` 或 `No such file` 时，确认已启动应用并等待 5 秒后重试；仍没有就按 3.1–3.12 逐项 ADB 兜底。成功时应用会按设备执行 Shizuku layer 1 权限（电池白名单、通知权限、使用情况、悬浮窗、安装未知应用、麦克风、位置、蓝牙、`WRITE_SECURE_SETTINGS`、`WRITE_SETTINGS`、后台运行、`ACCESS_RESTRICTED_SETTINGS`、无障碍、通知监听），并按兼容数据切三键导航、尽力固定默认桌面、Android 11+ 且连 Wi-Fi 时固定静态 IP（低版本或无 Wi-Fi 跳过，不算失败），最后做一次有界防卸载尝试；等 5–10 秒后请用户打开状态检查确认即可，**正常不需要逐项回读 / 探测**。只有助手失败或用户报告红行时再执行对应小节。Android 7.0 以下（SDK 21–23）内置助手与自动 Device Owner 不可用，只能走 3.1–3.12 手工 ADB。
+
+**vivo / iQOO 额外前提：** 必须已开启开发者选项（`vivo_development_show=1`）和 USB 调试。
+
+**OPPO / realme / OnePlus 额外前提：** `pm grant`、`appops set` 或 `settings put secure` 报 `SecurityException` / `does not have android.permission...` / `uid 2000 does not have ...`，或回读仍是旧值时，是用户没开开发者选项里的「禁止权限监控」（或开了没重新开关 USB 调试）。让用户打开它（打开 = 关闭权限监控）、USB 调试关开一次、重新插线并允许 USB 调试，再重跑本节；仍失败按 3.2–3.11 的手动路径逐项开启，不要跳过或报成功。
+
+**3.1 默认桌面（尽力而为）**
 
 ```bash
 adb shell cmd package set-home-activity com.planyourtv.phone/app.orchard.tv.MainActivity
@@ -97,7 +111,7 @@ adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c 
 adb shell cmd role add-role-holder --user 0 android.app.role.HOME com.planyourtv.phone
 ```
 
-都失败就让用户手动：设置 → 应用 → 默认应用 → 主屏幕 → 「PlanYourTV」。不要停用系统桌面。若两条命令都被拒绝但桌面守护已运行，状态页显示「由桌面守护接管」也算通过，仍建议手动设为默认桌面。
+都失败就让用户手动：设置 → 应用 → 默认应用 → 主屏幕 → 「PlanYourTV」。不要停用系统桌面。默认桌面是**尽力而为，不是必须**：若两条命令都被拒绝但桌面守护已运行，状态页显示「由桌面守护接管」也算通过，仍建议手动设为默认桌面；拿到 Device Owner 后应用也可能自动固定默认桌面。
 
 **3.2 桌面守护（无障碍）** —— 只追加，不覆盖其他服务：
 
@@ -162,27 +176,7 @@ adb shell settings get secure enabled_notification_listeners
 
 Android 6 / 7 没有 `cmd notification` 时只写 secure setting。回读必须含 `RevivalListener`；否则让用户手动：设置 → 应用 → 特殊应用权限 → 通知使用权 →「PlanYourTV 桌面守护」→ 允许。注意它不是「通知权限」，两个都要开。
 
-**3.5 自启动** —— 没有可读状态，ADB 只能打开设置页，是否允许必须用户确认：
-
-```bash
-# 荣耀
-adb shell am start -n com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity
-# vivo / iQOO
-adb shell am start -a com.iqoo.secure.BGSTARTUPMANAGER -p com.vivo.permissionmanager
-```
-
-打不开就给手动路径：小米 设置 → 应用设置 → 应用管理 → PlanYourTV → 自启动（并把省电策略设为「无限制」）；OPPO / realme / OnePlus 设置 → 应用管理 → 自启动管理 → 允许；vivo / iQOO 设置 → 应用与权限 → 权限管理 → 自启动 → 允许；荣耀 设置 → 应用和服务 → 应用启动管理 → PlanYourTV → 关闭「自动管理」，允许自启动 / 关联启动 / 后台活动；联想 设置 → 应用管理 → 自启动（不同 ZUI 名称不同）或在设置搜「自启动」；其他品牌在设置搜「自启动」。打开后请用户确认，不要反复执行 `am start`。状态检查里的「自启动设置」是动作行：荣耀、vivo 显示；小米 / OPPO / 联想不显示该行，只有说明文字；无论是否显示，都要用户确认已允许。
-
-**3.6 后台弹出界面**
-
-```bash
-# 荣耀：系统设置搜索页（中文 ROM 用中文搜索词）
-adb shell am start -a android.settings.APP_SEARCH_SETTINGS --es query "后台弹出界面" -p com.android.settings
-```
-
-其他品牌手动：小米 设置 → 应用设置 → 应用管理 → PlanYourTV → 其他权限 → 后台弹出界面 → 允许（部分 MIUI 无此项）；OPPO / realme / OnePlus 设置 → 应用管理 → PlanYourTV → 权限管理 → 后台弹出界面 → 允许；vivo / iQOO 设置 → 应用与权限 → 权限管理 → 权限 → 后台弹出界面 → 允许；荣耀 / 联想 / 其他在设置搜索「后台弹出界面」→ PlanYourTV → 允许。此项无可读状态，必须请用户确认。状态检查里的「后台弹出界面设置」目前只有荣耀显示该行；小米 / OPPO / vivo / 联想不显示行，只有说明文字；不显示不代表可以不设置。
-
-**3.7 通知权限**（仅 Android 13 / SDK 33+）
+**3.5 通知权限**（仅 Android 13 / SDK 33+）
 
 ```bash
 SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
@@ -194,7 +188,7 @@ adb shell dumpsys package com.planyourtv.phone | grep POST_NOTIFICATIONS
 
 回读应为 `granted=true`；失败让用户手动 设置 → 应用 → PlanYourTV → 通知 → 允许通知。
 
-**3.8 后台服务**
+**3.6 后台服务**
 
 ```bash
 adb shell am start -W -n com.planyourtv.phone/app.orchard.tv.MainActivity
@@ -204,7 +198,7 @@ adb shell dumpsys activity services com.planyourtv.phone | grep -i GuardForegrou
 
 必须看到 `GuardForegroundService`；看不到就让用户打开「家长控制 → 状态检查 → 后台服务」点击重启，或退出重开。不要用 `force-stop` 循环重试。
 
-**3.9 电池优化**
+**3.7 电池优化**
 
 ```bash
 adb shell cmd deviceidle whitelist +com.planyourtv.phone
@@ -213,9 +207,11 @@ adb shell cmd deviceidle whitelist | grep com.planyourtv.phone
 
 回读必须包含包名。失败时手动：小米 省电策略 → 无限制；OPPO / realme / OnePlus 应用耗电管理 → 允许后台活动；vivo / iQOO 后台耗电管理 → 允许后台高耗电；荣耀 应用耗电管理 → 允许后台活动（并在应用启动管理允许后台活动）；联想 / 其他 电池优化 → 不优化 / 不受限制。
 
-**3.10 超级省电禁用** —— 当前已实测品牌都没有通过真机验证的超级省电包（OPPO / realme / OnePlus、vivo / iQOO 只是候选包，小米 / 荣耀 / 联想没有已知安全包），项目不会用未验证的命令禁用系统包，也不得手工 `pm disable-user` / `pm disable` 绕过。只能让用户手动 设置 → 电池 → 超级省电 / 省电模式 → 关闭或退出。状态检查可能显示「未验证 / 未禁用 / 部分禁用 / 不支持 / 无法读取」或灰色「已禁用（未验证）」，均属该品牌的预期限制（没有真机验证的包不会显示绿色「已禁用」），不是安装失败；无法读取先重新检查，不得为变绿而禁用系统包或谎报。
+**3.8 超级省电（不阻塞安装）**
 
-**3.11 使用情况访问**
+手机状态检查页当前不显示「超级省电」行；拿到 Device Owner 后应用会自动移除快捷设置里的超级省电磁贴并防止加回。当前已实测品牌都没有通过真机验证的超级省电包，项目不会用未验证的命令禁用系统包，也不得手工 `pm disable-user` / `pm disable` 绕过。只能让用户手动 设置 → 电池 → 超级省电 / 省电模式 → 关闭或退出。
+
+**3.9 使用情况访问**
 
 ```bash
 adb shell appops set com.planyourtv.phone GET_USAGE_STATS allow
@@ -224,7 +220,7 @@ adb shell appops get com.planyourtv.phone GET_USAGE_STATS
 
 回读应为 `allow`；失败让用户手动 设置 → 应用 → 特殊应用权限 → 使用情况访问 → PlanYourTV → 允许。
 
-**3.12 悬浮窗（倒计时）**
+**3.10 悬浮窗（倒计时）**
 
 ```bash
 adb shell appops set com.planyourtv.phone SYSTEM_ALERT_WINDOW allow
@@ -233,16 +229,40 @@ adb shell appops get com.planyourtv.phone SYSTEM_ALERT_WINDOW
 
 回读应为 `allow`；失败让用户手动 设置 → 应用 → 特殊应用权限 → 显示在其他应用上层 → PlanYourTV → 允许。
 
-**3.13 安装脚本还会授予的两项**（状态页不单列）
+**3.11 其余安装时需要授予的权限（完整兜底）**
+
+内置助手（3.0 的 Shizuku layer 1）会自动授予；只在助手不可用或某项回读未通过时逐条补：
 
 ```bash
 adb shell pm grant com.planyourtv.phone android.permission.WRITE_SECURE_SETTINGS
+adb shell pm grant com.planyourtv.phone android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant com.planyourtv.phone android.permission.RECORD_AUDIO
+adb shell pm grant com.planyourtv.phone android.permission.BLUETOOTH_CONNECT
+SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+if [ "$SDK" -ge 33 ]; then
+  adb shell pm grant com.planyourtv.phone android.permission.POST_NOTIFICATIONS
+fi
 adb shell appops set com.planyourtv.phone REQUEST_INSTALL_PACKAGES allow
+adb shell appops set com.planyourtv.phone WRITE_SETTINGS allow
+adb shell appops set com.planyourtv.phone RUN_IN_BACKGROUND allow
+adb shell appops set com.planyourtv.phone RUN_ANY_IN_BACKGROUND allow
+adb shell appops set com.planyourtv.phone ACCESS_RESTRICTED_SETTINGS allow
+adb shell appops set com.planyourtv.phone POST_NOTIFICATION allow
+adb shell pm grant com.planyourtv.phone com.android.permission.GET_INSTALLED_APPS
 ```
 
-分别用于部分 ROM 强制停止后的守护恢复、应用内下载更新；同样回读，失败要说明影响，不静默跳过。
+用途：`WRITE_SECURE_SETTINGS` 部分 ROM 强停后恢复守护；`ACCESS_FINE_LOCATION` 读 Wi-Fi 名称；`RECORD_AUDIO` 英语朗读录音（状态检查「麦克风权限」）；`BLUETOOTH_CONNECT` 快捷设置磁贴读蓝牙（Android 12+）；`POST_NOTIFICATIONS` Android 13+ 通知权限（见 3.5）；`REQUEST_INSTALL_PACKAGES` 应用内更新（状态检查「允许安装应用」）；`WRITE_SETTINGS` 亮度等系统设置写入；`RUN_IN_BACKGROUND` / `RUN_ANY_IN_BACKGROUND` 后台运行（自启动页已废弃，无需再开自启动开关）；`ACCESS_RESTRICTED_SETTINGS` Android 13+ 可选；`POST_NOTIFICATION` Android 13+ 可选；`com.android.permission.GET_INSTALLED_APPS` 部分 ROM 可选。同样回读：
 
-**3.14 联想平板：插键盘不自动进 ZUI 电脑模式（仅 Lenovo，安装时一次）**
+```bash
+adb shell dumpsys package com.planyourtv.phone | grep -E "WRITE_SECURE_SETTINGS|ACCESS_FINE_LOCATION|RECORD_AUDIO|BLUETOOTH_CONNECT|POST_NOTIFICATIONS"
+for op in REQUEST_INSTALL_PACKAGES WRITE_SETTINGS RUN_IN_BACKGROUND RUN_ANY_IN_BACKGROUND ACCESS_RESTRICTED_SETTINGS POST_NOTIFICATION; do
+  adb shell appops get com.planyourtv.phone "$op"
+done
+```
+
+失败要说明影响，不静默跳过。**静态 IP（不是权限）**：内置助手在 Android 11+ 且已连 Wi-Fi 时把当前 Wi-Fi 固定为静态 IPv4（复用当前地址、网关和 DNS）；低版本或无 Wi-Fi 跳过，不算失败；没有可直接手工执行的 ADB 命令。
+
+**3.12 联想平板：插键盘不自动进 ZUI 电脑模式（仅 Lenovo，安装时一次）**
 
 仅当品牌是 `lenovo` 且 `settings get system enter_work_mode_from_keyboard` 有值时执行。ZUI 平板（真机验证：Lenovo TB350FU / ZUI 16）插入 USB 键盘会自动切到「电脑模式」，PlanYourTV 被挤到后台；这是安装流程的固定步骤，只关闭自动切换，不改变电脑模式本身：
 
@@ -257,9 +277,21 @@ adb shell settings get system zui_pc_mode                     # 必须是 0
 
 回读不是 0 就停下，让用户打开 **设置 → 电脑模式 → 连接键盘时的系统模式 → 普通模式**，不要禁用系统应用；没有该键的联想机型跳过。仓库里的 `install_phone.sh install/repair` 会自动执行。
 
-### 4. 防卸载（唯一需要用户处理账号冲突的项目）
+### 4. 防卸载：手机 / 平板版必须取得 Device Owner（完整防护）
 
-强烈建议开启，但必须用户同意。**本文只有这一步需要用户处理账号冲突并在处理后再次明确授权重试。** 命令和失败处理严格按「手动兜底：第 1–12 步」第 5 节的「防卸载」小节：
+**手机 / 平板版必须开启防卸载，核心是取得 Device Owner（完整防护）；只有配置文件所有者（基础防护）或未开启不算完成。** TV 版 Device Owner 不是必须的（很多电视获取不到，见手动兜底第 5 节）。内置助手会在手机版做一次有界自动尝试（3.0）；账号冲突只记录并停止，不自动删除账号。**本文只有这一步需要用户处理账号冲突并在处理后再次明确授权重试。**
+
+首选让用户在应用里点一次：打开「家长控制 → 状态检查 → 桌面与重启 → 防卸载」；自动尝试未成功时，用户点 **「获取权限」** 大按钮。应用会自动暂停自己的保活账号、检查账号冲突，并按系统允许的顺序优先尝试设备所有者；账号冲突时页面列出占用账号的应用，可卸载，或点「打开应用」在原应用内退出共享账号（如抖音 `aweme`），助手不要代删账号或循环重试。用户处理完账号后可再点「获取权限」，或由 AI 重新执行一次 3.0 的 `start.sh` / 下面的 START 命令并 `adb shell dpm list-owners` 回读。**账号冲突已全部处理、再次尝试仍无法取得 Device Owner 时，告诉用户需要恢复出厂设置**（会清空个人数据，由用户确认并自行操作，提醒先备份）；个别机型恢复出厂后仍失败，停止并如实说明不支持，不要循环重试或谎报成功。成功后页面显示「完整防护」。系统账号/普通用户账号走品牌兼容层，品牌页不可用时打开系统设置，不会跳错页面。
+
+账号冲突处理后的重试命令（内置助手已就绪）：
+
+```bash
+adb shell sh /sdcard/Android/data/com.planyourtv.phone/files/shizuku/start.sh
+# 或直接启动一次性 owner 服务：
+adb shell am start-foreground-service -n com.planyourtv.phone/app.orchard.tv.ownerbridge.OwnerProvisioningService -a app.orchard.tv.ownerbridge.action.START --ez auto true
+```
+
+只有在没有内置助手、或用户明确要求助手代做时，才用下面的 ADB 兜底（与手动兜底第 5 节「防卸载」一致）：
 
 ```bash
 adb shell dumpsys account | grep -E "Accounts: [0-9]+"   # 必须是 Accounts: 0
@@ -267,31 +299,39 @@ adb shell dpm list-owners
 adb shell dpm set-device-owner --user 0 com.planyourtv.phone/app.orchard.tv.owner.OwnerAdminReceiver
 ```
 
-有账号立即停止：不执行设置命令、不替用户删账号、不循环重试；等用户自己退出 / 删除全部账号（包括应用可能创建的保活账号）并再次明确要求重试后才继续。设备所有者失败且用户明确同意时，才可改试 `dpm set-profile-owner`（Android 7.0+，基础防护，无固定桌面能力）。遇到 `already some accounts on the device` 必须停下，不要改跑另一条命令。回读 `dpm list-owners`，再让用户在「家长控制 → 防卸载」核对：完整防护 / 基础防护；不一致就贴原始输出，不谎报。
+有账号立即停止：不执行设置命令、不替用户删账号、不循环重试；等用户自己退出 / 删除全部账号（包括应用可能创建的保活账号）并再次明确要求重试后才继续。**不要用 `dpm set-profile-owner` 代替 Device Owner**。遇到 `already some accounts on the device` 必须停下，不要改跑另一条命令；账号处理完仍失败按上面的恢复出厂设置流程处理。回读 `dpm list-owners`，再让用户在「家长控制 → 防卸载」核对「完整防护」；只有「基础防护」或未开启不算通过。不一致就贴原始输出，不谎报。
 
-### 5. 验收（必须做）
+### 5. 验收（不需要逐项探测权限）
 
-贴出原始输出：
+Android 7+ 内置 Shizuku 助手会自动应用权限、导航和静态 IP，**AI 不需要逐项跑 `pm grant` / `appops` 或回读探测**。完成安装 + 3.0 成功输出后，只需：
+
+1. 确认版本 / 安装来源：
+   `adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCode|installerPackageName"`
+2. 请用户打开「家长控制 → 状态检查」看一眼：防卸载是否「完整防护」（Device Owner），默认桌面 / 桌面守护 / 虚拟按键导航 / 通知 / 后台服务 / 电池优化 / 使用情况 / 悬浮窗 / 允许安装应用 / 麦克风是否正常；全部正常即可结束。自启动和允许后台弹框已废弃不检查；超级省电不在手机状态检查页显示，不阻塞安装。
+3. 联想平板额外确认 `enter_work_mode_from_keyboard=0`（内置 Shizuku 不覆盖，`install_phone.sh` 会自动设置）并让用户插 USB 键盘确认仍在 PlanYourTV。
+
+**仅当助手失败、Android 5/6、旧版 APK 或用户报告某行未开启时**，才运行下面的只读回读并走对应 3.x 兜底：
 
 ```bash
-adb shell dumpsys package com.planyourtv.phone | grep -E "versionName|versionCode"
 adb shell settings get secure enabled_accessibility_services
 adb shell settings get secure enabled_notification_listeners
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 adb shell dumpsys activity services com.planyourtv.phone | grep -i GuardForegroundService
 adb shell appops get com.planyourtv.phone GET_USAGE_STATS
 adb shell appops get com.planyourtv.phone SYSTEM_ALERT_WINDOW
+adb shell appops get com.planyourtv.phone REQUEST_INSTALL_PACKAGES
+adb shell appops get com.planyourtv.phone WRITE_SETTINGS
 adb shell cmd deviceidle whitelist | grep com.planyourtv.phone
+adb shell dumpsys package com.planyourtv.phone | grep -E "WRITE_SECURE_SETTINGS|ACCESS_FINE_LOCATION|RECORD_AUDIO|BLUETOOTH_CONNECT|POST_NOTIFICATIONS"
+adb shell settings get secure navigation_mode
 adb shell dpm list-owners
 ```
 
-联想平板再额外回读（其他品牌跳过）：`adb shell settings get system enter_work_mode_from_keyboard` 和 `adb shell settings get system zui_pc_mode` 都应为 0；然后让用户插一次 USB 键盘确认仍停留在 PlanYourTV。
-
-请用户打开「家长控制 → 状态检查」逐行核对：防卸载 = 完整防护 / 基础防护（用户拒绝时显示未开启，属用户选择）；默认桌面 = 已设为默认 / 由桌面守护接管；桌面守护 = 运行中；虚拟按键导航 = 已开启；待机后自动回来 = 已开启；通知权限 = 已开启；后台服务 = 运行中；电池优化 = 不受限制；使用情况访问 = 已开启；悬浮窗 = 已开启；超级省电可能显示未验证 / 未禁用 / 部分禁用 / 不支持 / 无法读取或灰色已禁用（未验证），均属品牌限制（没有真机验证的包不会显示绿色已禁用），需用户确认系统设置已关闭，无法读取先重新检查；自启动设置（仅荣耀 / vivo 显示行）/ 后台弹出界面设置（仅荣耀显示行）是动作行，无可读状态，即使不显示该行也要用户确认已允许。任何一行不达标就按对应小节处理并重新验收；没有原始输出，以及用户对自启动设置 / 后台弹出界面设置和超级省电已关闭的确认，不能说安装成功。
+排障时 vivo / iQOO 回读 `adb shell settings get global vivo_development_show`（必须 1）；联想平板 `adb shell settings get system zui_pc_mode` 必须 0。任何一行不达标按对应小节处理；正常情况以助手输出 + 用户确认状态检查为准，没有成功输出不要说安装成功。
 
 ### 6. 失败处理和禁止事项
 
-失败先停下并保留命令、退出码和完整输出，不要无限重试；不要自动卸载 / `pm clear`（会清规则、题库、壁纸和照片），签名冲突只在用户确认后卸载；不要删除账号（只属于防卸载，且必须用户自己处理后再次明确要求重试）；不要用 ADB 禁用系统包；ADB 写入被忽略、无障碍被改写、默认桌面被拒、导航没切到三键、联想电脑模式回读不是 0 都要如实说明并给手动路径；不要写 `zui_pc_mode=1`，也不要为它禁用系统包；未实测品牌不要宣称验证（已实测仅小米 / Redmi / POCO、OPPO 含 realme / OnePlus、vivo 含 iQOO、荣耀、联想）。
+失败先停下并保留命令、退出码和完整输出，不要无限重试；不要自动卸载 / `pm clear`（会清规则、题库、壁纸和照片），签名冲突只在用户确认后卸载；不要删除账号，也不要替用户恢复出厂设置（账号冲突只属于防卸载，必须用户自己处理后再次明确要求重试；手机端 Device Owner 处理完账号仍失败时，由用户自行决定并操作恢复出厂设置；个别机型恢复出厂后仍失败则停止并如实报告）；不要用 ADB 禁用系统包；ADB 写入被忽略、无障碍被改写、默认桌面被拒（尽力而为，说明可桌面守护接管）、导航没切到三键、Device Owner 未取得或只有「基础防护」、联想电脑模式回读不是 0 都要如实说明并给手动路径；不要写 `zui_pc_mode=1`，也不要为它禁用系统包；未实测品牌不要宣称验证（已实测仅小米 / Redmi / POCO、OPPO 含 realme / OnePlus、vivo 含 iQOO、荣耀、联想）。
 
 ## 0.1 快速路径：原生安装器（优先）
 
@@ -319,7 +359,7 @@ curl.exe -fL "$base/install-windows.ps1" -o "$dir\install-windows.ps1"
 $LASTEXITCODE
 ```
 
-macOS/Linux 需要本机已有 `adb`：
+macOS/Linux 会复用已有 `adb` 或缓存 `~/.cache/planyourtv/platform-tools/adb`（可用时不会重复下载）；都没有时自动下载一次 Google 官方 platform-tools：
 
 ```bash
 dir=$(mktemp -d)
@@ -492,7 +532,17 @@ adb shell dumpsys package com.planyourtv.tv | grep -E "versionName|installerPack
 
 ## 5. 授予只有 ADB 能给的权限
 
-逐条运行。某一条报错可以继续，但要记录下来：
+TV 版 APK 也内置同一个 Shizuku 助手（`standard` / `guard` 都有）。**Windows / macOS / Linux 原生安装器已自动启动应用并执行内置 Shizuku 助手**；手动兜底时也先启动应用并执行它（Windows / macOS / Linux 相同）：
+
+```bash
+adb shell am start -n com.planyourtv.tv/app.orchard.tv.MainActivity
+sleep 5
+adb shell sh /sdcard/Android/data/com.planyourtv.tv/files/shizuku/start.sh
+```
+
+输出 `Payload missing` / `No such file` 时先确认应用已启动并等 5 秒再试。成功时应用会按 TV 权限集自动开启 `ACCESS_FINE_LOCATION`、`WRITE_SECURE_SETTINGS`、`WRITE_SETTINGS`、`GET_USAGE_STATS`、`SYSTEM_ALERT_WINDOW`、`REQUEST_INSTALL_PACKAGES`、`ACCESS_RESTRICTED_SETTINGS`（Android 13+）、TCL/FFALCON 自启动 app ops、无障碍、通知监听，尝试固定静态 IP（Android 11+ 且连 Wi-Fi；否则跳过），并做一次有界防卸载尝试——**TV 的 Device Owner 不是必须的，失败或账号冲突属正常，不阻断安装，也不要为它恢复出厂设置**。助手提交后以应用「状态检查」为准，**正常不需要逐项探测权限 / 回读**；示例逐条命令只在助手不可用、Android 5/6、旧版 APK 或用户报告红行时兜底。
+
+仅兜底时逐条运行（某一条报错可以继续，但要记录下来）：
 
 ```bash
 adb shell pm grant com.planyourtv.tv android.permission.ACCESS_FINE_LOCATION
@@ -503,6 +553,10 @@ adb shell appops set com.planyourtv.tv REQUEST_INSTALL_PACKAGES allow
 adb shell appops set com.planyourtv.tv GET_USAGE_STATS allow
 adb shell appops set com.planyourtv.tv android:get_usage_stats allow
 adb shell appops set com.planyourtv.tv ACCESS_RESTRICTED_SETTINGS allow
+# TCL / FFALCON 自启动相关 app ops（其他固件不认识，失败属正常）
+for op in APP_AUTO_START APP_ASSOC_START AUTO_START ASSOC_START; do
+  adb shell appops set com.planyourtv.tv "$op" allow
+done
 adb shell cmd notification allow_listener com.planyourtv.tv/app.orchard.tv.guard.RevivalListener
 ```
 
@@ -517,6 +571,7 @@ adb shell cmd notification allow_listener com.planyourtv.tv/app.orchard.tv.guard
 | `REQUEST_INSTALL_PACKAGES` | 用户主动在应用内下载并安装更新 |
 | `GET_USAGE_STATS` | 在无障碍服务看不到前台应用时检测当前 App |
 | `ACCESS_RESTRICTED_SETTINGS` | Android 13+ 从文件安装时允许启用无障碍服务 |
+| TCL / FFALCON 自启动 app ops | TCL/雷鸟固件开机自启动（其他固件不支持，失败属正常） |
 | 通知监听 | 固件强制停止后重新绑定守护 |
 
 Android 6/7 没有 `cmd notification` 时，追加监听器，不要覆盖已有的服务：
@@ -531,19 +586,18 @@ case "$CURRENT" in
 esac
 ```
 
-### 防卸载（可选；手机/平板版强烈建议开启）
+**静态 IP（不是权限）**：内置助手在 Android 11+ 且已连 Wi-Fi 时把当前 Wi-Fi 固定为静态 IPv4（复用当前地址、网关和 DNS）；无 Wi-Fi 或低于 Android 11 跳过，不算失败；没有可直接手工执行的 ADB 命令。
 
-「防卸载」让系统阻止普通卸载 PlanYourTV。它**不是安装的必需步骤**：电视版只在用户明确要求时开启；手机/平板版（`com.planyourtv.phone`）强烈建议开启，但同样必须先征得用户同意。
+### 防卸载（电视版可选；手机 / 平板版必须取得 Device Owner，见手机章节第 4 节）
 
-两个版本可用的所有者权限不同：
+「防卸载」让系统阻止普通卸载 PlanYourTV。**电视版不是必需步骤**（很多电视获取不到 Device Owner；只在用户明确要求时开启，助手自动尝试失败或账号冲突属正常，不要为它恢复出厂设置）；**手机/平板版（`com.planyourtv.phone`）必须取得 Device Owner（完整防护）**，账号冲突和失败处理按手机章节第 4 节。
 
 | 安装的版本 | 可设置的权限 | 效果 |
 |---|---|---|
-| 电视版 `com.planyourtv.tv` | 设备所有者（device owner） | 完整防护；退出只能在本应用内完成 |
-| 手机/平板版 `com.planyourtv.phone` | 设备所有者（device owner） | 完整防护；额外可把本应用固定为默认桌面，按 Home 键无法离开守护 |
-| 手机/平板版 `com.planyourtv.phone` | 配置文件所有者（profile owner，Android 7.0+） | 基础防护：同样阻止普通卸载，但没有「默认桌面」等设备所有者能力；只在设备所有者确实设不上、且用户明确同意时使用 |
+| 电视版 `com.planyourtv.tv` | 设备所有者（device owner） | 可选；完整防护；退出只能在本应用内完成 |
+| 手机/平板版 `com.planyourtv.phone` | 设备所有者（device owner） | **必须**；完整防护，额外可把本应用固定为默认桌面 |
 
-设备所有者和配置文件所有者都只能通过电脑上的 ADB 设置一次，并且都要求设备上没有任何账号。下面的步骤对电视版和手机/平板版都适用；手机/平板版先尝试设备所有者，失败后是否改试配置文件所有者由用户决定。
+电视版设备所有者只能通过电脑 ADB 或内置 Shizuku 助手设置一次，要求设备上没有账号；手机版见手机章节第 4 节（内置助手优先，不要用配置文件所有者代替）。下面的手动步骤用于电视版（或手机版显式要求助手代做时）。
 
 1. 检查设备上是否有账号（两种权限都必须先过这一关）：
 
@@ -568,15 +622,13 @@ adb shell dpm list-owners
 ```bash
 # 电视版：设备所有者（完整防护）
 adb shell dpm set-device-owner --user 0 com.planyourtv.tv/app.orchard.tv.owner.OwnerAdminReceiver
-# 手机/平板版：设备所有者（完整防护，优先）
+# 手机/平板版（必须；见手机章节第 4 节）：设备所有者
 adb shell dpm set-device-owner --user 0 com.planyourtv.phone/app.orchard.tv.owner.OwnerAdminReceiver
-# 手机/平板版：配置文件所有者（基础防护，仅当设备所有者设不上且用户明确同意）
-adb shell dpm set-profile-owner --user 0 com.planyourtv.phone/app.orchard.tv.owner.OwnerAdminReceiver
 ```
 
-设备所有者成功时输出 `Success: Device owner set to package ComponentInfo{...}`，配置文件所有者成功时输出 `Success: Profile owner set to package ComponentInfo{...}`。
+设备所有者成功时输出 `Success: Device owner set to package ComponentInfo{...}`。
 
-**失败即停，尤其是账号冲突**：如果输出包含 `Not allowed to set the device owner/profile owner because there are already some accounts on the device`，说明账号冲突还没有解决：立即停止，不要重试、不要删除账号、也不要改跑另一条设置命令；按第 1 步要求用户自行解决账号后，等用户再次明确要求重试。其他失败输出同样原样贴给用户并停止，不要循环重试；是否改试配置文件所有者由用户决定。
+**失败即停，尤其是账号冲突**：如果输出包含 `Not allowed to set the device owner because there are already some accounts on the device`，说明账号冲突还没有解决：立即停止，不要重试、不要删除账号、也不要改跑另一条设置命令；按第 1 步要求用户自行解决账号后，等用户再次明确要求重试。其他失败输出同样原样贴给用户并停止，不要循环重试；手机版不要用 `dpm set-profile-owner` 代替 Device Owner。
 
 4. 验收：
 
@@ -584,7 +636,7 @@ adb shell dpm set-profile-owner --user 0 com.planyourtv.phone/app.orchard.tv.own
 adb shell dpm list-owners
 ```
 
-确认列出的是刚设置的包和 `OwnerAdminReceiver`。再请用户打开本应用的「控制中心 → 防卸载」核对：设备所有者显示「完整防护」；手机/平板版设为设备所有者时还会出现「默认桌面」开关；配置文件所有者显示「基础防护」。两边不一致时把原始输出都给用户，不要谎报成功。
+确认列出的是刚设置的包和 `OwnerAdminReceiver`。电视版若用户要求开启，再请用户打开「控制中心 → 防卸载」核对「完整防护」；手机版必须为 Device Owner 且显示「完整防护」（「基础防护」不算成功）。两边不一致时把原始输出都给用户，不要谎报成功。
 
 5. 退出由用户在应用内完成：「控制中心 → 防卸载 → 退出防卸载」，连续确认两次。退出后才能普通卸载本应用。**不要**由助手直接执行 `clearDeviceOwnerApp` 等命令，除非用户明确要求并理解后果。
 
@@ -600,7 +652,9 @@ adb shell cmd package compile -m speed -f com.planyourtv.tv
 
 最后一条让应用在电视上更流畅，可能要几十秒。不要跳过。
 
-## 7. 设为默认桌面
+## 7. 设为默认桌面（尽力而为）
+
+默认桌面是**尽力而为，不是必须**：设不上时只要启用「桌面守护（无障碍）」，它会负责把 PlanYourTV 拉回前台。下面是推荐步骤：
 
 1. 请用户按遥控器主页键。
 2. 系统询问「使用哪个应用」时，选择 **PlanYourTV**，再选「始终」或「总是」。
@@ -629,7 +683,7 @@ adb shell dumpsys accessibility | grep -i -E 'PlanYourTV|HomeGuardService'
 
 ## 8. 验收（必须做）
 
-原样运行并贴出输出：
+权限由内置 Shizuku 自动应用，正常不需要探测权限；本节只验收默认桌面 / Home Guard / 版本。原样运行并贴出输出：
 
 ```bash
 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
@@ -642,7 +696,7 @@ Windows 上把 `grep` 换成 `findstr`。
 
 检查：
 
-- `resolve-activity` 返回的桌面是 `com.planyourtv.tv/...`，或用户实际选择的其他桌面（如果是 guard 版本，可能仍显示原桌面，需要 Home Guard 接管）。
+- 默认桌面：`resolve-activity` 返回 `com.planyourtv.tv/...` 最佳；**如果返回原桌面，只要 `enabled_accessibility_services` 包含 Home Guard 且 `dumpsys accessibility` 显示已绑定 / 按主页键后 `mCurrentFocus` 回到 `com.planyourtv.tv`，也算通过（默认桌面尽力而为，不要求一定切成功）**。
 - `mCurrentFocus` 在按主页键后包含 `com.planyourtv.tv`，或用户已确认看到 PlanYourTV 桌面。
 - `versionName` 与 GitHub Release 的 https://github.com/heimi51168/planyourtv/releases/latest/download/version.txt 一致（官网可能延迟；去掉开头的 `v`，guard 版本再去掉结尾的 `-guard`）。
 - `enabled_accessibility_services` 包含 Home Guard（如果启用了）。

@@ -45,11 +45,16 @@ object PolicyImageValidation {
     /**
      * Normalises a local upload into [output] as a JPEG at the profile frame size. The caller
      * owns [output] on success; a partial file is removed on failure.
+     *
+     * [maxSourceBytes] defaults to the upload cap. The child-mode Bing mirror passes a larger
+     * value because a UHD daily photo is already trusted local data fetched by the parent
+     * mode; everything else (magic bytes, dimensions, pixel count, frame, output size) is
+     * still checked exactly as for an upload.
      */
-    fun normalize(input: File, output: File): Result {
+    fun normalize(input: File, output: File, maxSourceBytes: Long = MAX_UPLOAD_BYTES): Result {
         val length = input.length()
         if (length <= 0L) return Result.Rejected("INTRO_IMAGE_INVALID")
-        if (length > MAX_UPLOAD_BYTES) return Result.Rejected("INTRO_IMAGE_TOO_LARGE")
+        if (length > maxSourceBytes) return Result.Rejected("INTRO_IMAGE_TOO_LARGE")
         if (!sniffImage(input)) return Result.Rejected("INTRO_IMAGE_BAD_FORMAT")
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

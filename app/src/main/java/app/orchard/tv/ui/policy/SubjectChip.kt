@@ -89,6 +89,7 @@ import com.planyourtv.policy.CloudMember
 import com.planyourtv.policy.FamilyMember
 import com.planyourtv.policy.GuardStatus
 import com.planyourtv.policy.MemberPin
+import com.planyourtv.policy.MemberRole
 import com.planyourtv.policy.MemberSource
 import com.planyourtv.policy.PolicyRuntime
 import com.planyourtv.policy.SessionState
@@ -473,7 +474,9 @@ internal fun SubjectSwitchOverlay(
     } else {
         members.any { MemberSwitchAuth.protectionEnabled(it) }
     }
+    val activeIsParent = FamilyHub.member(currentId)?.role == MemberRole.PARENT
     val protectionHint = when {
+        activeIsParent -> stringResource(R.string.policy_subject_switch_parent_free)
         !protectionEnabled -> stringResource(R.string.policy_subject_switch_global_off)
         protectionMigrated && protection.hasExemption -> stringResource(
             R.string.policy_subject_switch_global_exempt,
@@ -498,30 +501,21 @@ internal fun SubjectSwitchOverlay(
      * [promptShown] is the decision made when the row was picked, not a fresh clock reading.
      * Re-evaluating at submit time would make a window ending during PIN entry reject an empty
      * code, and would let a window starting during a direct switch change the flow mid-tap.
-     * When no prompt was shown, a concurrent change that turns protection on or edits the global
-     * policy aborts; the clock alone does not.
+     * When no prompt was shown, a concurrent change that would now require a password (toggle
+     * turned on, exemption window ended, active role changed) aborts; a parent-active switch
+     * never requires one.
      */
     fun submit(
         chosen: FamilyMember,
         candidate: String?,
         promptShown: Boolean,
-        protectedAtPick: Boolean,
-        policyAtPick: SwitchProtection?,
     ) {
         busy = true
         error = null
         scope.launch {
             val latest = FamilyHub.member(chosen.userId) ?: chosen
-            val protectedNow = MemberSwitchAuth.protectionEnabled(latest)
-            val policyNow = if (SwitchProtectionSettings.isMigrated()) {
-                SwitchProtectionSettings.current()
-            } else {
-                null
-            }
-            // Protection turned on, or the global switch/window was edited, between the tap and
-            // this switch: do not use an exemption decision made against the old policy.
-            val policyChanged = policyAtPick != null && policyNow != policyAtPick
-            if (!promptShown && (policyChanged || (!protectedAtPick && protectedNow))) {
+            val activeNow = FamilyHub.member(family.activeUserId) ?: family.activeMember
+            if (!promptShown && MemberSwitchAuth.requiresPin(activeNow, latest)) {
                 busy = false
                 entered = ""
                 phase = SubjectSwitchPhase.LIST
@@ -569,21 +563,15 @@ internal fun SubjectSwitchOverlay(
         entered = ""
         error = null
         val latest = FamilyHub.member(chosen.userId) ?: chosen
-        val prompt = MemberSwitchAuth.requiresPin(latest)
+        val active = FamilyHub.member(family.activeUserId) ?: family.activeMember
+        val prompt = MemberSwitchAuth.requiresPin(active, latest)
         if (prompt) {
             phase = SubjectSwitchPhase.PIN
         } else {
-            val policyAtPick = if (SwitchProtectionSettings.isMigrated()) {
-                SwitchProtectionSettings.current()
-            } else {
-                null
-            }
             submit(
                 chosen = chosen,
                 candidate = null,
                 promptShown = false,
-                protectedAtPick = MemberSwitchAuth.protectionEnabled(latest),
-                policyAtPick = policyAtPick,
             )
         }
     }
@@ -602,8 +590,6 @@ internal fun SubjectSwitchOverlay(
                     chosen = it,
                     candidate = entered,
                     promptShown = true,
-                    protectedAtPick = true,
-                    policyAtPick = null,
                 )
             }
         }
@@ -614,6 +600,32 @@ internal fun SubjectSwitchOverlay(
             entered = entered.dropLast(1)
             error = null
         }
+    }
+
+    if (ProductTraits.isPhone && phase == SubjectSwitchPhase.PIN) {
+        PhonePinPromptDialog(
+            title = target?.let {
+                stringResource(R.string.policy_subject_switch_pin_title, it.displayName)
+            } ?: stringResource(R.string.policy_subject_switch_title),
+            subtitle = if (busy) {
+                stringResource(R.string.policy_subject_switching)
+            } else {
+                stringResource(R.string.policy_phone_pin_subject_subtitle)
+            },
+            enteredLength = entered.length,
+            errorText = error?.let { stringResource(it) },
+            busy = busy,
+            onDigit = ::type,
+            onErase = ::erase,
+            onDismiss = {
+                if (!busy) {
+                    phase = SubjectSwitchPhase.LIST
+                    entered = ""
+                    error = null
+                }
+            },
+        )
+        return
     }
 
     // Inline instead of a Dialog: the second window cost over a second on the projector, so
@@ -956,8 +968,10 @@ internal fun CloudSubjectSwitchOverlay(
     val closeFocus = remember { FocusRequester() }
     val failureText = stringResource(R.string.policy_subject_switch_failed)
     val firstSwitchTarget = members.indexOfFirst { it.memberId != activeMemberId }
+    val activeIsParent = cloudActiveIsParent(members, activeMemberId)
     val exemptHint = protection?.takeIf { it.hasExemption }
     val protectionHint = when {
+        activeIsParent -> stringResource(R.string.policy_subject_switch_parent_free)
         protection?.required != true -> stringResource(R.string.policy_subject_switch_global_off)
         exemptHint != null -> stringResource(
             R.string.policy_subject_switch_global_exempt,
@@ -972,11 +986,8 @@ internal fun CloudSubjectSwitchOverlay(
      * starting while the PIN is being typed must not change the flow, and the no-prompt path
      * re-checks the policy before switching so a concurrent enable cannot slip through.
      */
-    fun requiresPassword(policy: SwitchProtection?): Boolean {
-        if (policy?.required != true) return false
-        val now = LocalDateTime.now()
-        return !policy.isExemptAt(now.dayOfWeek.value, now.hour * 60 + now.minute)
-    }
+    fun requiresPassword(policy: SwitchProtection?): Boolean =
+        cloudSwitchRequiresPassword(policy, activeIsParent, LocalDateTime.now())
 
     fun submit(
         member: CloudMember,
@@ -1007,7 +1018,17 @@ internal fun CloudSubjectSwitchOverlay(
                 }
             } else {
                 val policyNow = PolicyRuntime.remotePolicy.value?.switchProtection
-                if (policyNow != policyAtPick || requiresPassword(policyNow)) {
+                val stateNow = PolicyRuntime.state.value
+                val activeIsParentNow = cloudActiveIsParent(
+                    stateNow.cloudMembers,
+                    stateNow.cloudActiveMemberId,
+                )
+                if (policyNow != policyAtPick || cloudSwitchRequiresPassword(
+                        policyNow,
+                        activeIsParentNow,
+                        LocalDateTime.now(),
+                    )
+                ) {
                     busy = false
                     busyId = null
                     phase = SubjectSwitchPhase.LIST
@@ -1084,6 +1105,26 @@ internal fun CloudSubjectSwitchOverlay(
                 firstFocus.requestFocus()
             }
         }
+    }
+
+    if (ProductTraits.isPhone && phase == SubjectSwitchPhase.PIN) {
+        PhonePinPromptDialog(
+            title = target?.let {
+                stringResource(R.string.policy_subject_switch_pin_title, it.name)
+            } ?: stringResource(R.string.policy_subject_switch_title),
+            subtitle = if (busy) {
+                stringResource(R.string.policy_subject_switching)
+            } else {
+                stringResource(R.string.policy_phone_pin_subject_subtitle)
+            },
+            enteredLength = entered.length,
+            errorText = error ?: if (busy) stringResource(R.string.policy_subject_switching) else null,
+            busy = busy,
+            onDigit = ::type,
+            onErase = ::erase,
+            onDismiss = ::backToList,
+        )
+        return
     }
 
     // Inline, like the local sheet: a Dialog window takes too long to appear on TV hardware.
@@ -1259,6 +1300,31 @@ internal fun CloudSubjectSwitchOverlay(
     }
 }
 
+/** True when the bound garden member currently on the desktop is an adult (大果农). */
+internal fun cloudActiveIsParent(
+    members: List<CloudMember>,
+    activeMemberId: Long?,
+): Boolean {
+    if (activeMemberId == null) return false
+    return members.firstOrNull { it.memberId == activeMemberId }?.isChild == false
+}
+
+/**
+ * Cloud switch password rule, matching the local sheet: a parent account switches any account
+ * without a password; a child account needs the target's password unless the exemption window
+ * is active. An older backend that does not project [CloudMember.isChild] stays on the child
+ * rule (requires the password) instead of treating the account as a parent.
+ */
+internal fun cloudSwitchRequiresPassword(
+    policy: SwitchProtection?,
+    activeIsParent: Boolean,
+    now: LocalDateTime,
+): Boolean {
+    if (activeIsParent) return false
+    if (policy?.required != true) return false
+    return !policy.isExemptAt(now.dayOfWeek.value, now.hour * 60 + now.minute)
+}
+
 /** Roster row for [CloudSubjectSwitchOverlay]; the busy member shows "Switching…". */
 @Composable
 private fun CloudMemberRow(
@@ -1311,6 +1377,20 @@ private fun CloudMemberRow(
                 modifier = Modifier.weight(1f),
                 style = Type.Body.copy(fontSize = 16.sp, color = fg),
             )
+            if (member.isChild != null) {
+                val roleText = stringResource(
+                    if (member.isChild == true) R.string.policy_member_role_child
+                    else R.string.policy_member_role_parent,
+                )
+                BasicText(
+                    roleText,
+                    style = Type.Caption.copy(
+                        fontSize = 12.sp,
+                        color = if (state.focused) Palette.OnFocus.copy(alpha = 0.62f)
+                        else Palette.SecondaryLabel,
+                    ),
+                )
+            }
             if (current) CurrentMemberBadge(focused = state.focused)
         }
     }
@@ -1430,6 +1510,18 @@ private fun MemberRow(
                 member.displayName,
                 modifier = Modifier.weight(1f),
                 style = Type.Body.copy(fontSize = 16.sp, color = fg),
+            )
+            val roleText = when (member.role) {
+                MemberRole.PARENT -> stringResource(R.string.policy_member_role_parent)
+                else -> stringResource(R.string.policy_member_role_child)
+            }
+            BasicText(
+                roleText,
+                style = Type.Caption.copy(
+                    fontSize = 12.sp,
+                    color = if (state.focused) Palette.OnFocus.copy(alpha = 0.62f)
+                    else Palette.SecondaryLabel,
+                ),
             )
             if (current) CurrentMemberBadge(focused = state.focused)
         }

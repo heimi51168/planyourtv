@@ -7,20 +7,29 @@ import org.junit.Test
 class PhoneVendorTest {
     @Test
     fun idsRoundTrip() {
-        PhoneVendor.entries.forEach { vendor ->
+        PhoneVendor.BUILT_IN.forEach { vendor ->
             assertEquals(vendor, PhoneVendor.fromId(vendor.id))
         }
     }
 
     @Test
     fun idsAreUnique() {
-        val ids = PhoneVendor.entries.map { it.id }
+        val ids = PhoneVendor.BUILT_IN.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
     }
 
     @Test
-    fun unknownIdIsNotGuessed() {
-        assertNull(PhoneVendor.fromId("oneplus"))
+    fun validNewVendorSlugIsAcceptedForDataOnlyContributions() {
+        assertEquals(PhoneVendor("oneplus"), PhoneVendor.fromId("OnePlus"))
+        assertEquals(PhoneVendor("realme"), PhoneVendor.fromId(" realme "))
+    }
+
+    @Test
+    fun invalidIdIsRejectedWithoutGuessing() {
         assertNull(PhoneVendor.fromId(""))
+        assertNull(PhoneVendor.fromId("   "))
+        assertNull(PhoneVendor.fromId("bad id"))
+        assertNull(PhoneVendor.fromId("oneplus!"))
+        assertNull(PhoneVendor.fromId("../honor"))
     }
 }

@@ -1,0 +1,58 @@
+<resources>
+    <string name="ownerbridge_channel_name">Device owner setup</string>
+    <string name="ownerbridge_title">Device owner setup</string>
+    <string name="ownerbridge_stop">Stop</string>
+    <string name="ownerbridge_waiting_shizuku">Waiting for Shizuku. Start it from the computer over adb.</string>
+    <string name="ownerbridge_waiting_accounts">Waiting for accounts to be removed (%1$d on this device). Setup continues automatically.</string>
+    <string name="ownerbridge_waiting_accounts_unknown">Waiting for accounts to be removed. Setup continues automatically.</string>
+    <string name="ownerbridge_waiting_users">Waiting for extra users to be removed (%1$d users on this device).</string>
+    <string name="ownerbridge_waiting_users_unknown">Waiting for extra users to be removed.</string>
+    <string name="ownerbridge_owner_conflict">Another app is already the device or profile owner.</string>
+    <string name="ownerbridge_attempting">Setting up device owner…</string>
+    <string name="ownerbridge_device_owner">Device owner is active. Uninstall protection is on.</string>
+    <string name="ownerbridge_profile_owner">Profile owner is active. Uninstall protection is on.</string>
+    <string name="ownerbridge_failed">Device owner setup failed. Check the log and try again.</string>
+    <string name="ownerbridge_timeout">Setup stopped after waiting too long. Start it again when ready.</string>
+    <string name="ownerbridge_stopped">Setup stopped.</string>
+    <string name="ownerbridge_common_title">Shizuku permissions</string>
+    <string name="ownerbridge_common_running">Granting the common permissions…</string>
+
+    <string name="ownerbridge_log_started">Automatic owner setup started</string>
+    <string name="ownerbridge_log_accounts">Found %1$d account(s): %2$s</string>
+    <string name="ownerbridge_log_own_removed">Removed %1$d keep-alive account(s) owned by this app</string>
+    <string name="ownerbridge_log_own_remove_failed">Could not remove this app\'s keep-alive account: %1$s</string>
+    <string name="ownerbridge_log_read_failed">Could not read %1$s</string>
+    <string name="ownerbridge_log_parse_failed">Could not parse the output of %1$s</string>
+    <string name="ownerbridge_log_owner_conflict_detail">Another owner is already present: %1$s</string>
+    <string name="ownerbridge_log_attempt_do">Running dpm set-device-owner (%1$s)</string>
+    <string name="ownerbridge_log_attempt_po">Running dpm set-profile-owner (%1$s)</string>
+    <string name="ownerbridge_log_owner_attempts_failed">Both device-owner and profile-owner setup attempts failed</string>
+    <string name="ownerbridge_log_device_owner_attempt_failed">Device-owner setup failed</string>
+    <string name="ownerbridge_log_clear_legacy_role">Found legacy profile owner or device admin (%1$s); clearing it</string>
+    <string name="ownerbridge_log_clear_legacy_role_failed">Could not clear the legacy profile owner or device admin: %1$s</string>
+    <string name="ownerbridge_log_command">%1$s exit=%2$d: %3$s</string>
+    <string name="ownerbridge_log_no_output">(no output)</string>
+
+    <string name="ownerbridge_log_common_not_ready">Shizuku is not ready; the common permissions were not granted</string>
+    <string name="ownerbridge_log_common_manifest_failed">Could not read this app\'s declared permissions; the common permissions were not granted</string>
+    <string name="ownerbridge_log_common_done">Common permissions: %1$d succeeded, %2$d failed</string>
+    <string name="ownerbridge_log_common_failed">%1$s failed: %2$s</string>
+    <string name="ownerbridge_log_common_optional">Optional grants rejected by this system: %1$s</string>
+    <string name="ownerbridge_log_route_manual">%1$s needs manual setup (%2$s): %3$s</string>
+
+    <string name="ownerbridge_log_static_ip_applied">LAN IP fixed to %1$s</string>
+    <string name="ownerbridge_log_static_ip_skipped">Wi-Fi is not connected; the LAN IP was not fixed</string>
+    <string name="ownerbridge_log_static_ip_unsupported">This Android version cannot fix the LAN IP; skipped</string>
+    <string name="ownerbridge_log_static_ip_failed">Could not fix the LAN IP; please try again later</string>
+
+    <string name="ownerbridge_removing_app">Removing the app that holds the blocking account…</string>
+    <string name="ownerbridge_log_account_guidance">If the system accounts page does not show this account, uninstall the matching app in the owner setup page above.</string>
+    <string name="ownerbridge_log_remove_app">Uninstalling %1$s (%2$s)</string>
+    <string name="ownerbridge_log_remove_success">Uninstalled %1$s; checking accounts again.</string>
+    <string name="ownerbridge_log_remove_failed">Could not uninstall %1$s; check the command output or try again.</string>
+    <string name="ownerbridge_log_remove_refused">Refusing to uninstall %1$s: it is not in the current blocking-account list.</string>
+    <string name="ownerbridge_log_restore_app">Restoring %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_success">Restored %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_failed">Could not restore %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_unavailable">The built-in ADB helper is not running; the previously uninstalled apps could not be restored</string>
+</resources>

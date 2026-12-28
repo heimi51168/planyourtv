@@ -32,13 +32,18 @@ object Cities {
         val q = typed.filterNot { it.isWhitespace() }.removePrefix("中国")
         if (q.isEmpty() || q.any { it.code < 0x4e00 || it.code > 0x9fff }) return null
         val cities = load(context)
-        fun inProvince(city: City) = city.province.isNotEmpty() && q.startsWith(city.province)
-        fun rest(city: City) = short(q.removePrefix(city.province).trimStart('省', '市').removePrefix("自治区").removePrefix("壮族自治区"))
+        fun inProvince(city: City, matches: (String) -> Boolean): Boolean {
+            if (city.province.isEmpty() || !q.startsWith(city.province)) return false
+            val rest = q.removePrefix(city.province)
+            // 市 starts the district in 山东省市北区 and 山东市北区, but ends the city in 北京市朝阳区.
+            return matches(short(rest.removePrefix("省").replace(region, ""))) ||
+                (rest.startsWith("市") && matches(short(rest.removePrefix("市"))))
+        }
         // Names before aliases: some places have another place's name as an alias (北京朝阳 is one of 朝外's).
         return cities.firstOrNull { it.name == short(q) }
-            ?: cities.firstOrNull { inProvince(it) && it.name == rest(it) }
+            ?: cities.firstOrNull { city -> inProvince(city) { it == city.name } }
             ?: cities.firstOrNull { short(q) in it.aliases }
-            ?: cities.firstOrNull { inProvince(it) && rest(it) in it.aliases }
+            ?: cities.firstOrNull { city -> inProvince(city) { it in city.aliases } }
     }
 
     /** The listed place called [name] nearest to a point, if one is within [km]. */
@@ -58,6 +63,9 @@ object Cities {
             .filter { it.second <= km }
             .minWithOrNull(compareBy<Pair<City, Double>>({ it.first.rank }, { it.second }))
             ?.first
+
+    /** What follows a region's short name in its full one: 广西壮族自治区, 新疆维吾尔自治区, 宁夏回族自治区. */
+    private val region = Regex("^(壮族|回族|维吾尔)?自治区")
 
     /** Same suffixes tools/make-cities.py takes off. */
     private val suffix = Regex("(壮族自治区|回族自治区|维吾尔自治区|特别行政区|自治区|自治州|自治县|地区|新区|省|市|县|区|盟|旗)$")

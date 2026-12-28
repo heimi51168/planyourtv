@@ -19,6 +19,9 @@ local.properties
 # Signing keys and build secrets (never commit these)
 local/
 *.jks
+# The phone flavor intentionally ships the public AOSP testkey so official and
+# community builds share one signature (pinned and checked during public export).
+!app/signing/aosp-testkey.jks
 *.keystore
 *.p12
 *.pfx

@@ -2,6 +2,7 @@ package app.orchard.tv.ui.policy
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -35,6 +37,7 @@ import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.web.ParentWebCenter
+import app.orchard.tv.ui.phone.PhoneLightColors
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Palette
@@ -103,6 +106,9 @@ internal fun ParentCenterQrHint(
     // A phone cannot scan its own screen, so the same block also opens the in-app parent
     // center (behind the PIN gate) when tapped; TV leaves the block non-interactive.
     compact: Boolean = false,
+    // PHONE-SEAM: the phone control center card is white, so the non-compact layout needs the
+    // light ink tokens and a hairline around the code plate; the TV panel keeps its glass ink.
+    onLight: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val coordinator by PolicyModeCoordinator.state.collectAsState()
@@ -123,26 +129,19 @@ internal fun ParentCenterQrHint(
     )
     val plateSize = if (compact) 96.dp else ParentQrPlateSize
     val platePadding = if (compact) 8.dp else ParentQrPlatePadding
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (onClick != null) {
-                    Modifier.pointerInput(Unit) { detectTapGestures { onClick() } }
-                } else {
-                    Modifier
-                },
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // The white plate is also the QR quiet zone: PhoneServer.qr draws with MARGIN 0, and
-        // the mini-program image already carries its own white margin.
+    val plate: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .size(plateSize)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color.White)
+                .then(
+                    if (onLight) {
+                        Modifier.border(1.dp, PhoneLightColors.Divider, RoundedCornerShape(12.dp))
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(platePadding),
             contentAlignment = Alignment.Center,
         ) {
@@ -187,34 +186,101 @@ internal fun ParentCenterQrHint(
                 }
             }
         }
-        Column(Modifier.weight(1f)) {
+    }
+    val hintText = stringResource(
+        if (remote) R.string.policy_parent_qr_remote_hint else R.string.policy_parent_qr_hint,
+    )
+    val touchModifier = if (onClick != null) {
+        Modifier.pointerInput(Unit) { detectTapGestures { onClick() } }
+    } else {
+        Modifier
+    }
+    if (compact) {
+        // Phone half-width popup: the QR stays full-size and sits above its label, hint and
+        // status, centered in the narrow card. The whole block still opens the parent center.
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(touchModifier),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            plate()
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
                     stringResource(R.string.cc_parent_control),
-                    style = Type.Body,
+                    style = Type.Body.copy(fontSize = 13.sp, color = PhoneLightColors.Ink),
                 )
-                // Only the tappable phone copy advertises the extra door.
                 if (onClick != null) {
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(3.dp))
                     BasicText(
                         "›",
-                        style = Type.Body.copy(color = Palette.SecondaryLabel),
+                        style = Type.Body.copy(fontSize = 15.sp, color = PhoneLightColors.Secondary),
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             BasicText(
-                stringResource(
-                    if (remote) R.string.policy_parent_qr_remote_hint
-                    else R.string.policy_parent_qr_hint,
+                hintText,
+                style = Type.Caption.copy(
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = PhoneLightColors.Secondary,
+                    textAlign = TextAlign.Center,
                 ),
-                style = Type.Caption.copy(color = Palette.SecondaryLabel),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!remote) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 ParentWebStatusCompact(web.status)
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(touchModifier),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            plate()
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(
+                        stringResource(R.string.cc_parent_control),
+                        style = Type.Body.copy(
+                            color = if (onLight) PhoneLightColors.Ink else Palette.Label,
+                        ),
+                    )
+                    // Only the tappable phone copy advertises the extra door.
+                    if (onClick != null) {
+                        Spacer(Modifier.weight(1f))
+                        BasicText(
+                            "›",
+                            style = Type.Body.copy(
+                                color = if (onLight) {
+                                    PhoneLightColors.Secondary
+                                } else {
+                                    Palette.SecondaryLabel
+                                },
+                            ),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                BasicText(
+                    hintText,
+                    style = Type.Caption.copy(
+                        color = if (onLight) PhoneLightColors.Secondary else Palette.SecondaryLabel,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!remote) {
+                    Spacer(Modifier.height(4.dp))
+                    ParentWebStatusCompact(web.status)
+                }
             }
         }
     }

@@ -7,6 +7,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.apps.LayoutStore
+import app.orchard.tv.policy.phone.PhoneEssentialApps
+import app.orchard.tv.ui.phoneIsTabletShortSide
 import com.planyourtv.policy.GuardStatus
 import com.planyourtv.policy.PolicyMode
 import com.planyourtv.runtime.FamilyHub
@@ -155,10 +157,20 @@ internal object HomeLayoutStores {
     fun store(application: Application): LayoutStore {
         if (appContext == null) install(application.applicationContext)
         val context = application.applicationContext
+        // PHONE-SEAM: the phone stores put the fixed essential apps (and the orchard app) in
+        // their default dock order on a first run or when one of them arrives later. TV passes
+        // no order and keeps Aerial's comparator exactly as before.
+        fun defaultDockOrder() =
+            if (ProductTraits.isPhone) PhoneEssentialApps.defaultDockOrder(context) else emptyList()
+        // PHONE-SEAM: phone and pad both use the fixed dock + fixed Home favorites partition;
+        // TV passes false and keeps its old byte-for-byte layout storage.
+        val dockEnabled = ProductTraits.isPhone
         return when (val scope = scopes?.active ?: LayoutScope.Admin) {
             LayoutScope.Admin -> adminStore ?: LayoutStore(
                 context,
                 dissolveLoneFolder = ProductTraits.isPhone,
+                defaultOrder = defaultDockOrder(),
+                dockEnabled = dockEnabled,
             ).also { adminStore = it }
 
             is LayoutScope.Child -> childStores.getOrPut(scope.key) {
@@ -166,6 +178,8 @@ internal object HomeLayoutStores {
                 LayoutStore(
                     ScopedPrefsContext(context, childPrefix(scope.key)),
                     dissolveLoneFolder = ProductTraits.isPhone,
+                    defaultOrder = defaultDockOrder(),
+                    dockEnabled = dockEnabled,
                 )
             }
         }

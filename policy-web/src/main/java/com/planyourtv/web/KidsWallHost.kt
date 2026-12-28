@@ -22,6 +22,7 @@ data class KidsWallSubject(
 /** Write actions of the kids wallpaper page. */
 enum class KidsWallAction {
     REFRESH_MEDIA,
+    REFRESH_BING,
     DOWNLOAD_MEDIA,
     CANCEL_MEDIA,
     SAVE_WALLPAPER,

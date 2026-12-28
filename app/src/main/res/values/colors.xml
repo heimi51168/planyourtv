@@ -8,6 +8,17 @@
     <color name="up_danger">#FFD93A2B</color>
     <color name="up_success">#FF1E8E3E</color>
     <color name="up_warning">#FFB26A00</color>
+    <!-- Solid warning fill for the big owner-setup button (white text contrast ~4.1). -->
+    <color name="up_owner_warning_fill">#FFC06600</color>
+    <color name="up_accent_soft">#1A0A84FF</color>
+    <color name="up_warning_soft">#1AB26A00</color>
+    <color name="up_danger_soft">#14D93A2B</color>
+    <color name="up_success_soft">#1A1E8E3E</color>
+    <color name="up_success_card">#FFEAF7EE</color>
+    <color name="up_success_card_stroke">#FFA9D8B5</color>
+    <color name="up_warning_card">#FFFFF7EC</color>
+    <color name="up_warning_card_stroke">#FFE7C28A</color>
+    <color name="up_step_background">#FFF0F1F4</color>
     <color name="up_divider">#FFE5E5EA</color>
     <color name="up_system_bar_dark">#FF1A1A1A</color>
     <color name="up_switch_track_on">#FF30D158</color>

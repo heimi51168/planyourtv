@@ -2,6 +2,7 @@ package app.orchard.tv.policy
 
 import com.planyourtv.quiz.*
 import android.util.Log
+import app.orchard.tv.quiz.QuizChallenge
 import com.planyourtv.quiz.QuizRuntime
 import com.planyourtv.quiz.QuizSubjectScope
 import com.planyourtv.policy.MemberStatus
@@ -96,6 +97,56 @@ object SubjectSwitcher {
         QuizSubjectScope.provisionLocalDocument(member.userId, previous)
         if (!QuizQuestionCache.switchSubjectState(member.userId)) {
             Log.e(TAG, "answer state switch failed; restoring the previous member")
+            FamilyHub.activate(previous)
+            LocalPolicyRuntime.reloadActiveSubject()
+            QuizRuntime.refresh()
+            return Result.FAILED
+        }
+        LocalPolicyRuntime.reloadActiveSubject()
+        QuizRuntime.refresh()
+        return Result.OK
+    }
+
+    /**
+     * Forced switch used by the switch-exemption auto revert. Unlike [switchTo] it bypasses
+     * the idle gate: the runtime commits/ends whatever the outgoing member was doing (session,
+     * study round, force lock, temporary override), an active quiz round is dropped, then the
+     * active pointer moves and the subject cache reloads. Cloud-bound TVs still refuse.
+     */
+    @Synchronized
+    fun forceSwitchTo(userId: String): Result {
+        val family = FamilyHub.state.value
+        if (!family.ready) return Result.NOT_READY
+        val member = family.members.firstOrNull {
+            it.userId == userId && it.status == MemberStatus.ACTIVE
+        } ?: return Result.UNKNOWN_MEMBER
+        if (member.userId == family.activeUserId) return Result.OK
+        if (!family.canSwitchMember) return Result.NOT_READY
+        if (PolicyModeCoordinator.isCloud()) return Result.CLOUD_MODE
+
+        if (QuizRuntime.isRoundActive()) {
+            val abandoned = QuizChallenge.abandon()
+            if (!abandoned && QuizRuntime.isRoundActive()) {
+                // abandon() keeps an unexpired cloud run resumable; the local record must not
+                // carry the outgoing round into the target member during a forced switch.
+                QuizSessionStore.clearSession()
+                QuizRuntime.refresh()
+            }
+        }
+        if (!LocalPolicyRuntime.prepareForcedSubjectSwitch()) return Result.FAILED
+
+        val previous = family.activeUserId
+        val activated = when (FamilyHub.activate(member.userId)) {
+            FamilyHub.ActivateResult.OK -> true
+            FamilyHub.ActivateResult.UNKNOWN_MEMBER -> return Result.UNKNOWN_MEMBER
+            FamilyHub.ActivateResult.NOT_READY -> return Result.NOT_READY
+            FamilyHub.ActivateResult.FAILED -> false
+        }
+        if (!activated) return Result.FAILED
+
+        QuizSubjectScope.provisionLocalDocument(member.userId, previous)
+        if (!QuizQuestionCache.switchSubjectState(member.userId)) {
+            Log.e(TAG, "forced answer state switch failed; restoring the previous member")
             FamilyHub.activate(previous)
             LocalPolicyRuntime.reloadActiveSubject()
             QuizRuntime.refresh()

@@ -28,6 +28,27 @@ Some icon path data in `GlyphPaths.kt` comes from Google Material Symbols Rounde
 - License: Apache License 2.0
 - Project: https://github.com/google/material-design-icons
 
+## Shizuku (embedded server, modified)
+
+The phone/tablet and TV builds embed the Shizuku server as `assets/shizuku/` so the owner setup
+can run without the official manager app installed.
+
+- Project: https://github.com/RikkaApps/Shizuku
+- Copyright (C) RikkaApps
+- License: Apache License 2.0
+- Bundled files: the unmodified Shizuku 13.6.0 manager APK (MD5
+  `2b891fca8962006f82e6eaa92e7aee1c`), a project-built native launcher (`daemonizer`), and a
+  rebuilt `patch.dex` bound to each app id.
+- Modifications to the upstream dex: the hard-coded manager package id is replaced with this
+  app's id, the runtime permission request becomes an automatic grant of the common permissions
+  the installer already grants over adb, and the user-service CLASSPATH is assembled from
+  `patch.dex` plus the bundled APK. No other code paths were altered.
+- License text and the full change notice ship with the source and inside the APK:
+  `app/ownerbridge-assets/shared/assets/shizuku/` (`LICENSE`, `NOTICE.md`).
+
+The Shizuku project has not endorsed this usage; the name is used only to identify the upstream
+work.
+
 ## Build and runtime dependencies
 
 These libraries are used as dependencies and are not vendored source in this repository. Their

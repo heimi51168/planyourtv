@@ -18,7 +18,8 @@ instructions, permission explanations, verification and troubleshooting, is
 
 The official installers are the simplest path when you do not want to run each ADB command by
 hand. They discover TVs on the LAN, ask when more than one is available, install the official APK,
-grant the ADB-only permissions and verify the result.
+start the app's embedded Shizuku helper (Android 7+ applies the TV permissions automatically) and
+verify the result.
 
 - **Windows 10/11**: download
   [install-windows.bat](https://planyourtv.me/tools/windows/install-windows.bat) and
@@ -26,7 +27,8 @@ grant the ADB-only permissions and verify the result.
   directory, then run the BAT. Windows 7/8 are not supported.
 - **macOS / Linux**: download [install-unix.sh](https://planyourtv.me/tools/install-unix.sh) and
   [install.sh](https://planyourtv.me/tools/install.sh) into the same directory, then run
-  `bash install-unix.sh`. `adb` must already be available on the computer.
+  `bash install-unix.sh`. It reuses an existing `adb` or the `~/.cache/planyourtv/platform-tools`
+  cache, and downloads Google's official platform-tools once only when neither exists.
 
 If the project site is unreachable, use the same files from
 `https://raw.githubusercontent.com/heimi51168/planyourtv/main/tools/` (Windows files under
@@ -64,8 +66,10 @@ system app.
 - Install the Android SDK platform tools on your computer and check that `adb devices` shows the TV
   as `device`, not `unauthorized`.
 - Download the APK from the official site and verify its published SHA-256 checksum where one is
-  provided. Official APKs are release-signed by the project. A build you make from source without a
-  signing configuration is debug-signed and cannot overwrite an official install.
+  provided. Official TV APKs are release-signed by the project; official phone/tablet builds use
+  the public AOSP testkey bundled in the source tree. A TV build you make from source without a
+  signing configuration is debug-signed and cannot overwrite an official TV install. Phone/tablet
+  builds from source use the same bundled AOSP testkey as official phone builds.
 
 The two flavors differ only in their manifest:
 

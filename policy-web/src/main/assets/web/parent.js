@@ -79,7 +79,7 @@
       familyLocalOnly: "资料只保存在本机，不影响今日用量和答题进度。",
       memberEditTitle: "编辑成员",
       memberNameLabel: "怎么称呼",
-      memberNamePlaceholder: "例如：大宝",
+      memberNamePlaceholder: "例如：孩子",
       memberAvatarLabel: "头像",
       memberUploadPhoto: "上传照片",
       memberChangePhoto: "更换照片",
@@ -116,6 +116,11 @@
       avatarGirl: "女孩",
       memberSourceLocal: "本机",
       memberSourceCloud: "云端",
+      memberRoleLabel: "角色",
+      memberRoleChild: "孩子",
+      memberRoleParent: "家长",
+      memberRoleFixedHint: "成员角色创建后不可修改；如需更换角色，请删除该成员后重新添加。",
+      memberRoleInvalid: "成员角色无效，请重新选择",
       timeAndApps: "娱乐应用时间计划",
       timeAndAppsSummary: "{groups} 个日期分组 · {apps}",
       timeTabManage: "娱乐应用管理",
@@ -163,6 +168,8 @@
       clearAllApps: "取消全选",
       unlimitedAllWarning: "已将所有可用应用设为不限时，娱乐应用时间计划将不再限制这些应用。",
       unlimitedManageHint: "点击任意图标直接管理",
+      unlimitedAllAria: "全部应用不限时",
+      unlimitedUninstallWarn: "不要把具有卸载功能的 App 放里面，避免被孩子卸载掉",
       appIconHint: "点击图标或 + 直接筛选",
       appPickerManage: "管理应用",
       studyEarnEmptyHint: "添加孩子不太愿意主动使用的学习应用",
@@ -273,6 +280,9 @@
       allRoutesOffBody: "保存后孩子将没有可用的娱乐入口，电视会显示「没有可用的观看入口」。家长临时解锁不受影响。",
       allRoutesOffConfirm: "仍然保存",
       routesOffHint: "所有观看入口都已关闭。",
+      routeOn: "已开启",
+      routeOff: "已关闭",
+      routesSummary: "{n} 个入口 · {m} 个已开启",
       capClampedNotice: "已按公共单次上限调整为 {n} 分钟",
       studyAppsRetained: "已关闭 · {n} 个学习应用已保留，重新开启后恢复",
       manageStudyApps: "管理学习应用",
@@ -485,6 +495,7 @@
       pendingSwitch: "有未完成的云端切换，请先在电视上处理",
       cloudSettlement: "云端结算需要联网，请检查网络后重试",
       boundCloudOnly: "已绑定家庭，答题只能使用云端模式；解绑后才可切换本地模式",
+      childModeLockedWhileBound: "已绑定远程管理，请先在手机端解绑后再关闭儿童模式",
       timeout: "电视处理超时，请重试",
       openQuizLogin: "去题库登录",
       emptyValue: "—",
@@ -542,6 +553,12 @@
       mediaSourceDefault: "儿童模式默认壁纸",
       mediaSourceOfficial: "云端片库",
       mediaSourceLocal: "本地上传",
+      mediaSourceBing: "必应壁纸",
+      mediaBingHint: "来自必应的每日图片，版权归原作者所有。",
+      mediaBingEmpty: "暂无必应壁纸，点右上角刷新获取。",
+      mediaBingRefreshing: "正在获取必应壁纸…",
+      mediaBingUnavailable: "必应壁纸暂时不可用，请稍后重试。",
+      mediaBingStale: "必应尚未更新今天的图片，稍后会自动重试。",
       mediaKindVideo: "视频",
       mediaKindImage: "图片",
       mediaKindTabsLabel: "素材类型",
@@ -791,6 +808,11 @@
       avatarGirl: "Girl",
       memberSourceLocal: "This TV",
       memberSourceCloud: "Cloud",
+      memberRoleLabel: "Role",
+      memberRoleChild: "Child",
+      memberRoleParent: "Parent",
+      memberRoleFixedHint: "A member role cannot be changed after creation; to change it, delete the member and add it again.",
+      memberRoleInvalid: "Invalid member role; choose again",
       timeAndApps: "Entertainment time plan",
       timeAndAppsSummary: "{groups} day groups · {apps}",
       timeTabManage: "App management",
@@ -838,6 +860,8 @@
       clearAllApps: "Clear all",
       unlimitedAllWarning: "Every available app is now unlimited; the entertainment time plan will no longer limit them.",
       unlimitedManageHint: "Tap any icon to manage these apps",
+      unlimitedAllAria: "All apps are unlimited",
+      unlimitedUninstallWarn: "Do not include apps that can uninstall other apps; a child could use them to uninstall apps.",
       appIconHint: "Tap an icon or + to pick apps",
       appPickerManage: "Manage apps",
       studyEarnEmptyHint: "Add study apps your child doesn't open on their own",
@@ -948,6 +972,9 @@
       allRoutesOffBody: "After saving, the child has no entertainment route and the TV shows “No available viewing route”. Parent override is unchanged.",
       allRoutesOffConfirm: "Save anyway",
       routesOffHint: "All viewing routes are off.",
+      routeOn: "On",
+      routeOff: "Off",
+      routesSummary: "{n} routes · {m} on",
       capClampedNotice: "Adjusted to the public cap: {n} min",
       studyAppsRetained: "Off · {n} study apps kept; they return when you turn it on",
       manageStudyApps: "Manage study apps",
@@ -1160,6 +1187,7 @@
       pendingSwitch: "A cloud switch is pending; finish it on the TV first",
       cloudSettlement: "Cloud settlement needs a network connection; check it and retry",
       boundCloudOnly: "This TV is bound to a family; quizzes run in cloud mode only. Unbind the family to switch to local mode.",
+      childModeLockedWhileBound: "Remote management is bound. Unbind it on your phone before turning off child mode.",
       timeout: "The TV timed out; try again",
       openQuizLogin: "Open quiz sign-in",
       emptyValue: "—",
@@ -1217,6 +1245,12 @@
       mediaSourceDefault: "Default child-mode wallpaper",
       mediaSourceOfficial: "Cloud library",
       mediaSourceLocal: "Local upload",
+      mediaSourceBing: "Bing wallpapers",
+      mediaBingHint: "Bing's daily pictures. Copyright belongs to their authors.",
+      mediaBingEmpty: "No Bing wallpapers yet. Tap refresh to fetch them.",
+      mediaBingRefreshing: "Fetching Bing wallpapers…",
+      mediaBingUnavailable: "Bing wallpapers are unavailable right now. Try again later.",
+      mediaBingStale: "Bing has not published today's picture yet; it will retry automatically.",
       mediaKindVideo: "Video",
       mediaKindImage: "Image",
       mediaKindTabsLabel: "Resource type",
@@ -1466,6 +1500,11 @@
       avatarGirl: "Девочка",
       memberSourceLocal: "Этот ТВ",
       memberSourceCloud: "Облако",
+      memberRoleLabel: "Роль",
+      memberRoleChild: "Ребёнок",
+      memberRoleParent: "Родитель",
+      memberRoleFixedHint: "Роль участника нельзя изменить после создания; чтобы сменить роль, удалите участника и добавьте заново.",
+      memberRoleInvalid: "Неверная роль участника; выберите снова",
       timeAndApps: "План времени развлечений",
       timeAndAppsSummary: "{groups} групп дней · {apps}",
       timeTabManage: "Приложения",
@@ -1513,6 +1552,8 @@
       clearAllApps: "Снять выбор",
       unlimitedAllWarning: "Все доступные приложения стали без ограничений; план времени развлечений больше не будет их ограничивать.",
       unlimitedManageHint: "Нажмите любой значок, чтобы управлять",
+      unlimitedAllAria: "Все приложения без ограничений",
+      unlimitedUninstallWarn: "Не добавляйте сюда приложения, умеющие удалять другие приложения, иначе ребёнок сможет удалить приложения.",
       appIconHint: "Нажмите значок или +, чтобы выбрать приложения",
       appPickerManage: "Управление приложениями",
       studyEarnEmptyHint: "Добавьте учебные приложения, которые ребёнок не открывает сам",
@@ -1623,6 +1664,9 @@
       allRoutesOffBody: "После сохранения у ребёнка не останется способа смотреть развлечения, а телевизор покажет «Нет доступного способа просмотра». Родительский доступ не меняется.",
       allRoutesOffConfirm: "Всё равно сохранить",
       routesOffHint: "Все способы просмотра отключены.",
+      routeOn: "Включено",
+      routeOff: "Выключено",
+      routesSummary: "Способов: {n} · включено: {m}",
       capClampedNotice: "Скорректировано по общему лимиту: {n} мин",
       studyAppsRetained: "Выключено · сохранено учебных приложений: {n}; они вернутся после включения",
       manageStudyApps: "Управлять учебными приложениями",
@@ -1835,6 +1879,7 @@
       pendingSwitch: "Есть незавершённое облачное переключение; завершите его на ТВ",
       cloudSettlement: "Для облачного расчёта нужна сеть; проверьте её и повторите",
       boundCloudOnly: "ТВ привязан к семье; тест работает только в облачном режиме. Отвяжите семью, чтобы перейти в локальный режим.",
+      childModeLockedWhileBound: "Удалённое управление привязано. Сначала отвяжите его на телефоне, затем выключайте детский режим.",
       timeout: "ТВ не ответил вовремя; повторите",
       openQuizLogin: "Открыть вход в тесты",
       emptyValue: "—",
@@ -1892,6 +1937,12 @@
       mediaSourceDefault: "Обои детского режима по умолчанию",
       mediaSourceOfficial: "Облачная библиотека",
       mediaSourceLocal: "Локальная загрузка",
+      mediaSourceBing: "Обои Bing",
+      mediaBingHint: "Ежедневные изображения Bing; права принадлежат их авторам.",
+      mediaBingEmpty: "Обоев Bing пока нет. Нажмите «Обновить», чтобы загрузить их.",
+      mediaBingRefreshing: "Загрузка обоев Bing…",
+      mediaBingUnavailable: "Обои Bing сейчас недоступны. Попробуйте позже.",
+      mediaBingStale: "Bing ещё не опубликовал сегодняшнее изображение; повторная попытка произойдёт автоматически.",
       mediaKindVideo: "Видео",
       mediaKindImage: "Изображение",
       mediaKindTabsLabel: "Тип материала",
@@ -2141,6 +2192,11 @@
       avatarGirl: "Дівчинка",
       memberSourceLocal: "Цей ТБ",
       memberSourceCloud: "Хмара",
+      memberRoleLabel: "Роль",
+      memberRoleChild: "Дитина",
+      memberRoleParent: "Батьки",
+      memberRoleFixedHint: "Роль учасника не можна змінити після створення; щоб змінити роль, видаліть учасника й додайте знову.",
+      memberRoleInvalid: "Неприпустима роль учасника; виберіть знову",
       timeAndApps: "План часу розваг",
       timeAndAppsSummary: "{groups} груп днів · {apps}",
       timeTabManage: "Застосунки",
@@ -2188,6 +2244,8 @@
       clearAllApps: "Зняти вибір",
       unlimitedAllWarning: "Усі доступні застосунки стали без обмежень; план часу розваг більше не обмежуватиме їх.",
       unlimitedManageHint: "Торкніться будь-якого значка, щоб керувати",
+      unlimitedAllAria: "Усі застосунки без обмежень",
+      unlimitedUninstallWarn: "Не додавайте сюди застосунки, що вміють видаляти інші застосунки, інакше дитина зможе видалити застосунки.",
       appIconHint: "Торкніться значка або +, щоб вибрати застосунки",
       appPickerManage: "Керування застосунками",
       studyEarnEmptyHint: "Додайте навчальні застосунки, які дитина не відкриває сама",
@@ -2298,6 +2356,9 @@
       allRoutesOffBody: "Після збереження дитина не матиме способу дивитися розваги, а телевізор покаже «Немає доступного способу перегляду». Батьківський доступ не змінюється.",
       allRoutesOffConfirm: "Все одно зберегти",
       routesOffHint: "Усі способи перегляду вимкнено.",
+      routeOn: "Увімкнено",
+      routeOff: "Вимкнено",
+      routesSummary: "Способів: {n} · увімкнено: {m}",
       capClampedNotice: "Скориговано за спільним лімітом: {n} хв",
       studyAppsRetained: "Вимкнено · збережено навчальних застосунків: {n}; вони повернуться після ввімкнення",
       manageStudyApps: "Керувати навчальними застосунками",
@@ -2510,6 +2571,7 @@
       pendingSwitch: "Є незавершене хмарне перемикання; завершіть його на ТБ",
       cloudSettlement: "Для хмарного розрахунку потрібна мережа; перевірте її й повторіть",
       boundCloudOnly: "ТБ прив'язано до сім'ї; тест працює лише в хмарному режимі. Відв'яжіть сім'ю, щоб перейти на локальний режим.",
+      childModeLockedWhileBound: "Дистанційне керування прив’язано. Спочатку відв’яжіть його на телефоні, а потім вимикайте дитячий режим.",
       timeout: "ТБ не відповів вчасно; повторіть",
       openQuizLogin: "Відкрити вхід у тести",
       emptyValue: "—",
@@ -2567,6 +2629,12 @@
       mediaSourceDefault: "Типові шпалери дитячого режиму",
       mediaSourceOfficial: "Хмарна бібліотека",
       mediaSourceLocal: "Локальне завантаження",
+      mediaSourceBing: "Обої Bing",
+      mediaBingHint: "Щоденні зображення Bing; права належать їхнім авторам.",
+      mediaBingEmpty: "Обоїв Bing ще немає. Натисніть «Оновити», щоб завантажити їх.",
+      mediaBingRefreshing: "Завантаження обоїв Bing…",
+      mediaBingUnavailable: "Обої Bing зараз недоступні. Спробуйте пізніше.",
+      mediaBingStale: "Bing ще не опублікував сьогоднішнє зображення; повторна спроба відбудеться автоматично.",
       mediaKindVideo: "Відео",
       mediaKindImage: "Зображення",
       mediaKindTabsLabel: "Тип матеріалу",
@@ -2816,6 +2884,11 @@
       avatarGirl: "Қыз",
       memberSourceLocal: "Осы ТВ",
       memberSourceCloud: "Бұлт",
+      memberRoleLabel: "Рөл",
+      memberRoleChild: "Бала",
+      memberRoleParent: "Ата-ана",
+      memberRoleFixedHint: "Мүшенің рөлін құрғаннан кейін өзгертуге болмайды; рөлді ауыстыру үшін мүшені жойып, қайта қосыңыз.",
+      memberRoleInvalid: "Мүше рөлі жарамсыз; қайта таңдаңыз",
       timeAndApps: "Ойын-сауық уақытының жоспары",
       timeAndAppsSummary: "{groups} күн тобы · {apps}",
       timeTabManage: "Қолданбалар",
@@ -2863,6 +2936,8 @@
       clearAllApps: "Таңдауды алу",
       unlimitedAllWarning: "Барлық қолжетімді қолданба шектеусіз болды; ойын-сауық уақытының жоспары оларды енді шектемейді.",
       unlimitedManageHint: "Кез келген белгішені түртіп басқарыңыз",
+      unlimitedAllAria: "Барлық қолданба шектеусіз",
+      unlimitedUninstallWarn: "Басқа қолданбаларды жоя алатын қолданбаларды бұнда қоспаңыз; әйтпесе бала қолданбаларды жоя алады.",
       appIconHint: "Қолданбаларды таңдау үшін белгішені немесе + түртіңіз",
       appPickerManage: "Қолданбаларды басқару",
       studyEarnEmptyHint: "Бала өзі ашпайтын оқу қолданбаларын қосыңыз",
@@ -2973,6 +3048,9 @@
       allRoutesOffBody: "Сақтағаннан кейін баланың ойын-сауыққа кіретін жолы болмайды, теледидар «Қолжетімді көру жолы жоқ» деп көрсетеді. Ата-ананың уақытша ашуы өзгермейді.",
       allRoutesOffConfirm: "Бәрібір сақтау",
       routesOffHint: "Барлық үш көру жолы өшірулі.",
+      routeOn: "Қосулы",
+      routeOff: "Өшірулі",
+      routesSummary: "Жол: {n} · қосулы: {m}",
       capClampedNotice: "Жалпы шекке сәйкес реттелді: {n} мин",
       studyAppsRetained: "Өшірулі · {n} оқу қолданбасы сақталды; қосқанда қайта оралады",
       manageStudyApps: "Оқу қолданбаларын басқару",
@@ -3185,6 +3263,7 @@
       pendingSwitch: "Аяқталмаған бұлттық ауысу бар; оны ТВ-де аяқтаңыз",
       cloudSettlement: "Бұлттық есеп айырысу үшін желі керек; тексеріп қайталаңыз",
       boundCloudOnly: "ТВ отбасыға байланған; тест тек бұлттық режимде жұмыс істейді. Жергілікті режимге ауысу үшін отбасын ажыратыңыз.",
+      childModeLockedWhileBound: "Қашықтан басқару байланған. Балалар режимін өшіру үшін алдымен оны телефонда ажыратыңыз.",
       timeout: "ТВ уақытында жауап бермеді; қайталаңыз",
       openQuizLogin: "Тестке кіруді ашу",
       emptyValue: "—",
@@ -3242,6 +3321,12 @@
       mediaSourceDefault: "Бала режимінің әдепкі тұсқағазы",
       mediaSourceOfficial: "Бұлттық кітапхана",
       mediaSourceLocal: "Жергілікті жүктеу",
+      mediaSourceBing: "Bing тұсқағаздары",
+      mediaBingHint: "Bing күнделікті суреттері; құқықтары авторларына тиесілі.",
+      mediaBingEmpty: "Bing тұсқағаздары әзірге жоқ. Жүктеу үшін «Жаңарту» түймесін басыңыз.",
+      mediaBingRefreshing: "Bing тұсқағаздары жүктелуде…",
+      mediaBingUnavailable: "Bing тұсқағаздары қазір қолжетімсіз. Кейінірек қайталап көріңіз.",
+      mediaBingStale: "Bing бүгінгі суретті әлі жарияламады; әрекет автоматты түрде қайталанады.",
       mediaKindVideo: "Бейне",
       mediaKindImage: "Сурет",
       mediaKindTabsLabel: "Материал түрі",
@@ -3463,30 +3548,30 @@
       memberPinWeak: "不能使用 123456",
       memberPinSet: "设置密码",
       memberPinInitialWarn: "初始密码 123456",
-      memberUserPinHint: "电视切换到此成员时输入；开关和免密时段在系统配置中统一设置",
-      memberUserPinOptionalHint: "可留空；开启切换用户密码后再设置",
-      memberUserPinAddHint: "必填 6 位数字；开启「切换用户需要密码」后，电视切换到此成员时输入",
+      memberUserPinHint: "电视切换到该成员时输入；开关和免密时段在系统配置中统一设置",
+      memberUserPinOptionalHint: "可留空；开启「孩子切换其他账户需要密码」后再设置",
+      memberUserPinAddHint: "必填 6 位数字；开启「孩子切换其他账户需要密码」后，孩子切换到该成员时输入",
       memberSwitchProtect: "切换需密码",
       memberSwitchOnHint: "切换时输入",
       memberSwitchOffHint: "直接切换",
       memberSwitchBadge: "需密码",
       memberExemptTitle: "免密时段",
-      memberExemptHint: "对所有成员生效；仅所选星期内可直接切换",
-      memberExemptEmpty: "未选星期，切换仍需密码",
+      memberExemptHint: "仅在开启「孩子切换其他账户需要密码」时生效；时段内孩子切换其他账户也不需要密码，时段结束时若当前是家长账号会自动切回孩子账号",
+      memberExemptEmpty: "未选星期，孩子切换其他账户仍需密码",
       memberExemptInvalid: "结束时间需晚于开始时间",
-      switchProtectionTitle: "切换用户需要密码",
-      switchProtectionHintOn: "对所有成员生效，电视切换时要输入目标用户的用户密码",
-      switchProtectionHintOff: "所有成员都可直接切换",
+      switchProtectionTitle: "孩子切换其他账户需要密码",
+      switchProtectionHintOn: "开启后，当前是孩子时切换到其他任何账户都需要输入目标用户的用户密码；当前是家长时切换任何账户都不需要密码。免密时段结束时若当前是家长账号，会自动切回第一个孩子账号",
+      switchProtectionHintOff: "关闭后，所有账户之间切换都不需要密码",
       switchProtectionWindow: "电视免密切换时间区间",
-      switchProtectionWindowHint: "对所有成员生效；只在切换时判断，时段内不需要用户密码",
-      switchProtectionWindowNone: "未设置，始终需要用户密码",
+      switchProtectionWindowHint: "仅在开启「孩子切换其他账户需要密码」时生效；时段内切换不需要用户密码，时段结束时若当前是家长账号会自动切回第一个孩子账号",
+      switchProtectionWindowNone: "未设置，始终按开关规则判断",
       switchProtectionWindowSummary: "{days} {start}–{end}",
       switchProtectionSaved: "已更新切换用户密码设置",
       switchProtectionWindowSaved: "已更新免密时段",
       switchProtectionInvalid: "免密时段设置无效",
       switchProtectionInitialWarn: "以下成员仍使用初始密码 123456：{names}。请逐个设置用户密码。",
-      switchProtectionOffTitle: "关闭切换用户密码？",
-      switchProtectionOffText: "关闭后，电视上所有成员都可以直接切换，不再需要用户密码。",
+      switchProtectionOffTitle: "关闭「孩子切换其他账户需要密码」？",
+      switchProtectionOffText: "关闭后，所有账户之间切换都不再需要用户密码（免密时段也不再生效）。",
       switchProtectionOffConfirm: "关闭",
       sensitivePinLeadFamily: "输入设备管理员密码后管理家庭成员",
       familyPinNotSet: "请先在电视上设置设备管理员密码",
@@ -3563,29 +3648,29 @@
       memberPinSet: "Set password",
       memberPinInitialWarn: "Initial password: 123456",
       memberUserPinHint: "Entered on the TV when switching to this member; the switch and no-password hours are set once in system settings",
-      memberUserPinOptionalHint: "Optional now; set it before turning on password switching",
-      memberUserPinAddHint: "Required: 6 digits; asked on the TV when switching to this member after password switching is turned on",
+      memberUserPinOptionalHint: "Optional now; set it before turning on password switching between accounts",
+      memberUserPinAddHint: "Required: 6 digits; asked on the TV when a child switches to this member after password switching is turned on",
       memberSwitchProtect: "Password to switch",
       memberSwitchOnHint: "Asked when switching",
       memberSwitchOffHint: "Switch directly",
       memberSwitchBadge: "PIN",
       memberExemptTitle: "No-password hours",
-      memberExemptHint: "Applies to every member; direct switch only on selected days",
-      memberExemptEmpty: "No days selected; switching still asks for the password",
+      memberExemptHint: "Active only with password switching on; inside the window a child can switch accounts without a password; when the window ends with a parent account active, the TV switches back to the child account",
+      memberExemptEmpty: "No days selected; a child still needs a password to switch accounts",
       memberExemptInvalid: "End time must be later than start time",
-      switchProtectionTitle: "Password to switch users",
-      switchProtectionHintOn: "Applies to every member; the TV asks for the target user's password",
-      switchProtectionHintOff: "Every member can switch directly",
+      switchProtectionTitle: "Password when a child switches to another account",
+      switchProtectionHintOn: "When on, a child switching to any other account must enter the target user password; a parent account can switch to any account without a password. When the no-password window ends with a parent account active, the TV switches back to the first child account.",
+      switchProtectionHintOff: "When off, switching between any accounts does not ask for a password",
       switchProtectionWindow: "TV no-password switching hours",
-      switchProtectionWindowHint: "Applies to every member; checked only when switching, no user password is needed in this window",
-      switchProtectionWindowNone: "Not set; always asks for the user password",
+      switchProtectionWindowHint: "Active only with password switching on; inside the window switching needs no user password; when the window ends with a parent account active, the TV switches back to the first child account",
+      switchProtectionWindowNone: "Not set; the switch rule applies at all times",
       switchProtectionWindowSummary: "{days} {start}–{end}",
       switchProtectionSaved: "Switch password setting updated",
       switchProtectionWindowSaved: "No-password hours updated",
       switchProtectionInvalid: "The no-password hours are invalid",
       switchProtectionInitialWarn: "Still using the initial password 123456: {names}. Set each user password first.",
-      switchProtectionOffTitle: "Turn off the switch password?",
-      switchProtectionOffText: "After this, every member on this TV can switch directly without a user password.",
+      switchProtectionOffTitle: "Turn off password when a child switches to another account?",
+      switchProtectionOffText: "After this, switching between any accounts no longer asks for a user password (the no-password window stops applying too).",
       switchProtectionOffConfirm: "Turn off",
       sensitivePinLeadFamily: "Enter the device admin password to manage family members",
       familyPinNotSet: "Set a device admin password on the TV first",
@@ -3661,30 +3746,30 @@
       memberPinWeak: "Нельзя 123456",
       memberPinSet: "Задать пароль",
       memberPinInitialWarn: "Начальный пароль 123456",
-      memberUserPinHint: "Вводится на ТВ при переключении на этого участника; общий переключатель и часы без пароля задаются в системных настройках",
-      memberUserPinOptionalHint: "Можно оставить пустым; задайте пароль до включения защиты",
-      memberUserPinAddHint: "Обязательно: 6 цифр; запрашивается на ТВ при переключении на этого участника после включения защиты",
+      memberUserPinHint: "Вводится на ТВ при переключении на этого участника; переключатель и часы без пароля задаются в системных настройках",
+      memberUserPinOptionalHint: "Можно оставить пустым; задайте пароль до включения защиты переключения",
+      memberUserPinAddHint: "Обязательно: 6 цифр; запрашивается на ТВ, когда ребёнок переключается на этого участника после включения защиты",
       memberSwitchProtect: "Пароль при смене",
       memberSwitchOnHint: "Спросим при смене",
       memberSwitchOffHint: "Смена без пароля",
       memberSwitchBadge: "Пароль",
       memberExemptTitle: "Часы без пароля",
-      memberExemptHint: "Действует для всех участников; прямая смена только в выбранные дни",
-      memberExemptEmpty: "Дни не выбраны; при смене по-прежнему нужен пароль",
+      memberExemptHint: "Действует только при включённой защите; в выбранные часы ребёнок может менять аккаунты без пароля; по окончании окна с активным аккаунтом родителя ТВ вернётся к детскому аккаунту",
+      memberExemptEmpty: "Дни не выбраны; ребёнку для смены аккаунта всё ещё нужен пароль",
       memberExemptInvalid: "Время окончания должно быть позже начала",
-      switchProtectionTitle: "Пароль для смены пользователя",
-      switchProtectionHintOn: "Действует для всех участников; ТВ просит пароль выбранного пользователя",
-      switchProtectionHintOff: "Все участники могут переключаться напрямую",
+      switchProtectionTitle: "Пароль при переключении ребёнком на другой аккаунт",
+      switchProtectionHintOn: "Если включено, ребёнку для переключения на любой другой аккаунт нужен пароль выбранного пользователя; аккаунт родителя может переключаться на любой аккаунт без пароля. По окончании окна без пароля с активным аккаунтом родителя ТВ вернётся к первому детскому аккаунту.",
+      switchProtectionHintOff: "Если выключено, переключение между аккаунтами не требует пароля",
       switchProtectionWindow: "Часы смены без пароля на ТВ",
-      switchProtectionWindowHint: "Действует для всех участников; проверяется только при смене, в это время пароль не нужен",
-      switchProtectionWindowNone: "Не заданы; пароль требуется всегда",
+      switchProtectionWindowHint: "Действует только при включённой защите; в окне переключение не требует пароля; по окончании окна с активным аккаунтом родителя ТВ вернётся к первому детскому аккаунту",
+      switchProtectionWindowNone: "Не задано; правило переключателя действует всегда",
       switchProtectionWindowSummary: "{days} {start}–{end}",
       switchProtectionSaved: "Настройка пароля для смены обновлена",
       switchProtectionWindowSaved: "Часы без пароля обновлены",
       switchProtectionInvalid: "Часы без пароля заданы неверно",
       switchProtectionInitialWarn: "Начальный пароль 123456 всё ещё используют: {names}. Сначала задайте пароли.",
-      switchProtectionOffTitle: "Отключить пароль при смене?",
-      switchProtectionOffText: "После этого все участники на ТВ смогут переключаться напрямую без пароля.",
+      switchProtectionOffTitle: "Отключить пароль при переключении ребёнком на другой аккаунт?",
+      switchProtectionOffText: "После этого переключение между аккаунтами больше не запрашивает пароль пользователя (окно без пароля тоже перестаёт действовать).",
       switchProtectionOffConfirm: "Отключить",
       sensitivePinLeadFamily: "Введите пароль администратора устройства для управления участниками",
       familyPinNotSet: "Сначала задайте пароль администратора устройства на телевизоре",
@@ -3761,29 +3846,29 @@
       memberPinSet: "Задати пароль",
       memberPinInitialWarn: "Початковий пароль 123456",
       memberUserPinHint: "Вводиться на ТБ під час перемикання на цього учасника; перемикач і години без пароля задаються в системних налаштуваннях",
-      memberUserPinOptionalHint: "Можна залишити порожнім; задайте пароль до ввімкнення захисту",
-      memberUserPinAddHint: "Обов’язково: 6 цифр; запитується на ТБ під час перемикання на цього учасника після ввімкнення захисту",
+      memberUserPinOptionalHint: "Можна залишити порожнім; задайте пароль до ввімкнення захисту перемикання",
+      memberUserPinAddHint: "Обов’язково: 6 цифр; запитується на ТБ, коли дитина перемикається на цього учасника після ввімкнення захисту",
       memberSwitchProtect: "Пароль при зміні",
       memberSwitchOnHint: "Запитаємо при зміні",
       memberSwitchOffHint: "Зміна без пароля",
       memberSwitchBadge: "Пароль",
       memberExemptTitle: "Години без пароля",
-      memberExemptHint: "Діє для всіх учасників; пряма зміна лише у вибрані дні",
-      memberExemptEmpty: "Дні не вибрано; під час зміни все ще потрібен пароль",
+      memberExemptHint: "Діє лише при ввімкненому захисті; у вибрані години дитина може змінювати акаунти без пароля; після завершення вікна з активним акаунтом батьків ТБ повернеться до дитячого акаунта",
+      memberExemptEmpty: "Дні не вибрано; дитині для зміни акаунта все ще потрібен пароль",
       memberExemptInvalid: "Час завершення має бути пізніше початку",
-      switchProtectionTitle: "Пароль для зміни користувача",
-      switchProtectionHintOn: "Діє для всіх учасників; ТБ просить пароль вибраного користувача",
-      switchProtectionHintOff: "Усі учасники можуть перемикатися напряму",
+      switchProtectionTitle: "Пароль, коли дитина перемикається на інший акаунт",
+      switchProtectionHintOn: "Якщо ввімкнено, дитині для перемикання на будь-який інший акаунт потрібен пароль вибраного користувача; акаунт батьків може перемикатися на будь-який акаунт без пароля. Після завершення вікна без пароля з активним акаунтом батьків ТБ повернеться до першого дитячого акаунта.",
+      switchProtectionHintOff: "Якщо вимкнено, перемикання між акаунтами не потребує пароля",
       switchProtectionWindow: "Години зміни без пароля на ТБ",
-      switchProtectionWindowHint: "Діє для всіх учасників; перевіряється лише під час зміни, у цей час пароль не потрібен",
-      switchProtectionWindowNone: "Не задано; пароль потрібен завжди",
+      switchProtectionWindowHint: "Діє лише при ввімкненому захисті; у вікні перемикання не потребує пароля; після завершення вікна з активним акаунтом батьків ТБ повернеться до першого дитячого акаунта",
+      switchProtectionWindowNone: "Не задано; правило перемикача діє завжди",
       switchProtectionWindowSummary: "{days} {start}–{end}",
       switchProtectionSaved: "Налаштування пароля для зміни оновлено",
       switchProtectionWindowSaved: "Години без пароля оновлено",
       switchProtectionInvalid: "Години без пароля задано неправильно",
       switchProtectionInitialWarn: "Початковий пароль 123456 ще використовують: {names}. Спершу задайте паролі.",
-      switchProtectionOffTitle: "Вимкнути пароль під час зміни?",
-      switchProtectionOffText: "Після цього всі учасники на ТБ зможуть перемикатися напряму без пароля.",
+      switchProtectionOffTitle: "Вимкнути пароль, коли дитина перемикається на інший акаунт?",
+      switchProtectionOffText: "Після цього перемикання між акаунтами більше не запитує пароль користувача (вікно без пароля також перестає діяти).",
       switchProtectionOffConfirm: "Вимкнути",
       sensitivePinLeadFamily: "Введіть пароль адміністратора пристрою, щоб керувати учасниками",
       familyPinNotSet: "Спочатку задайте пароль адміністратора пристрою на телевізорі",
@@ -3860,29 +3945,29 @@
       memberPinSet: "Құпиясөз орнату",
       memberPinInitialWarn: "Бастапқы құпиясөз 123456",
       memberUserPinHint: "Бұл мүшеге ауысқанда теледидарда енгізіледі; ауыстыру қосқышы мен құпиясөзсіз уақыт жүйе параметрлерінде орнатылады",
-      memberUserPinOptionalHint: "Бос қалдыруға болады; қорғанысты қоспас бұрын орнатыңыз",
-      memberUserPinAddHint: "Міндетті: 6 цифр; қорғаныс қосылғаннан кейін теледидарда осы мүшеге ауысқанда сұралады",
+      memberUserPinOptionalHint: "Бос қалдыруға болады; ауыстыру қорғанысын қоспас бұрын орнатыңыз",
+      memberUserPinAddHint: "Міндетті: 6 цифр; қорғаныс қосылғаннан кейін бала осы мүшеге ауысқанда теледидарда сұралады",
       memberSwitchProtect: "Ауыстыруға құпиясөз",
       memberSwitchOnHint: "Ауыстырғанда сұралады",
       memberSwitchOffHint: "Тікелей ауыстыру",
       memberSwitchBadge: "Құпиясөз",
       memberExemptTitle: "Құпиясөзсіз уақыт",
-      memberExemptHint: "Барлық мүшелерге әсер етеді; тек таңдалған күндерде тікелей ауысу",
-      memberExemptEmpty: "Күн таңдалмаған; ауысқанда құпиясөз сұралады",
+      memberExemptHint: "Тек ауыстыру қорғанысы қосулы болғанда әрекет етеді; таңдалған уақытта бала тіркелгілерді құпиясөзсіз ауыстыра алады; уақыт аяқталғанда ата-ана тіркелгісі белсенді болса, теледидар бала тіркелгісіне қайтады",
+      memberExemptEmpty: "Күн таңдалмаған; бала тіркелгі ауыстыру үшін құпиясөз қажет",
       memberExemptInvalid: "Аяқталу уақыты басталудан кейін болуы керек",
-      switchProtectionTitle: "Пайдаланушыны ауыстыруға құпиясөз",
-      switchProtectionHintOn: "Барлық мүшелерге әсер етеді; теледидар таңдалған пайдаланушының құпиясөзін сұрайды",
-      switchProtectionHintOff: "Барлық мүшелер тікелей ауыса алады",
+      switchProtectionTitle: "Бала басқа тіркелгіге ауысқандағы құпиясөз",
+      switchProtectionHintOn: "Қосулы болса, бала кез келген басқа тіркелгіге ауысқанда таңдалған пайдаланушының құпиясөзі қажет; ата-ана тіркелгісі кез келген тіркелгіге құпиясөзсіз ауыса алады. Құпиясөзсіз уақыт аяқталғанда ата-ана тіркелгісі белсенді болса, теледидар бірінші бала тіркелгісіне қайтады.",
+      switchProtectionHintOff: "Өшірулі болса, тіркелгілер арасында ауысу құпиясөз сұрамайды",
       switchProtectionWindow: "Теледидарда құпиясөзсіз ауысу уақыты",
-      switchProtectionWindowHint: "Барлық мүшелерге әсер етеді; тек ауысқанда тексеріледі, осы аралықта құпиясөз қажет емес",
-      switchProtectionWindowNone: "Орнатылмаған; құпиясөз әрқашан қажет",
+      switchProtectionWindowHint: "Тек ауыстыру қорғанысы қосулы болғанда әрекет етеді; уақыт аралығында ауысу құпиясөзсіз; уақыт аяқталғанда ата-ана тіркелгісі белсенді болса, теледидар бірінші бала тіркелгісіне қайтады",
+      switchProtectionWindowNone: "Орнатылмаған; қосқыш ережесі әрқашан қолданылады",
       switchProtectionWindowSummary: "{days} {start}–{end}",
       switchProtectionSaved: "Ауыстыру құпиясөзінің параметрі жаңартылды",
       switchProtectionWindowSaved: "Құпиясөзсіз уақыт жаңартылды",
       switchProtectionInvalid: "Құпиясөзсіз уақыт дұрыс емес",
       switchProtectionInitialWarn: "Бастапқы 123456 құпиясөзін әлі қолданатындар: {names}. Алдымен құпиясөздерді орнатыңыз.",
-      switchProtectionOffTitle: "Ауыстыру кезіндегі құпиясөзді өшіру керек пе?",
-      switchProtectionOffText: "Осыдан кейін теледидардағы барлық мүше құпиясөзсіз тікелей ауыса алады.",
+      switchProtectionOffTitle: "Бала басқа тіркелгіге ауысқандағы құпиясөзді өшіру керек пе?",
+      switchProtectionOffText: "Осыдан кейін тіркелгілер арасында ауысу пайдаланушы құпиясөзін сұрамайды (құпиясөзсіз уақыт та әрекет етпейді).",
       switchProtectionOffConfirm: "Өшіру",
       sensitivePinLeadFamily: "Мүшелерді басқару үшін құрылғы әкімшісінің құпиясөзін енгізіңіз",
       familyPinNotSet: "Алдымен теледидарда құрылғы әкімшісінің құпиясөзін орнатыңыз",
@@ -5270,6 +5355,7 @@
     SUBJECT_AVATAR_WRITE_FAILED: "memberImageSaveFailed",
     SUBJECT_AVATAR_NOT_FOUND: "memberImageInvalid",
     SUBJECT_GRADE_INVALID: "memberGradeInvalid",
+    SUBJECT_ROLE_INVALID: "memberRoleInvalid",
     SUBJECT_PIN_INVALID: "userPinInvalid",
     SUBJECT_PIN_REQUIRED: "userPinRequired",
     SUBJECT_PIN_WEAK: "memberPinWeak",
@@ -5301,6 +5387,7 @@
     PENDING_MUST_BE_CANCELED: "pendingSwitch",
     CLOUD_SETTLEMENT_FAILED: "cloudSettlement",
     BOUND_CLOUD_ONLY: "boundCloudOnly",
+    CHILD_MODE_LOCKED_WHILE_BOUND: "childModeLockedWhileBound",
     WEB_EDITING: "gateWebEditing",
     LEASE_TAKEN_OVER: "gateTakenOver",
     LEASE_EXPIRED: "editorLost",
@@ -5427,8 +5514,10 @@
   // progress poll never restarts what the parent is watching or listening to.
   let mediaPlayer = null;
   let mediaAudioPlayer = null;
-  let mediaKind = "video";
-  let mediaSource = "cloud";
+  // Pictures come first and open on Bing: the mirrored daily photos are usable straight
+  // away without a download, so that is the default selection.
+  let mediaKind = "image";
+  let mediaSource = "bing";
   let audioSource = "cloud";
   // Resources and configuration share the page but not the state: the library manages files,
   // while each setup page owns a draft that is committed by one save.
@@ -5749,6 +5838,21 @@
     while (node && node.firstChild) node.removeChild(node.firstChild);
   }
 
+  // The TV's own short device label from /api/parent/bootstrap, appended to page headers so
+  // a parent managing several devices can tell whose settings each page belongs to. An older
+  // server omits it: the header keeps its plain title.
+  function deviceLabel() {
+    const raw = bootstrap && bootstrap.deviceLabel;
+    return typeof raw === "string" ? raw.trim() : "";
+  }
+
+  function appendDeviceTag(node, title) {
+    node.appendChild(document.createTextNode(String(title)));
+    const label = deviceLabel();
+    if (label) node.appendChild(el("span", "parent-title-device", ` (${label})`));
+    return node;
+  }
+
   function storageKey() {
     return "parent.editor:" + location.host + location.pathname.replace(/\/quiz\/?$/, "/");
   }
@@ -6052,6 +6156,10 @@
       clearSensitiveMemory();
       subpage = targetSubpage || null;
       if (editorToken) {
+        // Repaint the target tab immediately so its header (including the user tab's
+        // avatar) appears without waiting for the snapshot round-trip; the fresh snapshot
+        // repaints the content as soon as it lands.
+        render();
         try {
           await refreshSnapshot();
         } catch (error) {
@@ -6099,16 +6207,21 @@
     resetConfigPreview();
     clear(root);
     const shell = el("div", "parent-shell");
-    // Loading is a top-level tab, not the parent center: show the tab's own title so
-    // entering user/system settings never flashes "家长中心" and never draws a back button.
+    // The user tab's loading frame already carries its real member header (same structure
+    // as renderUserIndex) so the avatar and title never jump when the snapshot lands.
+    if (rootMode === "user") {
+      shell.appendChild(userHeaderNode(editingContext()));
+      const content = el("div", "parent-content parent-more-content");
+      content.appendChild(el("p", "parent-empty", t("loading")));
+      shell.appendChild(content);
+      root.appendChild(shell);
+      return;
+    }
+    // Loading is a top-level tab, not the parent center: draw the same top-bar shape as
+    // renderSystemIndex so the title does not move when the snapshot lands, and never draw a
+    // back button.
+    shell.appendChild(barNode(t("systemConfigTitle"), statusLine(gate)));
     const content = el("div", "parent-content parent-more-content");
-    const head = el("div", "parent-more-head");
-    head.appendChild(el(
-      "h1",
-      "parent-more-title",
-      t(rootMode === "system" ? "systemConfigTitle" : "userConfigTitle"),
-    ));
-    content.appendChild(head);
     content.appendChild(el("p", "parent-empty", t("loading")));
     shell.appendChild(content);
     root.appendChild(shell);
@@ -6245,7 +6358,7 @@
       bar.appendChild(back);
     }
     const main = el("div", "parent-bar-main");
-    main.appendChild(el("span", "parent-bar-title", title));
+    main.appendChild(appendDeviceTag(el("span", "parent-bar-title"), title));
     if (state) main.appendChild(el("span", "parent-bar-state", state));
     bar.appendChild(main);
     return bar;
@@ -7025,7 +7138,7 @@
   }
 
   function editingContext() {
-    const members = familyMembers();
+    const members = snap ? familyMembers() : sessionFamilyMembers();
     const active = members.find((member) => member.isActive) || members[0] || null;
     const selected = host && typeof host.editingSubjectId === "function"
       ? String(host.editingSubjectId() || "")
@@ -7089,7 +7202,10 @@
     const copy = el("div", "parent-member-copy");
     // The page title and the member being edited. The TV's active member is deliberately not
     // shown: this page only edits configuration, and the device owns its current user.
-    copy.appendChild(el("span", "parent-member-head-name", t("userConfigTitle")));
+    copy.appendChild(appendDeviceTag(
+      el("span", "parent-member-head-name"),
+      t("userConfigTitle"),
+    ));
     copy.appendChild(el("span", "parent-member-head-sub",
       t("memberHeaderSubtitle", {
         member: context.member ? context.member.name : t("userNoMember"),
@@ -9035,32 +9151,51 @@
     return node;
   }
 
+  function paintMemberAvatarImage(node, member, revision, url) {
+    // The caller paints before the header is appended, so paint the detached node too;
+    // the member/revision guard rejects results for a stale render.
+    if (node.dataset.member !== member.userId || node.dataset.revision !== revision) return;
+    clear(node);
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = "";
+    node.appendChild(image);
+  }
+
   function paintMemberAvatar(node, member) {
     clear(node);
-    const cached = member.avatarUrl ? memberAvatarUrls.get(member.userId) : null;
-    if (cached && cached.revision === String(member.avatarRevision || 0)) {
-      const image = document.createElement("img");
-      image.src = cached.url;
-      image.alt = "";
-      node.appendChild(image);
+    const revision = String(member.avatarRevision || 0);
+    const cached = memberAvatarUrls.get(member.userId);
+    if (member.avatarUrl && cached && cached.revision === revision) {
+      paintMemberAvatarImage(node, member, revision, cached.url);
       return;
     }
     node.innerHTML = avatarSvg(member.avatarPreset);
-    if (!member.avatarUrl || !host || !editorToken) return;
-    const revision = String(member.avatarRevision || 0);
+    if (!member.avatarUrl || !host) return;
+    // Share the quiz page's session roster/avatar cache first: the user tab uses the same
+    // data source as the 首页/题库 header, so the avatar paints immediately instead of
+    // waiting for an editor-lease blob fetch.
+    if (typeof host.cachedAvatarUrl === "function") {
+      const shared = host.cachedAvatarUrl(member);
+      if (shared) {
+        paintMemberAvatarImage(node, member, revision, shared);
+        return;
+      }
+    }
+    if (typeof host.avatarUrl === "function") {
+      host.avatarUrl(member).then((url) => {
+        if (url) paintMemberAvatarImage(node, member, revision, url);
+      }).catch(() => { /* the preset remains visible */ });
+      return;
+    }
+    if (!editorToken) return;
     host.blob(member.avatarUrl, editorToken).then((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const previous = memberAvatarUrls.get(member.userId);
       if (previous && previous.url !== url) URL.revokeObjectURL(previous.url);
       memberAvatarUrls.set(member.userId, { revision: revision, url: url });
-      if (!node.isConnected) return;
-      if (node.dataset.member !== member.userId || node.dataset.revision !== revision) return;
-      clear(node);
-      const image = document.createElement("img");
-      image.src = url;
-      image.alt = "";
-      node.appendChild(image);
+      paintMemberAvatarImage(node, member, revision, url);
     }).catch(() => { /* the preset remains visible */ });
   }
 
@@ -9376,6 +9511,20 @@
       .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
   }
 
+  /**
+   * The quiz session's active roster, available before the first parent snapshot. Used only
+   * to paint the user tab header immediately; the snapshot replaces it when it arrives.
+   */
+  function sessionFamilyMembers() {
+    if (!host || typeof host.sessionMembers !== "function") return [];
+    const raw = host.sessionMembers();
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((member) => member && member.status === "ACTIVE")
+      .slice()
+      .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+  }
+
   function findMember(userId) {
     return familyMembers().find((member) => member.userId === userId) || null;
   }
@@ -9592,6 +9741,14 @@
     return member.source === "CLOUD" ? t("memberSourceCloud") : t("memberSourceLocal");
   }
 
+  function memberRoleOf(member) {
+    return member && member.role === "PARENT" ? "PARENT" : "CHILD";
+  }
+
+  function memberRoleText(member) {
+    return memberRoleOf(member) === "PARENT" ? t("memberRoleParent") : t("memberRoleChild");
+  }
+
   function familySectionHead(count) {
     const head = el("div", "parent-family-head");
     head.appendChild(el("p", "parent-section-label", t("familyGroup")));
@@ -9618,7 +9775,7 @@
       main.appendChild(el(
         "span",
         "parent-row-sub",
-        [scopeText, memberSourceText(member)].filter(Boolean).join(" · ")
+        [memberRoleText(member), scopeText, memberSourceText(member)].filter(Boolean).join(" · ")
       ));
       node.appendChild(main);
       node.appendChild(el("span", "chevron", "›"));
@@ -9641,6 +9798,7 @@
       "parent-family-note",
       snap.mode === "CLOUD" ? t("familyCloudReadOnly") : t("familySingleNote")
     ));
+    card.appendChild(el("p", "parent-hint", t("memberRoleFixedHint")));
     return card;
   }
 
@@ -9650,8 +9808,8 @@
     // The add sheet matches the edit sheet: the chosen preset or a cropped phone photo is
     // previewed in the same hero. The photo stays on the phone until the member exists,
     // because the avatar route needs a userId; it is uploaded immediately after creation.
-    // A historical install with no roster gets a first member named 大宝; switch protection
-    // is off by default for every new member.
+    // A historical install with no roster gets a first member named 孩子 (child role);
+    // switch protection is off by default for every new member.
     const firstMember = familyMembers().length === 0;
     let draftPhotoBlob = null;
     let draftPhotoUrl = null;
@@ -9676,12 +9834,43 @@
       nameInput.maxLength = 12;
       nameInput.autocomplete = "off";
       nameInput.placeholder = t("memberNamePlaceholder");
-      if (firstMember) nameInput.value = "大宝";
+      if (firstMember) nameInput.value = "孩子";
       field.appendChild(nameInput);
       sheet.appendChild(field);
 
+      const roleField = el("div", "parent-field");
+      roleField.appendChild(el("label", "parent-field-label", t("memberRoleLabel")));
+      let draftRole = "CHILD";
+      const roleInputs = [];
+      const roleRow = el("div", "parent-scope-row");
+      function roleChoice(value, labelKey) {
+        const label = el("label", "parent-radio");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = "parentMemberRole";
+        radio.checked = value === draftRole;
+        radio.addEventListener("change", () => {
+          if (!radio.checked) return;
+          draftRole = value;
+          syncRole();
+        });
+        label.appendChild(radio);
+        label.appendChild(el("span", "parent-app-label", t(labelKey)));
+        roleInputs.push(radio);
+        return label;
+      }
+      roleRow.appendChild(roleChoice("CHILD", "memberRoleChild"));
+      roleRow.appendChild(roleChoice("PARENT", "memberRoleParent"));
+      roleField.appendChild(roleRow);
+      roleField.appendChild(el("p", "parent-hint", t("memberRoleFixedHint")));
+      sheet.appendChild(roleField);
+
       const scopeFields = memberScopeFieldset(0, 0);
       sheet.appendChild(scopeFields.field);
+      function syncRole() {
+        scopeFields.field.hidden = draftRole === "PARENT";
+      }
+      syncRole();
 
       let draftPreset = DEFAULT_AVATAR_KEY;
       let pinField = null;
@@ -9708,6 +9897,7 @@
         removePhoto.disabled = value;
         fileInput.disabled = value;
         if (pinField) pinField.input.disabled = value;
+        roleInputs.forEach((input) => { input.disabled = value; });
         for (const choice of options.querySelectorAll(".parent-avatar-option")) {
           choice.disabled = value;
         }
@@ -9840,9 +10030,10 @@
           const scope = scopeFields.read();
           const body = {
             name: name,
+            role: draftRole,
             avatarPreset: draftPreset,
-            grade: scope.grade,
-            semester: scope.semester
+            grade: draftRole === "PARENT" ? null : scope.grade,
+            semester: draftRole === "PARENT" ? null : scope.semester
           };
           if (pin) body.switchPin = pin;
           const data = await requestWithSensitive(
@@ -9986,8 +10177,17 @@
       field.appendChild(nameInput);
       sheet.appendChild(field);
 
-      const scopeFields = memberScopeFieldset(initial.grade, initial.semester, editable);
-      sheet.appendChild(scopeFields.field);
+      const isParentRole = memberRoleOf(initial) === "PARENT";
+      const roleField = el("div", "parent-field");
+      roleField.appendChild(el("label", "parent-field-label", t("memberRoleLabel")));
+      roleField.appendChild(el("p", "parent-member-role-value", memberRoleText(initial)));
+      roleField.appendChild(el("p", "parent-hint", t("memberRoleFixedHint")));
+      sheet.appendChild(roleField);
+
+      const scopeFields = isParentRole
+        ? null
+        : memberScopeFieldset(initial.grade, initial.semester, editable);
+      if (scopeFields) sheet.appendChild(scopeFields.field);
 
       sheet.appendChild(el("span", "parent-field-label", t("memberAvatarLabel")));
       const options = el("div", "parent-avatar-options");
@@ -10225,7 +10425,7 @@
           }
           save.disabled = true;
           try {
-            const scope = scopeFields.read();
+            const scope = scopeFields ? scopeFields.read() : { grade: null, semester: null };
             const body = {
               userId: userId,
               name: name,
@@ -10295,6 +10495,10 @@
   function unlimitedPackages() {
     const value = snap && snap.rules && snap.rules.unlimitedPackages;
     return Array.isArray(value) ? value : [];
+  }
+
+  function rulesUnlimitedAll() {
+    return Boolean(snap && snap.rules && snap.rules.unlimitedAll);
   }
 
   /**
@@ -10412,12 +10616,27 @@
     const canEdit = !blocked && Boolean(snap.capabilities && snap.capabilities.canEditRules);
     const open = () => openPicker("unlimited", "user");
     const packages = unlimitedPackages();
-    if (!packages.length) {
+    if (rulesUnlimitedAll()) {
+      // The all-apps scope is one virtual tile, never every installed app icon.
+      const grid = el("div", "parent-icon-grid");
+      const tile = appIconTile({
+        marker: "∞",
+        label: t("allApps"),
+        showLabel: true,
+        onClick: open,
+        disabled: !canEdit,
+        ariaLabel: t("unlimitedAllAria"),
+      });
+      tile.classList.add("is-all");
+      grid.appendChild(tile);
+      card.appendChild(grid);
+    } else if (!packages.length) {
       card.appendChild(appEmptyAdd(t("unlimitedEmpty"), open, canEdit));
     } else {
       card.appendChild(appScopeGrid(packages, open, canEdit, 4, "unlimited"));
     }
     card.appendChild(el("p", "parent-hint parent-icon-card-hint", t("unlimitedManageHint")));
+    card.appendChild(el("p", "parent-hint is-warn", t("unlimitedUninstallWarn")));
     return card;
   }
 
@@ -10503,8 +10722,12 @@
   function adjustRouteCount(field, delta) {
     if (!snap.capabilities || !snap.capabilities.canEditRules) return;
     const current = routeCount(field);
-    // 已经是「不限制」时步进器不再变化；要改成有限次数请点数值按钮输入。
-    if (current < 0) return;
+    // 与果园口径一致（2026-11-26）：显示「不限制」时按 + 从 1 次开始收紧；按 − 保持
+    // 不限制（不跨到 0 = 一次都不允许）。要输入任意次数仍可点数值按钮。
+    if (current < 0) {
+      if (delta > 0) setRouteCount(field, 1);
+      return;
+    }
     const next = Math.min(MAX_ROUTE_DAILY_COUNT, Math.max(0, current + delta));
     if (next === current) return;
     setRouteCount(field, next);
@@ -10589,38 +10812,109 @@
     const rules = snap.rules || {};
     const flags = routeFlags(rules);
     const cap = sessionCapMinutes();
-    const card = el("div", "parent-card");
-    card.appendChild(switchRow(
-      t("quizChallenge"), t("quizGateSwitchHint"), flags.quiz, !canEdit,
-      (input) => setRouteSwitch("quizGateEnabled", input)
-    ));
-    // V45: a route that is off shows only its switch row. Its body stays out of the page
+    const onCount = [flags.quiz, flags.study, flags.direct, flags.fruit]
+      .filter(Boolean).length;
+
+    const section = el("section", "parent-route-section");
+    const head = el("div", "parent-route-section-head");
+    head.appendChild(el("p", "parent-section-label", t("watchMethods")));
+    head.appendChild(el("span", "parent-section-meta",
+      t("routesSummary", { n: 4, m: onCount })));
+    section.appendChild(head);
+
+    const list = el("div", "parent-route-list");
+    // V45: a route that is off shows only its card head. Its body stays out of the page
     // entirely — no retained counts, no manage buttons, no half-configured controls.
-    if (flags.quiz) {
-      card.appendChild(routeCountRow("quizDailyLimitCount", t("routeDailyCount"), canEdit));
-      const quizHint = el("p", "parent-hint", t("quizAutoLength", { n: cap }));
-      quizHint.dataset.routeHint = "quiz";
-      card.appendChild(quizHint);
+    list.appendChild(routeCard({
+      tone: "quiz",
+      index: "01",
+      title: t("quizChallenge"),
+      desc: t("quizGateSwitchHint"),
+      on: flags.quiz,
+      canEdit,
+      onToggle: (input) => setRouteSwitch("quizGateEnabled", input),
+      body: () => {
+        const body = el("div", "parent-route-body");
+        body.appendChild(routeCountRow("quizDailyLimitCount", t("routeDailyCount"), canEdit));
+        const quizHint = el("p", "parent-hint", t("quizAutoLength", { n: cap }));
+        quizHint.dataset.routeHint = "quiz";
+        body.appendChild(quizHint);
+        return body;
+      },
+    }));
+    list.appendChild(routeCard({
+      tone: "study",
+      index: "02",
+      title: t("studyEarnTitle"),
+      desc: t("studyEarnSwitchHint"),
+      on: flags.study,
+      canEdit,
+      onToggle: (input) => setRouteSwitch("studyEarnEnabled", input),
+      body: () => wrapRouteBody(renderStudyMethodBody(canEdit)),
+    }));
+    list.appendChild(routeCard({
+      tone: "direct",
+      index: "03",
+      title: t("directStartTitle"),
+      desc: t("directStartSwitchHint"),
+      on: flags.direct,
+      canEdit,
+      onToggle: (input) => setRouteSwitch("directStartEnabled", input),
+      body: () => wrapRouteBody(renderDirectMethodBody(canEdit)),
+    }));
+    list.appendChild(routeCard({
+      tone: "fruit",
+      index: "04",
+      title: t("fruitExchange"),
+      desc: t("fruitSwitchHint"),
+      on: flags.fruit,
+      canEdit,
+      onToggle: (input) => setRouteSwitch("fruitExchangeEnabled", input),
+      body: () => wrapRouteBody(renderFruitMethodBody(canEdit)),
+    }));
+    if (onCount === 0) {
+      list.appendChild(el("p", "parent-hint parent-route-empty", t("routesOffHint")));
     }
-    card.appendChild(switchRow(
-      t("studyEarnTitle"), t("studyEarnSwitchHint"), flags.study, !canEdit,
-      (input) => setRouteSwitch("studyEarnEnabled", input)
-    ));
-    if (flags.study) card.appendChild(renderStudyMethodBody(canEdit));
-    card.appendChild(switchRow(
-      t("directStartTitle"), t("directStartSwitchHint"), flags.direct, !canEdit,
-      (input) => setRouteSwitch("directStartEnabled", input)
-    ));
-    if (flags.direct) card.appendChild(renderDirectMethodBody(canEdit));
-    card.appendChild(switchRow(
-      t("fruitExchange"), t("fruitSwitchHint"), flags.fruit, !canEdit,
-      (input) => setRouteSwitch("fruitExchangeEnabled", input)
-    ));
-    if (flags.fruit) card.appendChild(renderFruitMethodBody(canEdit));
-    if (!flags.quiz && !flags.study && !flags.direct && !flags.fruit) {
-      card.appendChild(el("p", "parent-hint", t("routesOffHint")));
-    }
+    section.appendChild(list);
+    return section;
+  }
+
+  /**
+   * One startup route per card: number badge, title, state chip and switch in the head,
+   * every sub-setting rendered inside the same card. The tone only identifies the route;
+   * text keeps the ordinary ink/muted hierarchy.
+   */
+  function routeCard({ tone, index, title, desc, on, canEdit, onToggle, body }) {
+    const card = el("section",
+      "parent-route-card is-" + tone + (on ? " is-on" : " is-off"));
+    const head = el("div", "parent-route-head");
+    head.appendChild(el("span", "parent-route-badge", index));
+    const info = el("div", "parent-route-info");
+    const titleRow = el("div", "parent-route-title-row");
+    titleRow.appendChild(el("h3", "parent-route-title", title));
+    titleRow.appendChild(el("span", "parent-route-state", on ? t("routeOn") : t("routeOff")));
+    info.appendChild(titleRow);
+    if (desc) info.appendChild(el("p", "parent-route-desc", desc));
+    head.appendChild(info);
+    const label = el("label", "parent-switch parent-route-switch");
+    const input = el("input");
+    input.type = "checkbox";
+    input.checked = Boolean(on);
+    input.disabled = !canEdit;
+    input.setAttribute("aria-label", title);
+    input.addEventListener("change", () => onToggle(input));
+    label.appendChild(input);
+    label.appendChild(el("span", "parent-switch-track"));
+    head.appendChild(label);
+    card.appendChild(head);
+    if (on && body) card.appendChild(body());
     return card;
+  }
+
+  function wrapRouteBody(node) {
+    const body = el("div", "parent-route-body");
+    body.appendChild(node);
+    return body;
   }
 
   /**
@@ -10635,6 +10929,10 @@
     const balance = account ? fruitNumber(account.availableFruitHundredths) : "0";
     const whole = account ? fruitWholeFruits(account.availableFruitHundredths) : 0;
     const rate = account ? Number(account.exchangeRateMinutesPerFruit) || 1 : 1;
+    // Setting rows first, account notes after, so every route card reads the same way.
+    body.appendChild(routeCountRow(
+      "fruitExchangeDailyLimitCount", t("routeDailyCount"), canEdit
+    ));
     body.appendChild(el(
       "p",
       "parent-hint",
@@ -10650,9 +10948,6 @@
         rate: rate, cap: sessionCapMinutes(),
       })));
     }
-    body.appendChild(routeCountRow(
-      "fruitExchangeDailyLimitCount", t("routeDailyCount"), canEdit
-    ));
     const canOpen = Boolean(snap.capabilities && snap.capabilities.canEditLocalFruit);
     const open = button(t("fruitManage") + " →", "parent-link", () => {
       enterFruit(context.member);
@@ -10670,12 +10965,13 @@
     const body = el("div", "parent-method-body");
     body.appendChild(studyEarnStepRow("study", t("studyEarnStudyMinutes"), canEdit));
     body.appendChild(studyEarnStepRow("reward", t("studyEarnRewardMinutes"), canEdit));
+    body.appendChild(routeCountRow("studyRewardDailyLimitCount", t("routeDailyCount"), canEdit));
+    // The route cards keep every setting row first; hints follow the row they explain.
     const rewardHint = el("p", "parent-hint", t("studyRewardMaxHint", {
       n: sessionCapMinutes(),
     }));
     rewardHint.dataset.routeHint = "studyReward";
     body.appendChild(rewardHint);
-    body.appendChild(routeCountRow("studyRewardDailyLimitCount", t("routeDailyCount"), canEdit));
     body.appendChild(el("div", "parent-method-title", t("studyEarnApps")));
     const open = () => openPicker("study", "time");
     const shown = study.length > 3 ? study.slice(0, 3) : study;
@@ -10733,10 +11029,10 @@
     });
     node.appendChild(controls);
     body.appendChild(node);
+    body.appendChild(routeCountRow("directDailyFreeCount", t("routeDailyCount"), canEdit));
     const directHint = el("p", "parent-hint", t("directMaxHint", { n: sessionCapMinutes() }));
     directHint.dataset.routeHint = "direct";
     body.appendChild(directHint);
-    body.appendChild(routeCountRow("directDailyFreeCount", t("routeDailyCount"), canEdit));
     body.appendChild(el("p", "parent-hint", t("directPauseNote")));
     return body;
   }
@@ -11080,7 +11376,8 @@
     const managePanel = timeTabPanel("manage", "timeTabManage");
     managePanel.appendChild(sectionLabel(t("appScope")));
     managePanel.appendChild(renderAppRows());
-    managePanel.appendChild(sectionLabel(t("watchMethods")));
+    // The route section owns its own header: it carries the enabled-count summary the
+    // plain section label cannot show.
     managePanel.appendChild(renderWatchMethods());
 
     const planPanel = timeTabPanel("plan", "timeTabPlan");
@@ -11264,8 +11561,8 @@
     mediaSheetId = null;
     mediaDownloadWatch = null;
     audioDownloadWatch = null;
-    mediaKind = "video";
-    mediaSource = "cloud";
+    mediaKind = "image";
+    mediaSource = "bing";
     audioSource = "cloud";
     clearNotices();
     render();
@@ -11325,6 +11622,7 @@
   function mediaNeedsPoll(media) {
     return mediaActiveDownloads(media) || audioActiveDownloads(media) ||
       Boolean(media && media.catalog && media.catalog.refreshing) ||
+      Boolean(media && media.bing && media.bing.refreshing) ||
       Boolean(media && media.audio && media.audio.catalog && media.audio.catalog.refreshing);
   }
 
@@ -11385,6 +11683,8 @@
     const kindItems = items.filter((item) => mediaKindOf(item) === mediaKind);
     const officialItems = kindItems.filter((item) => item.source === "official");
     const localItems = kindItems.filter((item) => item.source === "local");
+    const bingItems = kindItems.filter((item) => item.source === "bing");
+    const bingState = media.bing || {};
     const audioCloudItems = mediaAudioCloudItems();
     const audioLocalItems = mediaAudioItems();
     const audioMode = mediaKind === "audio";
@@ -11395,7 +11695,8 @@
     // The header refresh works from either source: it pulls a new cloud snapshot, which is
     // also what tells the local list that a download finished on the TV.
     const headerRefreshBusy = Boolean(personalizeRefreshing || catalog.refreshing ||
-      (audioMode && audioCatalog.refreshing));
+      (audioMode && audioCatalog.refreshing) ||
+      (activeSource === "bing" && bingState.refreshing));
     const headerRefresh = button(headerRefreshBusy ? "…" : "↻",
       "parent-media-refresh-icon parent-media-bar-refresh", () => refreshMediaLibrary());
     headerRefresh.setAttribute("aria-label",
@@ -11437,8 +11738,8 @@
       event.preventDefault();
       selectMediaKind(adjacentMediaKind(mediaKind, event.key === "ArrowRight" ? 1 : -1));
     });
-    kindTabs.appendChild(mediaKindTabButton("video", mediaKindCount(items, "video")));
     kindTabs.appendChild(mediaKindTabButton("image", mediaKindCount(items, "image")));
+    kindTabs.appendChild(mediaKindTabButton("video", mediaKindCount(items, "video")));
     kindTabs.appendChild(mediaKindTabButton("audio", audioCloudItems.length + audioLocalItems.length));
     content.appendChild(kindTabs);
 
@@ -11450,10 +11751,25 @@
     sourceTabs.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
-      const next = activeSource === "cloud" ? "local" : "cloud";
+      const sources = audioMode ? ["cloud", "local"]
+        : mediaKind === "image" ? ["bing", "cloud", "local"] : ["cloud", "local"];
+      const index = sources.indexOf(activeSource);
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      const next = sources[(Math.max(0, index) + step + sources.length) % sources.length];
       if (audioMode) selectAudioSource(next);
       else selectMediaSource(next);
     });
+    // Bing is a picture-only source; on the image tab it comes before the cloud and local ones.
+    if (!audioMode && mediaKind === "image") {
+      sourceTabs.appendChild(sourceTabButton(
+        "bing",
+        t("mediaSourceBing"),
+        bingItems.length,
+        activeSource === "bing",
+        (source) => selectMediaSource(source),
+        "mediaBingSourceTab"
+      ));
+    }
     sourceTabs.appendChild(sourceTabButton(
       "cloud",
       audioMode ? t("audioSourceCloud") : t("mediaSourceOfficial"),
@@ -11473,15 +11789,20 @@
       audioMode ? "audioLocalSourceTab" : "mediaLocalSourceTab"
     ));
     sourceRow.appendChild(sourceTabs);
-    if (activeSource === "cloud") {
-      const refreshBusy = audioMode
-        ? Boolean(personalizeRefreshing || audioCatalog.refreshing)
-        : Boolean(personalizeRefreshing || catalog.refreshing);
+    if (activeSource === "cloud" || activeSource === "bing") {
+      const bing = activeSource === "bing";
+      const refreshBusy = bing
+        ? Boolean(personalizeRefreshing || bingState.refreshing)
+        : audioMode
+          ? Boolean(personalizeRefreshing || audioCatalog.refreshing)
+          : Boolean(personalizeRefreshing || catalog.refreshing);
       const refresh = button(refreshBusy ? "…" : "↻", "parent-media-refresh-icon",
-        () => audioMode ? refreshAudioLibrary() : refreshMediaLibrary());
+        () => bing ? refreshBingLibrary()
+          : audioMode ? refreshAudioLibrary() : refreshMediaLibrary());
       refresh.setAttribute("aria-label",
-        refreshBusy ? t(audioMode ? "audioRefreshing" : "mediaRefreshing")
-          : t(audioMode ? "audioRefresh" : "mediaRefresh"));
+        refreshBusy ? t(bing ? "mediaBingRefreshing"
+          : audioMode ? "audioRefreshing" : "mediaRefreshing")
+          : t(bing ? "mediaRefresh" : audioMode ? "audioRefresh" : "mediaRefresh"));
       refresh.title = refresh.getAttribute("aria-label");
       refresh.disabled = refreshBusy || !editorToken;
       sourceRow.appendChild(refresh);
@@ -11502,6 +11823,22 @@
       } else {
         const grid = el("div", "parent-media-grid");
         officialItems.forEach((item) => grid.appendChild(mediaCard(item)));
+        library.appendChild(grid);
+      }
+    } else if (mediaSource === "bing") {
+      if (bingState.refreshing) {
+        library.appendChild(el("div", "parent-media-notice", t("mediaBingRefreshing")));
+      } else if (bingState.error) {
+        library.appendChild(el("div", "parent-media-notice",
+          bingState.error === "BING_SOURCE_STALE"
+            ? t("mediaBingStale") : t("mediaBingUnavailable")));
+      }
+      if (!bingItems.length) {
+        library.appendChild(el("div", "parent-empty", t("mediaBingEmpty")));
+      } else {
+        library.appendChild(el("p", "parent-hint", t("mediaBingHint")));
+        const grid = el("div", "parent-media-grid");
+        bingItems.forEach((item) => grid.appendChild(mediaCard(item)));
         library.appendChild(grid);
       }
     } else {
@@ -11633,7 +11970,7 @@
       t("mediaKindAudio") + " " + readyAudio + "/" + (cloudAudio.length + localAudio.length);
   }
 
-  const MEDIA_KIND_ORDER = ["video", "image", "audio"];
+  const MEDIA_KIND_ORDER = ["image", "video", "audio"];
 
   function mediaKindButtonId(kind) {
     if (kind === "audio") return "mediaAudioKindTab";
@@ -11642,11 +11979,11 @@
 
   function adjacentMediaKind(kind, step) {
     const index = MEDIA_KIND_ORDER.indexOf(kind);
-    if (index < 0) return "video";
+    if (index < 0) return MEDIA_KIND_ORDER[0];
     return MEDIA_KIND_ORDER[(index + step + MEDIA_KIND_ORDER.length) % MEDIA_KIND_ORDER.length];
   }
 
-  /** One segment of the resource-type switch: video, image or audio. */
+  /** One segment of the resource-type switch: image, video or audio. */
   function mediaKindTabButton(kind, count) {
     const node = button("", "parent-media-tab" + (mediaKind === kind ? " is-active" : ""),
       () => selectMediaKind(kind));
@@ -11677,6 +12014,9 @@
   function selectMediaKind(kind) {
     if (MEDIA_KIND_ORDER.indexOf(kind) < 0 || kind === mediaKind) return;
     mediaKind = kind;
+    // Bing wallpapers are pictures. Switching to another kind falls back to the cloud
+    // library instead of showing an empty source that does not apply there.
+    if (kind !== "image" && mediaSource === "bing") mediaSource = "cloud";
     render();
     const tab = $(mediaKindButtonId(kind));
     if (tab) tab.focus({ preventScroll: true });
@@ -11689,10 +12029,13 @@
   }
 
   function selectMediaSource(source) {
-    if ((source !== "cloud" && source !== "local") || source === mediaSource) return;
+    if ((source !== "cloud" && source !== "local" && source !== "bing") ||
+        source === mediaSource) return;
+    if (source === "bing" && mediaKind !== "image") return;
     mediaSource = source;
     render();
-    const tab = $(source === "cloud" ? "mediaCloudSourceTab" : "mediaLocalSourceTab");
+    const tab = $(source === "cloud" ? "mediaCloudSourceTab" :
+      source === "bing" ? "mediaBingSourceTab" : "mediaLocalSourceTab");
     if (tab) tab.focus({ preventScroll: true });
   }
 
@@ -11754,6 +12097,7 @@
   }
 
   function mediaSourceText(item) {
+    if (item && item.source === "bing") return t("mediaSourceBing");
     return item && item.source === "local" ? t("mediaSourceLocal") : t("mediaSourceOfficial");
   }
 
@@ -12303,15 +12647,47 @@
     );
   }
 
+  /**
+   * The default preview follows the runtime default: Bing's newest daily photo when the TV has
+   * one, the bundled children's picture otherwise. A local cover arrives as a relative route and
+   * is fetched through the host (the editor lease); an absolute cover is a plain <img> source.
+   */
   function mediaDefaultThumb(className) {
     const holder = el("div", className || "parent-media-default-thumb");
     holder.classList.add("parent-media-default-thumb");
     const img = el("img", "parent-media-default-img");
-    img.src = "parent-kids-default.jpg";
     img.alt = "";
     img.decoding = "async";
+    img.addEventListener("error", () => {
+      // Never silently show a different picture: leave the holder's gradient and log.
+      console.error("[parent] default wallpaper image failed:", img.src);
+      img.remove();
+    });
     holder.appendChild(img);
     holder.appendChild(el("span", "parent-media-default-mark", t("mediaDefaultBadge")));
+    const latest = mediaItem("bing:latest");
+    if (!latest || !latest.posterUrl) {
+      // No Bing mirror yet: the runtime default is the bundled children's picture.
+      img.src = "parent-kids-default.jpg";
+      return holder;
+    }
+    if (latest.posterUrl.charAt(0) !== "/") {
+      img.src = latest.posterUrl;
+      return holder;
+    }
+    const cached = mediaPosterUrls.get(latest.id);
+    if (cached) {
+      img.src = cached;
+      return holder;
+    }
+    host.blob(latest.posterUrl, editorToken).then((blob) => {
+      if (!img.isConnected) return;
+      const url = URL.createObjectURL(blob);
+      mediaPosterUrls.set(latest.id, url);
+      img.src = url;
+    }).catch((error) => {
+      console.error("[parent] default wallpaper poster failed:", error);
+    });
     return holder;
   }
 
@@ -12354,7 +12730,8 @@
         })
         : item
           ? mediaKindLabel(item) + " · " + mediaSourceText(item) + " · " + mediaName(item)
-          : t("mediaKindImage") + " · " + t("mediaSourceDefault")));
+          : t("mediaKindImage") + " · " +
+            (mediaItem("bing:latest") ? t("mediaSourceBing") : t("mediaSourceDefault"))));
     const audioSummary = role === "lock" ? mediaLockAudioSummary() : mediaQuizAudioSummary(item);
     if (audioSummary) {
       main.appendChild(el("span", "parent-row-sub parent-media-module-audio", audioSummary));
@@ -12830,6 +13207,8 @@
     card.appendChild(frame);
     const foot = el("div", "parent-config-card-foot");
     foot.appendChild(el("span", "parent-config-card-title", t("mediaSourceDefault")));
+    foot.appendChild(el("span", "parent-config-card-sub",
+      mediaItem("bing:latest") ? t("mediaSourceBing") : t("mediaSourceDefault")));
     card.appendChild(foot);
     return card;
   }
@@ -12877,9 +13256,10 @@
       });
       close.setAttribute("aria-label", t("mediaConfigClosePreview"));
       frame.appendChild(close);
-    } else if (canEdit) {
+    } else if (canEdit && item.source !== "bing") {
       // The preview close button uses this corner while a card is open; otherwise the same
-      // corner removes this one cached item without leaving the setup page.
+      // corner removes this one cached item without leaving the setup page. Bing photos are
+      // device-shared and follow the parent's daily cache; the page never deletes them.
       const remove = button("×", "parent-config-delete", () => confirmConfigDeleteCache(item));
       remove.setAttribute("aria-label", t("mediaConfigDeleteCacheAction"));
       remove.title = t("mediaConfigDeleteCacheAction");
@@ -13986,6 +14366,10 @@
     }
     scroll.appendChild(el("h2", null, mediaName(item)));
     scroll.appendChild(el("p", "parent-media-sheet-meta", mediaMeta(item)));
+    // Bing's own credit line; shown for attribution, never rewritten.
+    if (item.source === "bing" && item.caption) {
+      scroll.appendChild(el("p", "parent-hint", item.caption));
+    }
     if (fromConfig) {
       scroll.appendChild(el("p", "parent-hint", t("mediaConfigPreviewOnly")));
     }
@@ -14290,9 +14674,22 @@
       setNotice(t("editorLost"), true);
       return;
     }
+    if (mediaKind === "image" && mediaSource === "bing") {
+      refreshBingLibrary();
+      return;
+    }
     // The button itself shows "refreshing" until the catalog snapshot settles; a notice here
     // would outlive the actual refresh and read as if it were stuck.
     mediaWrite("/api/parent/media/refresh", {}, null, true);
+  }
+
+  /** Asks the TV to refresh and mirror Bing's daily pictures; the page polls until done. */
+  async function refreshBingLibrary() {
+    if (!editorToken) {
+      setNotice(t("editorLost"), true);
+      return;
+    }
+    mediaWrite("/api/parent/media/bing/refresh", {}, null, true);
   }
 
   async function mediaWrite(path, body, noticeKey, silent) {
@@ -15376,6 +15773,11 @@
 
   function adoptSnapshot(next, preserveRules) {
     if (!next) return false;
+    // `bing:latest` keeps the same id while its date changes; drop the cached cover so the
+    // default card follows a new day's photo instead of showing yesterday's blob.
+    const previousBingLatest = snap && snap.media && snap.media.bing &&
+      snap.media.bing.latest;
+    const nextBingLatest = next.media && next.media.bing && next.media.bing.latest;
     const wanted = currentEditingSubjectId();
     if (wanted && rootMode === "user" && next.editingSubjectId &&
         String(next.editingSubjectId) !== wanted) {
@@ -15399,6 +15801,7 @@
     const localRules = pending || (snap && snap.rules);
     snap = next;
     if (preserveRules && localRules) snap.rules = localRules;
+    if (previousBingLatest !== nextBingLatest) forgetMediaPoster("bing:latest");
     return true;
   }
 
@@ -15438,6 +15841,11 @@
   }
 
   function startDisableChildMode() {
+    if (snap && snap.bound) {
+      setNotice(t("childModeLockedWhileBound"), true);
+      render();
+      return;
+    }
     confirmSheet(t("childOffTitle"), t("childOffText"), t("childOffConfirm"), () => {
       disableChildMode(null);
     }, t("cancel"));
@@ -15771,6 +16179,7 @@
     const rules = snap.rules || {};
     if (kind === "study") return Array.isArray(rules.studyPackages) ? rules.studyPackages : [];
     if (kind === "unlimited") {
+      if (rulesUnlimitedAll()) return [];
       return Array.isArray(rules.unlimitedPackages) ? rules.unlimitedPackages : [];
     }
     return !rules.allApps && Array.isArray(rules.allowedPackages)
@@ -15834,6 +16243,7 @@
       query: "",
       loading: true,
       allApps: Boolean(snap.rules && snap.rules.allApps),
+      unlimitedAll: kind === "unlimited" && rulesUnlimitedAll(),
       selected: new Set(pickerPackages(kind)),
     };
     render();
@@ -15918,6 +16328,32 @@
       only.appendChild(el("span", "parent-app-label", t("appPickerOnly")));
       list.appendChild(only);
     }
+    if (picker.kind === "unlimited") {
+      const all = el("label", "parent-radio");
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "parentAppScope";
+      radio.checked = picker.unlimitedAll;
+      radio.addEventListener("change", () => {
+        picker.unlimitedAll = true;
+        renderAppList(list);
+      });
+      all.appendChild(radio);
+      all.appendChild(el("span", "parent-app-label", t("appPickerAll")));
+      list.appendChild(all);
+      const only = el("label", "parent-radio");
+      const radioOnly = el("input");
+      radioOnly.type = "radio";
+      radioOnly.name = "parentAppScope";
+      radioOnly.checked = !picker.unlimitedAll;
+      radioOnly.addEventListener("change", () => {
+        picker.unlimitedAll = false;
+        renderAppList(list);
+      });
+      only.appendChild(radioOnly);
+      only.appendChild(el("span", "parent-app-label", t("appPickerOnly")));
+      list.appendChild(only);
+    }
     const apps = (picker.apps || []).filter((app) => {
       if (!picker.query) return true;
       const label = String(app.label || "").toLowerCase();
@@ -15929,7 +16365,7 @@
       return;
     }
     const grid = el("div", "parent-app-grid");
-    if (picker.kind === "unlimited") {
+    if (picker.kind === "unlimited" && !picker.unlimitedAll) {
       // V45: a virtual "select all" tile, never a real package. It only batches apps that
       // may join unlimited without moving a study app; those stay explicit choices.
       const candidates = unlimitedCandidates();
@@ -15962,7 +16398,8 @@
       const labelText = String(app.label || pkg);
       const conflict = pickerConflict(pkg);
       const category = pickerCategory(pkg);
-      const lockedByAllApps = picker.kind === "entertainment" && picker.allApps;
+      const lockedByAllApps = (picker.kind === "entertainment" && picker.allApps) ||
+        (picker.kind === "unlimited" && picker.unlimitedAll);
       const tile = el("label", "parent-app-tile");
       tile.dataset.parentIcon = pkg;
       const check = el("input");
@@ -16035,7 +16472,8 @@
           .filter((pkg) => picker.selected.has(pkg) === false);
       }
     } else if (picker.kind === "unlimited") {
-      next.unlimitedPackages = selected;
+      next.unlimitedAll = Boolean(picker.unlimitedAll);
+      next.unlimitedPackages = picker.unlimitedAll ? [] : selected;
       next.studyPackages = (next.studyPackages || [])
         .filter((pkg) => picker.selected.has(pkg) === false);
       next.studyEarnPackages = next.studyPackages;
@@ -16043,20 +16481,22 @@
         next.allowedPackages = (next.allowedPackages || [])
           .filter((pkg) => picker.selected.has(pkg) === false);
       }
-      const installed = (picker.apps || [])
-        .map((app) => String(app.packageName || ""))
-        .filter(Boolean);
-      const coversAll = installed.length > 0 &&
-        installed.every((pkg) => picker.selected.has(pkg));
-      if (coversAll) {
-        // An empty entertainment scope is legal, but the parent must see the consequence.
-        confirmSheet(
-          t("unlimitedApps"),
-          t("unlimitedAllWarning"),
-          t("appPickerDone"),
-          () => { commitPicker(next); }
-        );
-        return;
+      if (!picker.unlimitedAll) {
+        const installed = (picker.apps || [])
+          .map((app) => String(app.packageName || ""))
+          .filter(Boolean);
+        const coversAll = installed.length > 0 &&
+          installed.every((pkg) => picker.selected.has(pkg));
+        if (coversAll) {
+          // An empty entertainment scope is legal, but the parent must see the consequence.
+          confirmSheet(
+            t("unlimitedApps"),
+            t("unlimitedAllWarning"),
+            t("appPickerDone"),
+            () => { commitPicker(next); }
+          );
+          return;
+        }
       }
     } else {
       next.allApps = picker.allApps;
@@ -17564,8 +18004,8 @@
     personalizeView = "library";
     personalizeLoading = !media;
     personalizeRefreshing = false;
-    mediaKind = "video";
-    mediaSource = "cloud";
+    mediaKind = "image";
+    mediaSource = "bing";
     audioSource = "cloud";
     // Every request on this page is authorized by the session id in its address; the host
     // adapter answers the media routes directly. The sentinel only satisfies the page's

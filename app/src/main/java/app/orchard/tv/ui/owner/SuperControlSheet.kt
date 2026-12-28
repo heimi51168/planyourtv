@@ -37,7 +37,10 @@ import app.orchard.tv.R
 import app.orchard.tv.guard.RevivalSync
 import app.orchard.tv.owner.AccountSettings
 import app.orchard.tv.owner.OwnerAccounts
+import app.orchard.tv.owner.OwnerBridgeProbe
 import app.orchard.tv.owner.OwnerStatus
+import app.orchard.tv.owner.ProtectionLevel
+import app.orchard.tv.phone.guard.PhoneDebuggingGuard
 import app.orchard.tv.ui.components.PhoneModalCard
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
@@ -71,11 +74,13 @@ internal fun SuperControlSheet(
     val closeFocus = remember { FocusRequester() }
     val removalUnsupported = remember { OwnerStatus.removalUnsupported(context) }
     var snapshot by remember { mutableStateOf<OwnerStatus.Snapshot?>(null) }
+    var debuggingClosed by remember { mutableStateOf(PhoneDebuggingGuard.read(context).closed) }
     var checking by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var exitConfirm by remember { mutableStateOf(false) }
     var removeConfirm by remember { mutableStateOf(false) }
     var autoUninstallTried by remember { mutableStateOf(false) }
+    var autoSafeBootTried by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun readSnapshot(): OwnerStatus.Snapshot = withContext(Dispatchers.IO) { OwnerStatus.read(context) }
@@ -87,6 +92,7 @@ internal fun SuperControlSheet(
             runCatching { readSnapshot() }
                 .onSuccess { snapshot = it }
                 .onFailure { message = context.getString(R.string.super_control_read_failed) }
+            debuggingClosed = PhoneDebuggingGuard.read(context).closed
             checking = false
         }
     }
@@ -103,6 +109,7 @@ internal fun SuperControlSheet(
                 }
             }.onSuccess {
                 snapshot = it
+                debuggingClosed = PhoneDebuggingGuard.read(context).closed
                 message = success
             }.onFailure {
                 Log.e("SuperControlSheet", "uninstall protection action failed: $failure", it)
@@ -116,6 +123,7 @@ internal fun SuperControlSheet(
         withFrameNanos { }
         runCatching { closeFocus.requestFocus() }
         snapshot = readSnapshot()
+        debuggingClosed = PhoneDebuggingGuard.read(context).closed
         checking = false
     }
 
@@ -136,6 +144,29 @@ internal fun SuperControlSheet(
         }.onFailure {
             Log.e("SuperControlSheet", "failed to enable uninstall blocking", it)
             message = context.getString(R.string.super_control_uninstall_failed)
+        }
+    }
+
+    // Safe mode disables third-party apps, which would bypass uninstall protection. The
+    // standard owner restriction is applied whenever the sheet finds an unguarded device
+    // owner; a failure is logged and the snapshot keeps the real read-back value.
+    LaunchedEffect(snapshot?.level, snapshot?.safeBootBlocked) {
+        val current = snapshot ?: return@LaunchedEffect
+        if (autoSafeBootTried || current.level != OwnerStatus.Level.DEVICE_OWNER ||
+            current.safeBootBlocked == true
+        ) {
+            return@LaunchedEffect
+        }
+        autoSafeBootTried = true
+        runCatching {
+            withContext(Dispatchers.IO) {
+                OwnerStatus.setSafeBootBlocked(context, true)
+                OwnerStatus.read(context)
+            }
+        }.onSuccess {
+            snapshot = it
+        }.onFailure {
+            Log.e("SuperControlSheet", "failed to block safe boot", it)
         }
     }
 
@@ -164,29 +195,29 @@ internal fun SuperControlSheet(
                     Glyph.ChevronLeft,
                     stringResource(R.string.super_control_title),
                     focusRequester = closeFocus,
-                    trailing = stringResource(R.string.super_control_optional),
+                    trailing = stringResource(
+                        if (phone) R.string.super_control_optional_phone
+                        else R.string.super_control_optional,
+                    ),
                     onClick = { if (!busy) onDismiss() },
                 )
 
                 val current = snapshot
                 val level = current?.level ?: OwnerStatus.Level.NONE
-                val tone = when (level) {
-                    OwnerStatus.Level.NONE, OwnerStatus.Level.ADMIN -> Palette.Orange
-                    OwnerStatus.Level.PROFILE_OWNER -> Palette.Orange
-                    OwnerStatus.Level.DEVICE_OWNER -> Palette.Green
+                val protection = if (current == null) {
+                    ProtectionLevel.UNKNOWN
+                } else {
+                    ProtectionLevel.resolve(level, debuggingClosed)
                 }
-                val title = when (level) {
-                    OwnerStatus.Level.NONE, OwnerStatus.Level.ADMIN ->
-                        stringResource(R.string.super_control_status_none)
-                    OwnerStatus.Level.PROFILE_OWNER -> stringResource(R.string.super_control_status_profile)
-                    OwnerStatus.Level.DEVICE_OWNER -> stringResource(R.string.super_control_status_owner)
+                val tone = when (protection) {
+                    ProtectionLevel.FULL -> Palette.Green
+                    ProtectionLevel.ENHANCED -> Palette.Blue
+                    ProtectionLevel.BASIC -> Palette.Orange
+                    ProtectionLevel.NONE -> Palette.Red
+                    ProtectionLevel.UNKNOWN -> Palette.SecondaryLabel
                 }
-                val hint = when (level) {
-                    OwnerStatus.Level.NONE -> stringResource(R.string.super_control_none_hint)
-                    OwnerStatus.Level.ADMIN -> stringResource(R.string.super_control_admin_hint)
-                    OwnerStatus.Level.PROFILE_OWNER -> stringResource(R.string.super_control_profile_hint)
-                    OwnerStatus.Level.DEVICE_OWNER -> stringResource(R.string.super_control_owner_hint)
-                }
+                val title = stringResource(protection.labelRes)
+                val hint = stringResource(protection.hintRes)
                 Row(
                     modifier = Modifier.fillMaxWidth().smoothBackground(Palette.Fill, 14.dp).padding(14.dp),
                     verticalAlignment = Alignment.Top,
@@ -222,19 +253,24 @@ internal fun SuperControlSheet(
                     )
                 }
 
-                // Device-owner setup refuses to run while user 0 has any account. This app's own
-                // keep-alive account is removable here; RevivalSync is paused for as long as the
-                // parent keeps it removed, and resumes by itself once device owner is granted.
-                // Other apps' accounts can only be reviewed in the system account screen.
+                // Device-owner setup refuses to run while user 0 has any account. Builds
+                // without the owner bridge manage this app's own keep-alive account here;
+                // Shizuku builds do it automatically and show no manual row. Other apps'
+                // accounts can only be reviewed in the system account screen.
                 SectionTitle(R.string.super_control_accounts)
                 val preOwner = level == OwnerStatus.Level.NONE || level == OwnerStatus.Level.ADMIN
+                // Shizuku builds pause and restore the keep-alive account themselves. Keeping
+                // manual remove/restore rows there would offer a way to leave revival off.
+                val showKeepAliveActions = !OwnerBridgeProbe.hasBridge()
                 if (current != null && !current.accountsReadable) {
                     BasicText(
                         stringResource(R.string.super_control_accounts_failed),
                         style = Type.Caption.copy(color = Palette.Orange),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
                     )
-                } else if (current != null && preOwner && current.ownAccountCount > 0) {
+                } else if (current != null && preOwner && current.ownAccountCount > 0 &&
+                    showKeepAliveActions
+                ) {
                     MenuRow(
                         Glyph.Shield,
                         if (removeConfirm) {
@@ -263,7 +299,7 @@ internal fun SuperControlSheet(
                     )
                 }
                 if (current != null && preOwner && current.revivalSuspended &&
-                    current.ownAccountCount == 0
+                    current.ownAccountCount == 0 && showKeepAliveActions
                 ) {
                     MenuRow(
                         Glyph.Check,
@@ -295,6 +331,9 @@ internal fun SuperControlSheet(
                                 AccountSettings.Result.AccountsPage -> null
                                 AccountSettings.Result.SystemSettings -> context.getString(
                                     R.string.super_control_accounts_opened_settings,
+                                )
+                                AccountSettings.Result.ManualOnly -> context.getString(
+                                    R.string.super_control_accounts_manual,
                                 )
                                 is AccountSettings.Result.Failed -> context.getString(
                                     R.string.super_control_open_settings_failed,

@@ -114,6 +114,7 @@ h1, h2, h3 { letter-spacing: -0.012em; }
   align-items: center;
   gap: 11px;
   min-width: 0;
+  max-width: 100%;
   min-height: 52px;
   margin-right: auto;
   padding: 2px 8px 2px 0;
@@ -165,12 +166,20 @@ h1, h2, h3 { letter-spacing: -0.012em; }
 }
 
 .subject-chip-title {
-  max-width: 10em;
+  max-width: min(64vw, 19em);
   overflow: hidden;
   font-size: 17px;
   font-weight: 680;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The device label rides after the page title in a smaller muted run so several
+   devices stay readable in the same header without crowding the page name. */
+.subject-chip-device {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 560;
 }
 
 .subject-chip-label {

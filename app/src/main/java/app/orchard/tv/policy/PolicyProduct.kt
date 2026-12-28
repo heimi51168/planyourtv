@@ -30,6 +30,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** Where a Home press should land on the phone desktop (TV always uses [Clock]). */
+sealed interface HomeGoal {
+    /** Back to the main clock page (Home on Home, and every TV Home). */
+    object Clock : HomeGoal
+    /** Leave the pager on its current page (returning from an app with no recorded launch page). */
+    object Keep : HomeGoal
+    /** Return to the page an app was launched from (see PhoneHomeShow's launch-page record). */
+    data class Page(val page: Int) : HomeGoal
+}
+
 /**
  * The only entry point Aerial needs. It starts the LOCAL/CLOUD coordinator and exposes the
  * parent-center overlay switch. Aerial imports only this object and one Control Center row.
@@ -40,8 +50,79 @@ import kotlinx.coroutines.flow.asStateFlow
 object PolicyProduct {
     val cloudEnabled: Boolean = BuildConfig.CLOUD_ENABLED
 
+    /**
+     * True while this build talks to the backend and the device is bound to a remote family.
+     * Binding is the source of truth: local child-mode switches, uninstalling and turning off
+     * uninstall protection stay local-only actions and are refused until the phone unbinds.
+     */
+    fun remoteBound(): Boolean = cloudEnabled && PolicyRuntime.state.value.bound
+
     private val _parentCenterVisible = MutableStateFlow(false)
     val parentCenterVisible: StateFlow<Boolean> = _parentCenterVisible.asStateFlow()
+
+    private val _homeRequests = MutableStateFlow(0)
+    private val _homeGoal = MutableStateFlow<HomeGoal>(HomeGoal.Clock)
+
+    /**
+     * Bumped when the viewer presses Home. In-app screens (quiz, recovery, keypad, prompts) are
+     * Compose-local state; the Home intent only re-fronts the activity, so they watch this to
+     * fall back to the desktop the way Home would outside the app.
+     */
+    val homeRequests: StateFlow<Int> = _homeRequests.asStateFlow()
+
+    /** Where the latest Home request should land (read together with [homeRequests]). */
+    val homeGoal: StateFlow<HomeGoal> = _homeGoal.asStateFlow()
+
+    fun requestHome(goal: HomeGoal = HomeGoal.Clock) {
+        _homeGoal.value = goal
+        _homeRequests.value += 1
+    }
+
+    /**
+     * PHONE-SEAM: whether an in-shell page or sheet is open above the phone desktop (Control
+     * Center, the child guard panel, PIN, quiz, folder, ...). Home closes it and lands back on
+     * the desktop page it was opened from instead of jumping to the clock page. Written on the
+     * main thread by the desktop hosts from a SideEffect; read by PhoneHomeShow / MainActivity
+     * when a Home press arrives.
+     */
+    @Volatile
+    private var shellOverlayOpen = false
+
+    fun setShellOverlayOpen(open: Boolean) {
+        shellOverlayOpen = open
+    }
+
+    fun shellOverlayOpen(): Boolean = shellOverlayOpen
+
+    /** One-shot initial phone desktop page for a cold Home start returning from an app. Main thread only. */
+    private var pendingHomePage: Int? = null
+
+    fun setPendingHomePage(page: Int?) {
+        pendingHomePage = page
+    }
+
+    fun consumePendingHomePage(): Int? {
+        val page = pendingHomePage
+        pendingHomePage = null
+        return page
+    }
+
+    private val _guardPanelRequests = MutableStateFlow(0)
+
+    /**
+     * PHONE-SEAM: bumped by the accessibility top status strip while a child is in another app.
+     * The strip brings the shell forward and the child guard panel opens on the desktop once the
+     * request is consumed; a plain counter (not a boolean) so every tap is a fresh emission.
+     */
+    val guardPanelRequests: StateFlow<Int> = _guardPanelRequests.asStateFlow()
+
+    fun requestGuardPanel() {
+        _guardPanelRequests.value += 1
+    }
+
+    fun consumeGuardPanelRequest() {
+        _guardPanelRequests.value = 0
+    }
 
     private var appContext: Context? = null
 
@@ -92,6 +173,8 @@ object PolicyProduct {
         // The device-wide switch policy is local-only. Install before the roster exists; its
         // one-time migration runs below once active members are available.
         SwitchProtectionSettings.install(context.applicationContext)
+        // Restores a parent left active after the exempt switching window ended.
+        SwitchExemptAutoRevert.install(context.applicationContext)
         // Extra parent-PIN prompts inside the web user-configuration tab default on.
         UserConfigPinSettings.install(context.applicationContext)
         // The family roster must exist before any quiz key is resolved: the QCD, session and
@@ -136,15 +219,12 @@ object PolicyProduct {
         QuizRecovery.reconcile()
         // Historical generated and imported rows were shared by the whole
         // family. The confirmed V41 decision gives them to the default member
-        // ("大宝"); only the bundled seed rows stay public.
+        // ("孩子"); only the bundled seed rows stay public.
         if (familyReady) {
             QuizQuestionCache.migrateContentOwnership(FamilyHub.state.value.defaultUserId)
             // Siblings never inherit the pre-V41 global tags. Remove their
             // packages that reference those tags exactly once.
             QuizOwnershipMigration.reconcile()
-            // A data-empty fresh install gets one editable parent example next to the default
-            // child. Upgrades never enter this path; see FamilyDefaultSeed.
-            FamilyDefaultSeed.install(context.applicationContext)
             // V48: the old device-wide switch becomes a per-member flag. Run once per boot
             // after the roster is ready so every existing member inherits the old protection.
             MemberSwitchAuth.migrateLegacyToMembers()

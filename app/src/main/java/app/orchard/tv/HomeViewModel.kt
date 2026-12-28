@@ -35,6 +35,7 @@ import app.orchard.tv.policy.PolicyHomeReady
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.SystemEntrySettings
+import app.orchard.tv.phone.compat.PhoneBrightness
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.system.XgimiBoost
@@ -88,6 +89,8 @@ sealed interface Overlay {
     data object Kids : Overlay
     /** Optional device-owner setup and account cleanup, from Status Check. */
     data object SuperControl : Overlay
+    /** The TV status check as its own full page (the phone reaches it via Control Center). */
+    data object StatusCheck : Overlay
 }
 
 enum class CcPage { Main, Inputs, InputSettings, Update, Setup, KidsWall }
@@ -114,8 +117,20 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // The product plane chooses the store: owner Home, or the active child's own layout.
     private val store: LayoutStore get() = PolicyProduct.layoutStore(getApplication())
     private var all: List<AppEntry> = emptyList()
+    /** Phone / pad desktop grid geometry reported by the UI (clock-page slots / app-page block). */
+    private var gridHomeCount = 0
+    private var gridPageSize = 0
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList()); private set
+
+    /** PHONE-SEAM: fixed dock keys in dock order (empty on TV). */
+    var dockKeys by mutableStateOf<List<String>>(emptyList()); private set
+
+    /**
+     * PHONE-SEAM: sparse unified grid cell per visible non-dock key (0 = the clock page's first
+     * allowed slot; whatever spills over lands on the app pages after it).
+     */
+    var cells by mutableStateOf<Map<String, Int>>(emptyMap()); private set
     var hiddenApps by mutableStateOf<List<AppEntry>>(emptyList()); private set
 
     /**
@@ -160,6 +175,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * the level it is to end on. Written off the main thread, in order.
      */
     private val brightnessSteps = Channel<Int>(Channel.CONFLATED)
+
+    /** Pending non-XGIMI brightness step directions (+1 / -1), executed off the main thread. */
+    private val panelBrightnessSteps = Channel<Int>(Channel.UNLIMITED)
 
     /** XGIMI's light engine steps its own levels; every other TV steps the panel in percent. */
     private val xgimiBrightness by lazy { SystemProbe.hasXgimiBrightness }
@@ -245,6 +263,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // and doing the HAL call on the key's own thread left the row lagging behind the picture.
         viewModelScope.launch(Dispatchers.Default) {
             for (level in brightnessSteps) SystemProbe.setXgimiBrightnessLevel(level)
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            for (dir in panelBrightnessSteps) {
+                val updated = if (ProductTraits.isPhone) {
+                    PhoneBrightness.adjust(context, dir)
+                } else {
+                    Brightness.adjust(context, dir)
+                }
+                withContext(Dispatchers.Main) {
+                    if (updated != null) brightness = updated
+                }
+            }
         }
         // A tile picture set or removed from the phone page.
         CustomIcons.onChange(customIconsChanged)
@@ -369,7 +399,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun openGuardStatusCheck() {
         showGuardStatusPrompt = false
         refreshGuardHealth()
-        overlay = Overlay.ControlCenter(CcPage.Setup)
+        overlay = if (ProductTraits.isPhone) {
+            Overlay.ControlCenter(CcPage.Setup)
+        } else {
+            Overlay.StatusCheck
+        }
     }
 
     fun openSuperControl() {
@@ -504,8 +538,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun arrange() {
         // The store and the layout switch together: a scope change waits for this step.
         PolicyProduct.commitLayoutScope()
-        // Pinned TV inputs share the grid, order and hiding with the apps.
-        val pinned = shownSources
+        if (gridHomeCount > 0 && gridPageSize > 0) store.setGridGeometry(gridHomeCount, gridPageSize)
+        // PHONE-SEAM: the locked child desktop shows only the configured lists. Park every other
+        // app's cell so the cells the child desktop draws as empty are really free to drop on.
+        val lockPackages = PolicyModeCoordinator.lockDesktopLayoutPackages()
+        // Pinned TV inputs share the grid, order and hiding with the apps; the locked child
+        // desktop never draws them, so they do not occupy a cell there either.
+        val pinned = if (lockPackages != null) emptyList() else shownSources
             .filter { it.id in AerialSettings.pinnedSources && PolicyModeCoordinator.allowsSourceEntry(it.id) }
             .map { sourceEntry(context, it) }
         AppCatalog.pinnedSources = pinned
@@ -526,6 +565,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // catalog itself stays policy-free; this arranged copy is what the menu reads.
             .map { e -> if (managementAllowed) e else e.copy(manageable = false) }
             .filter { PolicyModeCoordinator.allowsHomePackage(it.packageName) }
+            .filter { lockPackages == null || it.packageName in lockPackages }
         val arrangement = store.arrange(named + pinned) { folder, inside ->
             val shown = inside.take(9).map { it.art }
             val art = folderArt[folder.id]?.takeIf { (made, _) -> made.size == shown.size && made.indices.all { made[it] === shown[it] } }?.second
@@ -547,6 +587,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             Restricted.active -> Restricted.allowed.mapNotNull { key -> kidsCandidates.firstOrNull { it.key == key } }
             else -> AerialSettings.previewApps.takeIf { it > 0 }?.let { arrangement.home.take(it) } ?: arrangement.home
         }
+        val shownHomeKeys = apps.mapTo(HashSet()) { it.key }
+        dockKeys = arrangement.dockKeys.filter { it in shownHomeKeys }
+        cells = arrangement.cells.filterKeys { it in shownHomeKeys }
         AppCatalog.home = arrangement.home
         AppCatalog.folderApps = arrangement.folders
         AppCatalog.hiddenApps = arrangement.hidden
@@ -769,14 +812,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val ctx = context
             // Brightness off the main thread too: on MiTV without picture_backlight its first read
             // probes the panel over binder (MitvPanel.usable).
-            val (n, v, s) = withContext(Dispatchers.Default) {
-                Triple(SystemProbe.network(ctx), SystemProbe.volume(ctx), SystemProbe.sources(ctx))
-            }
+            val s = withContext(Dispatchers.Default) { SystemProbe.sources(ctx) }
             // Home status before the brightness, apart from it: a brightness read that waits on a
             // vendor binder must not keep the panel saying "not the default home" (issue #892).
             homeStatus = withContext(Dispatchers.Default) { SystemProbe.homeStatus(ctx) }
             val level = withContext(Dispatchers.Default) { Brightness.level(ctx) }
-            network = n; volume = v
+            // The network and the volume read now, not before the reads above: a change they
+            // announce while those reads ran set the newer state (refreshNetwork, refreshVolume),
+            // and the older one read before them came in after it.
+            // Sony BRAVIA VH21 (Android 12) unmutes music some time after waking, with no volume
+            // change, and Control Center said muted for as long as Aerial stayed in front while
+            // dumpsys said "Muted: false" (issue #1530, the reporter's 20 s log).
+            // Xiaomi MiTV4-ANSM0 (Android 6) on a cable from power-on: its network callback came
+            // two seconds after Home resumed, while the apps were still loading, and the status
+            // pill showed offline until another app had been opened (issue #1889, the reporter's
+            // log). With no picture_backlight there, the brightness read probes the panel over
+            // binder, and the inputs go through Xiaomi's player: both can take that long at boot.
+            network = SystemProbe.network(ctx)
+            volume = SystemProbe.volume(ctx)
             // TvSource holds an Intent, which has no value equality; compare what a tile shows.
             // The route too: a corrected Xiaomi source id changes nothing a tile shows.
             fun shown(list: List<TvSource>) = list.map { listOf(it.id, it.label, it.deviceName, it.intent.toUri(0)) }
@@ -785,13 +838,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * What Control Center shows that changes while it is open with nothing to tell us: whether Home
-     * Guard is bound (it binds a few seconds after Aerial starts, and the panel kept showing "not the
-     * default home screen" until it was opened again) and the brightness, if something else sets it.
-     * The volume and the network have broadcasts of their own (refreshSystem, refreshNetwork), and the
-     * input list is not rebuilt here. Assigning equal values redraws nothing.
-     */
     /**
      * Inputs again, for the inputs page while it lists none. Skyworth skyT963 (1AA46_V58FP,
      * Android 9) fills its source list some 30 s after boot, after Aerial has loaded and while it
@@ -810,7 +856,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * What Control Center shows that changes while it is open with nothing to tell us: whether Home
+     * Guard is bound (it binds a few seconds after Aerial starts, and the panel kept showing "not the
+     * default home screen" until it was opened again) and the brightness, if something else sets it.
+     * The network has a callback of its own, and the input list is not rebuilt here. Assigning equal
+     * values redraws nothing.
+     *
+     * The volume too, though it has broadcasts: one missed or overtaken left the row wrong until a
+     * volume key, and opening Control Center again did not mend it (issue #1530: muted shown on a
+     * Sony whose music had been unmuted for minutes). Three binder reads, so on the main thread.
+     */
     fun refreshPanel() {
+        volume = SystemProbe.volume(context)
         viewModelScope.launch {
             val ctx = context
             homeStatus = withContext(Dispatchers.Default) { SystemProbe.homeStatus(ctx) }
@@ -866,7 +924,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             brightnessSteps.trySend(Math.round(next * SystemProbe.xgimiBrightnessMax))
             return
         }
-        brightness = Brightness.adjust(context, direction)
+        brightnessActedAt = SystemClock.elapsedRealtime()
+        panelBrightnessSteps.trySend(direction)
     }
 
     fun toggleMute() {
@@ -885,6 +944,22 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun whenUnlocked(action: () -> Unit) {
         if (!AerialSettings.locked) action()
         else overlay = Overlay.Pin(PinMode.Unlock) { overlay = Overlay.None; action() }
+    }
+
+    /**
+     * The UI reports the phone / pad clock-page slot count and app-page block size once known;
+     * a change re-arranges so empty app pages compact against the new geometry.
+     */
+    fun updateGridGeometry(homeCount: Int, pageSize: Int) {
+        if (homeCount <= 0 || pageSize <= 0) return
+        if (gridHomeCount == homeCount && gridPageSize == pageSize) return
+        gridHomeCount = homeCount
+        gridPageSize = pageSize
+        // The phone desktop reports its geometry on the first frame, which on a cold first run
+        // can precede the app list. Arranging with an empty list would initialize the layout
+        // store with an empty order and dock and persist it, leaving a fresh install without its
+        // default dock icons; the load that follows arranges with the geometry already recorded.
+        if (loaded) arrange()
     }
 
     fun hide(key: String) {
@@ -929,6 +1004,122 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (from < 0 || to !in apps.indices || to == from) return
         store.move(key, apps[to].key)
         arrange()
+    }
+
+    /** PHONE-SEAM: key-addressed move for the pad drawer (indices skip docked tiles). */
+    fun dropMoveTo(key: String, targetKey: String) {
+        if (key == targetKey) return
+        store.move(key, targetKey)
+        arrange()
+    }
+
+    /** PHONE-SEAM: key-addressed folder drop for the pad drawer. */
+    fun dropOutOfFolderTo(key: String, targetKey: String) {
+        if (store.moveOutOfFolder(key, targetKey)) arrange()
+    }
+
+    /** PHONE-SEAM: pad fixed-dock operations. Each one resaves the arrangement so Home and the
+     * child desktop both see the dock order at once. */
+    fun dockAppend(key: String) {
+        if (store.addToDock(key)) arrange()
+    }
+
+    fun dockMove(key: String, targetKey: String) {
+        if (store.moveInDock(key, targetKey)) arrange()
+    }
+
+    fun dockSwap(key: String, dockKey: String) {
+        if (store.swapIntoDock(key, dockKey)) arrange()
+    }
+
+    fun dockRemoveTo(key: String, targetKey: String) {
+        if (store.moveOutOfDockTo(key, targetKey)) arrange()
+    }
+
+    fun dockRemoveToEnd(key: String) {
+        if (store.moveOutOfDockToEnd(key)) arrange()
+    }
+
+    /**
+     * PHONE-SEAM: sparse grid insertion shared by the parent Home and every child surface. The
+     * UI passes the exact [moves] plan computed from the page's real legal slots; a dock key
+     * leaves the dock and an occupied target shifts its occupants along the plan.
+     */
+    fun dropOnCell(key: String, cell: Int, moves: Map<Int, Int> = emptyMap()): Boolean {
+        if (!store.dropOnCell(key, cell, moves)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: grid tile dropped on the dock; [targetKey] null appends when there is room. */
+    fun dropOnDock(key: String, targetKey: String?): Boolean {
+        if (!store.dropOnDock(key, targetKey)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: inserts a grid app into the dock before app slot [index]. */
+    fun dropOnDockAt(key: String, index: Int): Boolean {
+        if (!store.insertIntoDock(key, index)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: inserts a folder-held app into the dock before app slot [index]. */
+    fun dropOutOfFolderToDockAt(key: String, index: Int): Boolean {
+        if (!store.insertOutOfFolderIntoDock(key, index)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: reorders a dock app to app slot [index] (the gap between icons). */
+    fun dockMoveTo(key: String, index: Int): Boolean {
+        if (!store.moveInDockTo(key, index)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: folder-held app inserted into a grid cell using the same explicit shift plan. */
+    fun dropOutOfFolderOnCell(key: String, cell: Int, moves: Map<Int, Int> = emptyMap()): Boolean {
+        if (!store.dropOutOfFolderOnCell(key, cell, moves)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: folder-held app dropped in the dock (slot [targetKey], or appended when null). */
+    fun dropOutOfFolderToDock(key: String, targetKey: String?): Boolean {
+        if (!store.dropOutOfFolderToDock(key, targetKey)) return false
+        arrange()
+        return true
+    }
+
+    /** PHONE-SEAM: fold [key] onto [target] into a folder (or into the folder [target] is), gaps kept. */
+    fun mergeAt(key: String, target: String): String? {
+        val folder = store.mergeAt(key, target, folderName(target)) ?: return null
+        arrange()
+        return FOLDER_KEY_PREFIX + folder
+    }
+
+    /** PHONE-SEAM: the same for an app dragged out of a folder. */
+    fun mergeOutOfFolderAt(key: String, target: String): String? {
+        val folder = store.mergeOutOfFolderAt(key, target, folderName(target)) ?: return null
+        arrange()
+        return FOLDER_KEY_PREFIX + folder
+    }
+
+    /** PHONE-SEAM: reorders [key] next to [target] inside the folder holding them both. */
+    fun moveInFolder(key: String, target: String) {
+        if (key == target) return
+        store.moveInFolder(key, target)
+        arrange()
+    }
+
+    fun dockFromFolder(key: String) {
+        if (store.moveOutOfFolderToDock(key)) arrange()
+    }
+
+    fun dockSwapFromFolder(key: String, dockKey: String) {
+        if (store.swapOutOfFolderIntoDock(key, dockKey)) arrange()
     }
 
     /**

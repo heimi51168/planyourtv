@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -84,11 +85,13 @@ class ParentMemberPinTest {
         exemptDays: List<Int>? = null,
         exemptStart: Int? = null,
         exemptEnd: Int? = null,
+        role: String? = null,
     ): ParentCenterActions.Outcome {
         val body = JSONObject()
             .put("name", name)
             .put("avatarPreset", preset)
             .put("switchPinRequired", required)
+        if (role != null) body.put("role", role)
         if (switchPin != null) body.put("switchPin", switchPin)
         if (exemptDays != null) body.put("switchPinExemptDays", JSONArray(exemptDays))
         if (exemptStart != null) body.put("switchPinExemptStartMinute", exemptStart)
@@ -124,7 +127,7 @@ class ParentMemberPinTest {
         val family = FamilyHub.state.value
         val member = family.members.first { it.userId == family.defaultUserId }
 
-        assertEquals("大宝", member.displayName)
+        assertEquals("孩子", member.displayName)
         assertFalse(member.switchPinRequired)
         assertTrue(member.switchPinInitial)
         assertTrue(MemberPin.verify("123456", member.switchPinSalt, member.switchPinHash))
@@ -368,6 +371,67 @@ class ParentMemberPinTest {
             ).code,
         )
         assertTrue(memberNamed(name).switchPinExemptDays.isEmpty())
+    }
+
+    @Test
+    fun parentAndChildDefaultsFollowTheirRoles() {
+        val parentName = uniqueName()
+        assertTrue(addMember("246811", name = parentName, role = "PARENT").ok)
+        val parent = memberNamed(parentName)
+        assertEquals(com.planyourtv.policy.MemberRole.PARENT, parent.role)
+        assertNull(parent.grade)
+        assertNull(parent.semester)
+        val parentRules = FamilyHub.configOf(parent.userId)!!.ruleSets.rules()
+        assertTrue(parentRules.allowsAllUnlimitedApps)
+        assertTrue(parentRules.effectiveAllowedPackages.isEmpty())
+        assertTrue(parentRules.effectiveStudyPackages.isEmpty())
+        assertEquals(setOf(com.planyourtv.policy.ALL_VALID_APP), parentRules.unlimitedPackages)
+
+        val childName = uniqueName()
+        assertTrue(addMember("246812", name = childName).ok)
+        val child = memberNamed(childName)
+        assertEquals(com.planyourtv.policy.MemberRole.CHILD, child.role)
+        val childRules = FamilyHub.configOf(child.userId)!!.ruleSets.rules()
+        assertFalse(childRules.allowsAllUnlimitedApps)
+        assertEquals(setOf(com.planyourtv.policy.ALL_VALID_APP), childRules.effectiveAllowedPackages)
+        assertTrue(childRules.unlimitedPackages.isEmpty())
+        assertTrue(childRules.studyPackages.isEmpty())
+    }
+
+    @Test
+    fun roleIsFixedAfterCreationAndInvalidRolesAreRejected() {
+        val name = uniqueName()
+        assertTrue(addMember("246813", name = name).ok)
+        val child = memberNamed(name)
+
+        val changeRole = JSONObject()
+            .put("userId", child.userId)
+            .put("name", child.displayName)
+            .put("avatarPreset", child.avatarPreset)
+            .put("role", "PARENT")
+        assertEquals("SUBJECT_ROLE_INVALID", ParentCenterActions.updateMemberProfile(changeRole).code)
+        assertEquals(com.planyourtv.policy.MemberRole.CHILD, memberNamed(name).role)
+
+        val sameRole = JSONObject()
+            .put("userId", child.userId)
+            .put("name", child.displayName)
+            .put("avatarPreset", child.avatarPreset)
+            .put("role", "CHILD")
+        assertTrue(ParentCenterActions.updateMemberProfile(sameRole).ok)
+
+        val invalid = addMember("246814", name = uniqueName(), role = "ADMIN")
+        assertEquals("SUBJECT_ROLE_INVALID", invalid.code)
+
+        val parentName = uniqueName()
+        assertTrue(addMember("246815", name = parentName, role = "PARENT").ok)
+        val parent = memberNamed(parentName)
+        val demote = JSONObject()
+            .put("userId", parent.userId)
+            .put("name", parent.displayName)
+            .put("avatarPreset", parent.avatarPreset)
+            .put("role", "CHILD")
+        assertEquals("SUBJECT_ROLE_INVALID", ParentCenterActions.updateMemberProfile(demote).code)
+        assertEquals(com.planyourtv.policy.MemberRole.PARENT, memberNamed(parentName).role)
     }
 
     @Test

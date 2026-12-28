@@ -1,9 +1,12 @@
 package app.orchard.tv.ui.policy.lockdesktop
 
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -14,10 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.PhonePadDockSpec
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.ui.home.AppTile
 import app.orchard.tv.ui.theme.LocalReducedMotion
 import kotlin.math.roundToInt
@@ -67,6 +77,23 @@ internal fun LockDockTiles(
     mergeTargetKey: String? = null,
     /** The finger's content position of the tile [dragKey] names; it follows the finger there. */
     dragPosition: (() -> Offset)? = null,
+    /**
+     * PHONE-SEAM: the favorites block's rows on the phone lock desktop. Items in
+     * `columns until favoritesEnd` fade in after the shelf hands over (0.5–0.75 of the collapse),
+     * matching Home's handoff, and the tile picked up from the block stays hidden while its
+     * overlay copy follows the finger. 0 / false keeps the TV and plain dock exactly as before.
+     */
+    favoritesEnd: Int = 0,
+    dragFromFavorites: Boolean = false,
+    /** PHONE-SEAM: pad drawer / fixed dock layout (all false/defaults keep TV and phone old). */
+    padMode: Boolean = false,
+    padDockTotal: Int = 0,
+    padDockSpec: PhonePadDockSpec? = null,
+    padFavoriteStart: Int = 0,
+    padFavoriteEnd: Int = 0,
+    padClipHidden: Dp = 0.dp,
+    padClipShown: Dp = 0.dp,
+    padSearchVisible: Boolean = false,
     onFocused: (LockDockItem) -> Unit,
     onClick: (LockDockItem, Rect?) -> Unit,
     onLongPress: (LockDockItem, Rect?) -> Unit,
@@ -84,12 +111,19 @@ internal fun LockDockTiles(
     // The row the scroll follows. Only a row change recomposes the dock; moves within a row only
     // update the stored index. Focusing the status badge above the grid (resetFocus) returns to
     // the shelf, as Up on Home does.
-    val targetRow by remember(metrics, resetFocus) {
+    val targetRow by remember(metrics, resetFocus, padMode, padDockTotal) {
         derivedStateOf {
             if (resetFocus) return@derivedStateOf 0
             val index = state.focusedIndex ?: return@derivedStateOf 0
-            if (index !in 0 until metrics.tileCount) return@derivedStateOf 0
-            index / columns
+            if (padMode) {
+                if (index < padDockTotal) return@derivedStateOf 0
+                val local = index - padDockTotal
+                if (local !in 0 until metrics.tileCount) return@derivedStateOf 0
+                local / columns
+            } else {
+                if (index !in 0 until metrics.tileCount) return@derivedStateOf 0
+                index / columns
+            }
         }
     }
     val maxScrollPx = with(density) { metrics.maxScroll.toPx() }.coerceAtLeast(0f)
@@ -116,6 +150,187 @@ internal fun LockDockTiles(
         }
     }
 
+    if (padMode && padDockSpec != null) {
+        val dockTotal = padDockTotal.coerceAtMost(items.size)
+        val dockSize = if (dockTotal > 0) dockTotal else 1
+        val padOverlayFocus = remember { FocusRequester() }
+        Box(modifier.fillMaxSize()) {
+            // Drawer grid: clipped above the fixed dock (and the search box that slides in
+            // above it), scrolled as Home's grid is. Row 0 starts at the old dock line and its
+            // top is clipped until the scroll lifts it into view.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .fixedBottomContentClip(padSearchVisible, padClipHidden, padClipShown)
+                    .offset { IntOffset(0, -state.scroll.value.roundToInt()) },
+            ) {
+                for (index in dockTotal until items.size) {
+                    val item = items[index]
+                    val local = index - dockTotal
+                    key("pad-drawer:" + item.key) {
+                        val sourceDrag = item.key == dragKey
+                        val enabled = item.enabled && interactive &&
+                            (!moving || item !is LockDockItem.Action)
+                        val handlers = drag?.takeIf { item !is LockDockItem.Action }
+                        val requester = requesters.getValue(item.key)
+                        val (x, y) = metrics.slot(local)
+                        val slot = with(density) { IntOffset(x.roundToPx(), y.roundToPx()) }
+                        val sliceTile = index in padFavoriteStart until padFavoriteEnd
+                        AppTile(
+                            app = item.app,
+                            width = metrics.tileW,
+                            height = metrics.tileH,
+                            focusRequester = requester,
+                            enabled = enabled,
+                            moving = item.key == movingKey,
+                            opacity = {
+                                when {
+                                    !item.enabled && item !is LockDockItem.Action -> 0.35f
+                                    else -> 1f
+                                }
+                            },
+                            onFocused = {
+                                state.focusedIndex = index
+                                state.fingerScrolled = false
+                                onFocused(item)
+                            },
+                            onClick = { bounds -> onClick(item, bounds) },
+                            onLongPress = { bounds -> onLongPress(item, bounds) },
+                            modifier = Modifier
+                                .offset { slot }
+                                .then(
+                                    when {
+                                        sourceDrag -> Modifier.graphicsLayer {
+                                            alpha = 0f
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        sliceTile -> Modifier.graphicsLayer {
+                                            alpha = ((state.scroll.value / collapsePx - 0.5f) / 0.25f)
+                                                .coerceIn(0f, 1f)
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        local >= columns -> Modifier.graphicsLayer {
+                                            alpha = (state.scroll.value / collapsePx * 2.5f)
+                                                .coerceIn(0f, 1f)
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        else -> Modifier
+                                    },
+                                ),
+                            showName = showNames && item !is LockDockItem.Action,
+                            nameOnPlate = false,
+                            nameAlways = nameAlways,
+                            lifted = false,
+                            mergeTarget = item.key == mergeTargetKey,
+                            rowEnd = local % columns == columns - 1 || index == items.lastIndex,
+                            onDragStart = handlers?.let { h -> { bounds, grab -> h.onStart(item, bounds, grab) } },
+                            onDrag = handlers?.let { h -> { offset -> h.onDrag(item, offset) } },
+                            onDragEnd = handlers?.let { h -> { moved -> h.onEnd(item, moved) } },
+                            onDragCancel = handlers?.let { h -> { h.onCancel(item) } },
+                        )
+                    }
+                }
+            }
+            // Fixed compact dock: pinned actions first, then the dock apps, centered as a group.
+            val dockTile = padDockSpec.tile
+            if (dockSize > 0) {
+                Box(
+                    Modifier
+                        .offset(
+                            x = padDockSpec.boxLeft(dockSize),
+                            y = padDockSpec.boxTop,
+                        )
+                        .size(padDockSpec.boxWidth(dockSize), padDockSpec.boxHeight)
+                        .background(
+                            Color.White.copy(alpha = PhoneLayout.padDockBoxAlpha),
+                            RoundedCornerShape(padDockSpec.boxCorner),
+                        ),
+                )
+            }
+            for (index in 0 until dockTotal) {
+                val item = items[index]
+                key("pad-dock:" + item.key) {
+                    val sourceDrag = item.key == dragKey
+                    val (dx, dy) = padDockSpec.slotTopLeft(index, dockSize)
+                    val enabled = item.enabled && interactive &&
+                        (!moving || item !is LockDockItem.Action)
+                    val handlers = drag?.takeIf { item !is LockDockItem.Action }
+                    val requester = when {
+                        item.key == firstEnabledKey -> firstFocus
+                        item is LockDockItem.Action && item.slot.id == LockDockId.START -> startFocus
+                        else -> requesters.getValue(item.key)
+                    }
+                    AppTile(
+                        app = item.app,
+                        width = dockTile,
+                        height = dockTile,
+                        focusRequester = requester,
+                        enabled = enabled,
+                        moving = item.key == movingKey,
+                        opacity = {
+                            when {
+                                sourceDrag -> 0f
+                                !item.enabled && item !is LockDockItem.Action -> 0.35f
+                                else -> 1f
+                            }
+                        },
+                        onFocused = {
+                            state.focusedIndex = index
+                            state.fingerScrolled = false
+                            onFocused(item)
+                        },
+                        onClick = { bounds -> onClick(item, bounds) },
+                        onLongPress = { bounds -> onLongPress(item, bounds) },
+                        modifier = Modifier
+                            .zIndex(if (sourceDrag) 2f else 1f)
+                            .offset {
+                                with(density) { IntOffset(dx.roundToPx(), dy.roundToPx()) }
+                            },
+                        showName = false,
+                        nameOnPlate = false,
+                        nameAlways = false,
+                        lifted = false,
+                        mergeTarget = item.key == mergeTargetKey,
+                        rowEnd = index == dockTotal - 1,
+                        onDragStart = handlers?.let { h -> { bounds, grab -> h.onStart(item, bounds, grab) } },
+                        onDrag = handlers?.let { h -> { offset -> h.onDrag(item, offset) } },
+                        onDragEnd = handlers?.let { h -> { moved -> h.onEnd(item, moved) } },
+                        onDragCancel = handlers?.let { h -> { h.onCancel(item) } },
+                    )
+                }
+            }
+            // The carried tile draws once at the root so it crosses above the dock and clip.
+            val dragged = if (dragKey != null && !dragFromFavorites) {
+                items.firstOrNull { it.key == dragKey }
+            } else null
+            if (dragged != null) {
+                AppTile(
+                    app = dragged.app,
+                    width = metrics.tileW,
+                    height = metrics.tileH,
+                    focusRequester = padOverlayFocus,
+                    enabled = false,
+                    moving = false,
+                    onFocused = {},
+                    onClick = {},
+                    onLongPress = {},
+                    modifier = Modifier
+                        .zIndex(3f)
+                        .offset {
+                            val at = dragPosition?.invoke() ?: Offset.Zero
+                            IntOffset(at.x.roundToInt(), (at.y - state.scroll.value).roundToInt())
+                        },
+                    showName = showNames && dragged !is LockDockItem.Action,
+                    nameOnPlate = false,
+                    nameAlways = nameAlways,
+                    lifted = true,
+                    mergeTarget = false,
+                )
+            }
+        }
+        return
+    }
+
     // One full-canvas layer for the grid, scrolled as Home's own content is. Tiles keep their
     // grid slots and the whole layer moves, so focus search and the scroll travel together.
     Box(
@@ -125,12 +340,15 @@ internal fun LockDockTiles(
     ) {
         items.forEachIndexed { index, item ->
             key(item.key) {
+                val draggingFromFavorites = item.key == dragKey && dragFromFavorites
+                val dragging = item.key == dragKey && !dragFromFavorites
                 val (x, y) = metrics.slot(index)
                 val slot = with(density) { IntOffset(x.roundToPx(), y.roundToPx()) }
                 // The finger's offset is read inside the layout lambda: a drag moves only the
                 // tile's placement, never recomposing the grid frame by frame.
                 fun placed(): IntOffset {
-                    val at = dragPosition?.takeIf { item.key == dragKey }?.invoke() ?: return slot
+                    if (!dragging) return slot
+                    val at = dragPosition?.invoke() ?: return slot
                     return IntOffset(at.x.roundToInt(), at.y.roundToInt())
                 }
                 val requester = when {
@@ -174,24 +392,38 @@ internal fun LockDockTiles(
                             // them, as Home's do. The icon under the finger is exempt: its
                             // alpha must not follow the scroll, or it faded out mid-drag as the
                             // edge scroll brought the grid back to the clock (Home already
-                            // exempts the dragged tile the same way).
-                            if (item.key != dragKey && index >= metrics.hiddenFrom) {
-                                // No offscreen buffer: it would clip the focus frame to the tile.
-                                Modifier.graphicsLayer {
+                            // exempts the dragged tile the same way). The favorites block's grid
+                            // rows take over only after half the collapse, so its overlay and
+                            // the grid never show the same app twice.
+                            when {
+                                dragging -> Modifier
+                                draggingFromFavorites -> Modifier.graphicsLayer {
+                                    alpha = 0f
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                                }
+                                favoritesEnd > columns && index in columns until favoritesEnd ->
+                                    Modifier.graphicsLayer {
+                                        alpha = ((state.scroll.value / collapsePx - 0.5f) / 0.25f)
+                                            .coerceIn(0f, 1f)
+                                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                                    }
+                                index >= metrics.hiddenFrom -> Modifier.graphicsLayer {
                                     alpha = (state.scroll.value / collapsePx * 2.5f)
                                         .coerceIn(0f, 1f)
                                     compositingStrategy = CompositingStrategy.ModulateAlpha
                                 }
-                            } else {
-                                Modifier
+                                else -> Modifier
                             },
                         ),
                     // Fixed action cards are whole pictures whose names are already in the art.
-                    showName = showNames && item !is LockDockItem.Action,
+                    // PHONE-SEAM: the phone dock row shows icons only like the native launcher;
+                    // the rows below keep their names.
+                    showName = showNames && item !is LockDockItem.Action &&
+                        !(ProductTraits.isPhone && index < columns),
                     // The dock row sits on the plate; its name must not step down past the frame.
                     nameOnPlate = metrics.plateOn && index < columns,
                     nameAlways = nameAlways,
-                    lifted = item.key == dragKey,
+                    lifted = dragging,
                     mergeTarget = item.key == mergeTargetKey,
                     rowEnd = index % columns == columns - 1 || index == rowEnd,
                     onDragStart = handlers?.let { h -> { bounds, grab -> h.onStart(item, bounds, grab) } },

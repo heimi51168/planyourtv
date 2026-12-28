@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.ui.home.HomeBackground
 import app.orchard.tv.ui.home.HomeVideo
@@ -62,6 +63,8 @@ fun LockDesktopFilm(cover: Animatable<Float, *>) {
  * [dockSlots] draws Aerial's own glass plate under the dock row, with Home's padding and corners;
  * zero hides it for the PIN/duration overlay, where the dock is gone. The plate is baked from the
  * same frosted picture Home uses, so the dock reads as Aerial's first row rather than floating.
+ * PHONE-SEAM: the phone shell draws no plate (neither here nor on Home), so the dock sits
+ * directly on the wallpaper as the native launcher does; TV keeps the plate.
  *
  * [scroll], [collapse] and [lift] are the dock grid's own, so the plate rides up and fades into
  * the grid's glass exactly as it does when Home scrolls down to its rows.
@@ -93,7 +96,7 @@ fun LockDesktopBackdrop(
     policyFrosted: ImageBitmap? = null,
 ) {
     val columns = homeGridColumns()
-    val plateEnabled = AerialSettings.homePlate
+    val plateEnabled = AerialSettings.homePlate && !ProductTraits.isPhone
     val peek = AerialSettings.peekNextRow
     val policyWallpaper = if (policyDefault) rememberPolicyDefaultWallpaperState() else null
     val backdrop = if (policyDefault) {

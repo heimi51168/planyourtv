@@ -137,6 +137,7 @@ object KidsWallLibraryHost : KidsWallHost {
             )
         return when (action) {
             KidsWallAction.REFRESH_MEDIA -> TvParentCenterActions.refreshMedia(context)
+            KidsWallAction.REFRESH_BING -> TvParentCenterActions.refreshBing(context)
             KidsWallAction.DOWNLOAD_MEDIA -> TvParentCenterActions.downloadMedia(context, body)
             KidsWallAction.CANCEL_MEDIA -> TvParentCenterActions.cancelMediaDownload(body)
             KidsWallAction.SAVE_WALLPAPER -> saveWallpaper(context, media, body)

@@ -244,4 +244,19 @@ class QuizUrlTest {
     fun treatsDefaultPortsAsEqual() {
         assertTrue(QuizUrl.sameOrigin("http://tv.example/a/quiz", "http://tv.example:80/a/quiz"))
     }
+
+    @Test
+    fun recognisesTheSameDocumentIgnoringOnlyTheFragment() {
+        // Re-scanning the page already shown must be detected: loadUrl would be a
+        // same-document fragment navigation and keep the stale page.
+        assertTrue(QuizUrl.sameDocument(parent, "$parent#parent"))
+        assertTrue(QuizUrl.sameDocument("$parent#parent", parent))
+        assertTrue(QuizUrl.sameDocument(parent, parent))
+        assertTrue(QuizUrl.sameDocument("$aerial#looks", "$aerial#embed=phone"))
+        assertFalse(QuizUrl.sameDocument(parent, aerial))
+        assertFalse(QuizUrl.sameDocument(parent, "http://192.0.2.10:8790/efgh6789/quiz#parent"))
+        assertFalse(QuizUrl.sameDocument(parent, "http://192.0.2.10:8791/abcd2345/quiz#parent"))
+        assertFalse(QuizUrl.sameDocument("$parent?a=1", "$parent?a=2#parent"))
+        assertFalse(QuizUrl.sameDocument("about:blank", parent))
+    }
 }

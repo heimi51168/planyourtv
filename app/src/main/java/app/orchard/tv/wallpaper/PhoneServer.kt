@@ -18,6 +18,7 @@ import app.orchard.tv.apps.SourceDevice
 import app.orchard.tv.apps.SourceLooks
 import app.orchard.tv.apps.TileArtFactory
 import app.orchard.tv.BuildConfig
+import app.orchard.tv.ProductTraits
 import com.planyourtv.web.KidsWallAdmin
 import com.planyourtv.web.TvDisplayName
 import com.planyourtv.web.ParentWebAdmin
@@ -52,6 +53,7 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.SecureRandom
+import kotlin.math.roundToInt
 
 /**
  * The page a phone opens after scanning the TV's QR code: choose a wallpaper and the screensaver,
@@ -90,6 +92,9 @@ class PhoneServer private constructor(
         ParentWebAdmin.handle(context, session, path)?.let { return it }
         QuizWebAdmin.handle(context, session, path)?.let { return it }
         return runCatching {
+            if (session.method == Method.POST && badOrigin(session)) {
+                return text(Response.Status.FORBIDDEN, "Forbidden")
+            }
             // In Kids and Elders mode the page changes nothing without the parental PIN: anyone on
             // the network with the address (a child with a phone) could otherwise undo the mode.
             // The page sends it with each change once it is entered (header X-Aerial-Pin).
@@ -125,7 +130,7 @@ class PhoneServer private constructor(
                 // shell keeps its own default name.
                 session.method == Method.GET && path == "/api/tv-info" -> json(tvInfo())
                 path == "/api/diagnostics" -> text(Response.Status.OK, Diagnostics.report(context))
-                path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
+                path.startsWith("/thumb/") -> thumb(session, path.removePrefix("/thumb/"))
                 session.method == Method.POST && path == "/api/wallpaper" -> {
                     val id = form(session)["id"].orEmpty()
                     onMain { Wallpapers.select(id) }
@@ -174,14 +179,14 @@ class PhoneServer private constructor(
                     if (removed) onMain { Wallpapers.videosChanged() }
                     json(state().put("removed", removed))
                 }
-                path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own")
-                path.startsWith("/library/") -> libraryPicture(java.net.URLDecoder.decode(path.removePrefix("/library/"), "UTF-8"), session.parameters["c"]?.firstOrNull())
+                path.startsWith("/tile/") -> tile(path.removePrefix("/tile/"), own = session.parameters["art"]?.firstOrNull() == "own")
+                path.startsWith("/library/") -> libraryPicture(path.removePrefix("/library/"), session.parameters["c"]?.firstOrNull())
                 session.method == Method.POST && path == "/api/icon" -> icon(session)
                 session.method == Method.POST && path == "/api/source/name" -> {
                     val f = form(session)
                     val source = AppCatalog.pinnedSources.firstOrNull { it.key == f["app"] }?.source
                     // On the main thread before answering, so the state sent back has the new name.
-                    if (source != null) runBlocking(Dispatchers.Main) { SourceLooks.rename(source.id, f["name"]) }
+                    if (source != null) onMain { SourceLooks.rename(source.id, f["name"]) }
                     json(state())
                 }
                 session.method == Method.POST && path == "/api/app/name" -> {
@@ -190,8 +195,8 @@ class PhoneServer private constructor(
                     val source = AppCatalog.pinnedSources.firstOrNull { it.key == key }?.source
                     // On the main thread before answering, so the state sent back has the new name.
                     val saved = when {
-                        source != null -> { runBlocking(Dispatchers.Main) { SourceLooks.rename(source.id, f["name"]) }; true }
-                        AppCatalog.loaded.any { it.key == key } -> { runBlocking(Dispatchers.Main) { AppNames.rename(key, f["name"]) }; true }
+                        source != null -> { onMain { SourceLooks.rename(source.id, f["name"]) }; true }
+                        AppCatalog.loaded.any { it.key == key } -> { onMain { AppNames.rename(key, f["name"]) }; true }
                         else -> false
                     }
                     json(state().put("saved", saved))
@@ -201,7 +206,7 @@ class PhoneServer private constructor(
                     val f = form(session)
                     val source = AppCatalog.pinnedSources.firstOrNull { it.key == f["app"] }?.source
                     // As from the tile's menu: a device names the tile after it, "" goes back to the plain input.
-                    if (source != null) runBlocking(Dispatchers.Main) { SourceLooks.chooseDevice(source.id, SourceDevice.of(f["device"])) }
+                    if (source != null) onMain { SourceLooks.chooseDevice(source.id, SourceDevice.of(f["device"])) }
                     json(state().put("saved", source != null))
                 }
                 session.method == Method.POST && path == "/api/source/pin" -> {
@@ -315,7 +320,7 @@ class PhoneServer private constructor(
     }.getOrDefault(false)
 
     private fun page(): String = context.assets.open("web/index.html").bufferedReader().use { it.readText() }
-        .replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
+        .replace("{{DEVICE}}", escapeHtml(Build.MODEL.replace("_", " ")))
 
     /** The TV's name for the parent shell, plus plain device facts; never any setting. */
     private fun tvInfo(): JSONObject = JSONObject()
@@ -552,8 +557,17 @@ class PhoneServer private constructor(
         return json(state().put("saved", saved))
     }
 
-    private fun thumb(id: String): Response {
-        val bmp = Wallpapers.thumbnail(java.net.URLDecoder.decode(id, "UTF-8")) ?: return text(Response.Status.NOT_FOUND, "")
+    private fun thumb(session: IHTTPSession, id: String): Response {
+        val name = java.net.URLDecoder.decode(id, "UTF-8")
+        // On the phone the page previews wallpapers in the screen's own shape (a phone's Home
+        // shows the middle of a landscape picture), so it asks for a thumbnail of that ratio.
+        val ratio = session.parameters["r"]?.firstOrNull()?.toFloatOrNull()?.takeIf { it.isFinite() }
+        val bmp = if (ProductTraits.isPhone && ratio != null) {
+            val (w, h) = phoneThumbSize(ratio)
+            Wallpapers.thumbnail(name, w, h)
+        } else {
+            Wallpapers.thumbnail(name)
+        } ?: return text(Response.Status.NOT_FOUND, "")
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
         val bytes = out.toByteArray()
@@ -571,7 +585,11 @@ class PhoneServer private constructor(
         files.values.forEach { path ->
             val f = File(path)
             if (f.exists() && f.length() > 0) {
-                val id = f.inputStream().use { input -> runBlocking(Dispatchers.Main) { Wallpapers.addPhoto(input) } }
+                val id = f.inputStream().use { input ->
+                    runBlocking(Dispatchers.Main) {
+                        kotlinx.coroutines.withTimeout(30_000L) { Wallpapers.addPhoto(input) }
+                    }
+                }
                 if (id != null) added++
             }
         }
@@ -593,21 +611,31 @@ class PhoneServer private constructor(
     }
 
     // NanoHTTPD writes the whole body to the cache before we see it; keep a stray or hostile
-    // upload from filling the TV's storage (#57).
-    private fun tooLarge(session: IHTTPSession): Boolean =
-        (session.headers["content-length"]?.toLongOrNull() ?: 0L) > MAX_UPLOAD
+    // upload from filling the TV's storage (#57). Chunked or missing Content-Length is rejected.
+    private fun tooLarge(session: IHTTPSession, limit: Long = MAX_UPLOAD): Boolean =
+        isBodyTooLarge(session.headers, limit)
+
+    private fun badOrigin(session: IHTTPSession): Boolean {
+        val origin = session.headers["origin"]?.takeIf { it.isNotBlank() } ?: return false
+        val host = session.headers["host"]?.takeIf { it.isNotBlank() } ?: return true
+        return !sameOriginHost(origin, host)
+    }
 
     private fun form(session: IHTTPSession): Map<String, String> {
+        if (tooLarge(session, MAX_FORM_BODY)) error("form body too large")
         session.parseBody(HashMap())
         return session.parameters.mapValues { it.value.firstOrNull().orEmpty() }
     }
 
-    private fun onMain(block: () -> Unit) = runBlocking(Dispatchers.Main) { block() }
+    private fun <T> onMain(block: () -> T): T = runBlocking(Dispatchers.Main) {
+        kotlinx.coroutines.withTimeout(MAIN_TIMEOUT_MS) { block() }
+    }
 
     /**
      * The parental PIN, from the phone. Five wrong in a row and none is taken for a minute, so that
      * the 10 000 four-digit PINs cannot be tried from a phone in a few minutes.
      */
+    @Synchronized
     private fun pinOk(pin: String?): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (pin.isNullOrEmpty() || now < pinRestUntil) return false
@@ -615,8 +643,8 @@ class PhoneServer private constructor(
         if (++pinMisses >= 5) { pinMisses = 0; pinRestUntil = now + 60_000L }
         return false
     }
-    @Volatile private var pinMisses = 0
-    @Volatile private var pinRestUntil = 0L
+    private var pinMisses = 0
+    private var pinRestUntil = 0L
 
     /** Kids and Elders mode as the page shows it: on or not, the day's time, a lock. */
     private fun kidsState(): JSONObject {
@@ -701,8 +729,57 @@ class PhoneServer private constructor(
         private const val PROBE_TIMEOUT_MS = 1_200
         /** Enough for a batch of phone photos at full size. */
         private const val MAX_UPLOAD = 200L * 1024 * 1024
+        private const val MAX_FORM_BODY = 64L * 1024
+        private const val MAIN_TIMEOUT_MS = 15_000L
         /** As for an input's name: Home's caption has room for about this much. */
         private const val FOLDER_NAME_MAX = 24
+        /** The long side of a phone-page thumbnail in its screen's shape. */
+        private const val PHONE_THUMB_LONG = 640
+        private const val PHONE_THUMB_MIN_RATIO = 0.3f
+        private const val PHONE_THUMB_MAX_RATIO = 3.5f
+
+        /**
+         * The size of a phone-page thumbnail for a screen whose width/height ratio is [ratio]:
+         * the long side [PHONE_THUMB_LONG], the other side following the ratio. Keeps the
+         * shape of what Home draws, so the preview is the part of the picture that shows.
+         */
+        internal fun phoneThumbSize(ratio: Float): Pair<Int, Int> {
+            val r = ratio.coerceIn(PHONE_THUMB_MIN_RATIO, PHONE_THUMB_MAX_RATIO)
+            return if (r >= 1f) {
+                PHONE_THUMB_LONG to (PHONE_THUMB_LONG / r).roundToInt().coerceIn(1, PHONE_THUMB_LONG)
+            } else {
+                (PHONE_THUMB_LONG * r).roundToInt().coerceIn(1, PHONE_THUMB_LONG) to PHONE_THUMB_LONG
+            }
+        }
+
+        internal fun isBodyTooLarge(headers: Map<String, String>, limit: Long = MAX_UPLOAD): Boolean {
+            val te = headers["transfer-encoding"].orEmpty()
+            if (te.contains("chunked", ignoreCase = true)) return true
+            val raw = headers["content-length"] ?: return false
+            val len = raw.trim().toLongOrNull() ?: return true
+            return len < 0L || len > limit
+        }
+
+        internal fun escapeHtml(text: String): String = buildString(text.length) {
+            for (ch in text) when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                else -> append(ch)
+            }
+        }
+
+        internal fun sameOriginHost(origin: String, host: String): Boolean = runCatching {
+            val uri = java.net.URI(origin)
+            val originHost = uri.host ?: return false
+            val originPort = if (uri.port != -1) uri.port else if (uri.scheme == "https") 443 else 80
+            val parts = host.split(':')
+            val reqHost = parts[0]
+            val reqPort = parts.getOrNull(1)?.toIntOrNull() ?: 80
+            originHost.equals(reqHost, ignoreCase = true) && originPort == reqPort
+        }.getOrDefault(false)
 
         @Volatile
         private var running: PhoneServer? = null
@@ -710,6 +787,12 @@ class PhoneServer private constructor(
         /** Session-only: a reboot is not something the status should claim to remember. */
         @Volatile
         private var lastParentAccessAt = 0L
+
+        @Synchronized
+        fun stopServer() {
+            running?.let { runCatching { it.stop() } }
+            running = null
+        }
 
         /**
          * Listens for as long as Aerial runs, from Home's start (MainActivity.startWork), so a
@@ -785,6 +868,21 @@ class PhoneServer private constructor(
          */
         fun kidsWallLoopbackLink(context: Context): KidsWallLink =
             kidsWallLinkAt(context.applicationContext, LOOPBACK, EMBED_FRAGMENT)
+
+        /**
+         * The Aerial phone page's wallpaper section over loopback, for the phone shell's own
+         * Personalize WebView. `embed=wallpaper` trims the shared page to the wallpaper list
+         * (no tabs, header or screensaver blocks); the TV's QR keeps the full page. It needs no
+         * LAN address: the phone is the device itself. Call from an IO thread, as for
+         * [kidsWallLoopbackLink].
+         */
+        fun wallpaperLoopbackLink(context: Context): String? {
+            val app = context.applicationContext
+            val server = listen(app) ?: return null
+            val port = server.listeningPort
+            if (port !in 1..65535) return null
+            return "http://$LOOPBACK:$port/${server.token}/?embed=wallpaper#looks"
+        }
 
         private fun kidsWallLinkAt(app: Context, host: String, fragment: String = ""): KidsWallLink {
             val server = listen(app) ?: return KidsWallLink.ServerUnavailable

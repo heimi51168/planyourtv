@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 3,
+  "id": "lenovo",
+  "match": {
+    "manufacturer": [
+      "lenovo"
+    ],
+    "brand": [
+      "lenovo"
+    ]
+  },
+  "routes": {
+    "autostart": {
+      "candidates": [
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "backgroundPopup": {
+      "candidates": [
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "overlay": {
+      "candidates": [
+        {
+          "action": "zui.intent.action.APP_PERM_EDITOR",
+          "component": "com.zui.safe/com.zui.safe.permission.PermissionSettingsActivity",
+          "extras": { "package_name": "{package}", "permission_type": "float_window" }
+        },
+        {
+          "action": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+          "data": "package:{package}"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "notifications": {
+      "candidates": [
+        {
+          "action": "zui.intent.action.NOTIFICATION_SETTINGS",
+          "component": "com.zui.safe/com.zui.safe.notification.NotificationSettingsActivity",
+          "extras": { "package_name": "{package}" }
+        },
+        {
+          "action": "android.settings.APP_NOTIFICATION_SETTINGS",
+          "os": { "sdkMin": 26 },
+          "extras": { "android.provider.extra.APP_PACKAGE": "{package}" }
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "usageAccess": {
+      "candidates": [
+        {
+          "action": "zui.intent.action.USAGE_ACCESS_SETTINGS",
+          "component": "com.zui.safe/com.zui.safe.permission.UsageAccessSettingsActivity"
+        },
+        {
+          "action": "android.settings.USAGE_ACCESS_SETTINGS"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "accounts": {
+      "candidates": [
+        {
+          "component": "com.lenovo.lsf/com.lenovo.lsf.lenovoid.ui.AccountSettingActivity"
+        }
+      ]
+    }
+  },
+  "flags": {},
+  "manual": [
+    "设置 → 应用管理 → PlanYourTV → 自启动 → 允许"
+  ],
+  "backgroundPopup": {
+    "required": "unknown",
+    "verifiedOn": [],
+    "manual": [
+      "设置 → 应用管理 → PlanYourTV → 权限 → 后台弹出界面 → 允许",
+      "ZUI 若没有「后台弹出界面」这一项，说明系统未限制后台拉起"
+    ]
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "联想 ZUI 尚未找到可安全屏蔽的超级省电组件。",
+    "manual": []
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages -d | grep -q '^package:com\\.lenovo\\.levoice_agent$' && pm list packages -d | grep -q '^package:com\\.lenovo\\.levoice\\.trigger$' && echo both-disabled || echo not-disabled",
+        "expect": "both-disabled"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm disable-user --user 0 com.lenovo.levoice_agent",
+              "verify": "pm list packages -d | grep -q '^package:com\\.lenovo\\.levoice_agent$'"
+            },
+            {
+              "cmd": "pm disable-user --user 0 com.lenovo.levoice.trigger",
+              "verify": "pm list packages -d | grep -q '^package:com\\.lenovo\\.levoice\\.trigger$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在系统设置 → 应用 → 应用管理中停用「乐语音」；语音唤醒可在乐语音设置中关闭"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "TB350FU / ZUI 16 / Android 14（116 号机：pm disable-user 停用 com.lenovo.levoice_agent 与 com.lenovo.levoice.trigger，两包 enabled=3）"
+      ]
+    }
+  },
+  "navigation": {
+    "reads": [
+      {
+        "resource": "android:integer/config_navBarInteractionMode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      },
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "shell": {
+          "cmd": "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton",
+          "verify": "cmd overlay list android | grep -q '^\\[x\\] com\\.android\\.internal\\.systemui\\.navbar\\.threebutton$'"
+        }
+      }
+    ],
+    "verifiedOn": [
+      "Lenovo TB350FU / ZUI 16 (Android 14)"
+    ]
+  },
+  "packageRoles": {
+    "stockLaunchers": [],
+    "recentTasksHosts": [],
+    "brandPackageKeywords": [
+      "lenovo",
+      "zui"
+    ]
+  }
+}

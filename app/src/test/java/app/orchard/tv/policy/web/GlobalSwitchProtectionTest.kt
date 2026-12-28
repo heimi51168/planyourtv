@@ -127,6 +127,29 @@ class GlobalSwitchProtectionTest {
     }
 
     @Test
+    fun parentActiveSwitchesWithoutPinWhileChildNeedsTheTargetPinOutsideTheWindow() {
+        enableProtection(days = listOf(1), startMinute = 9 * 60, endMinute = 15 * 60)
+        val parentName = uniqueName()
+        val added = ParentCenterActions.addMember(
+            JSONObject()
+                .put("name", parentName)
+                .put("role", "PARENT")
+                .put("avatarPreset", "boy")
+                .put("switchPin", "246811"),
+        )
+        assertTrue(added.ok)
+        val parent = FamilyHub.state.value.members.first { it.displayName == parentName }
+        val child = defaultMember()
+        val inside = LocalDateTime.of(2026, 11, 23, 10, 0)
+        val outside = LocalDateTime.of(2026, 11, 23, 15, 0)
+
+        assertFalse(MemberSwitchAuth.requiresPin(parent, child, outside))
+        assertFalse(MemberSwitchAuth.requiresPin(parent, parent, outside))
+        assertTrue(MemberSwitchAuth.requiresPin(child, parent, outside))
+        assertFalse(MemberSwitchAuth.requiresPin(child, parent, inside))
+    }
+
+    @Test
     fun globalPolicyOverridesAnUnprotectedMember() {
         enableProtection(days = listOf(1))
 

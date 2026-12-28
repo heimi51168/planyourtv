@@ -237,6 +237,11 @@ internal fun QuizDictationQuestionPage(
         val pack = sequencePack ?: return@LaunchedEffect
         if (sequenceSelected) DictationSequenceSession.prepare(context, pack)
     }
+    // Memory fix: free the sequence SoundPool (278 decoded clips) when the dictation page
+    // leaves composition; re-entering prepares it again from the loader thread.
+    DisposableEffect(Unit) {
+        onDispose { DictationSequenceSession.release() }
+    }
     // The guzheng pack is a theme as well as a sound: when it is selected, the matching
     // landscape/portrait artwork sits behind the whole page; other sounds keep the normal
     // background. Null while the pack is absent or still loading, so the page never flashes

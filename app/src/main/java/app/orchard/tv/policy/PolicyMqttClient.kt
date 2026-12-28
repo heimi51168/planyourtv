@@ -14,7 +14,9 @@ import com.planyourtv.policy.PolicyVoiceCue
 import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.SessionStartResult
 import com.planyourtv.runtime.MqttCommandVerifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +73,14 @@ object PolicyMqttClient {
 
     @Volatile
     private var keyRefreshJob: Job? = null
+
+    // Leak fix: track the in-flight connect (and the pending reconnect) so disconnect() can
+    // cancel a credential fetch that would otherwise create and publish a new MqttAsyncClient
+    // after the disconnect ran.
+    @Volatile
+    private var connectJob: Job? = null
+    @Volatile
+    private var reconnectJob: Job? = null
 
     private var currentDeviceNo = ""
     private var commandTopic = ""
@@ -137,20 +147,31 @@ object PolicyMqttClient {
         responseTopic = topicPrefix + "response/device/" + deviceNo
         currentDeviceNo = deviceNo
         connecting.set(true)
-        scope.launch {
+        // Leak fix: the connect job is lazy so connectJob is assigned before it can run; a
+        // disconnect() can then reliably cancel it and close any client it created.
+        connectJob?.cancel()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val selfJob = coroutineContext[Job]
+            fun ownsConnection() = connectJob === selfJob
+            var client: MqttAsyncClient? = null
             try {
                 // Per-device account fetched over the ACTIVE v2 channel. Fail closed: never
                 // fall back to a shared build-time username/password.
                 val credentials = PolicyCloud.fetchMqttCredentials(deviceNo).getOrElse { error ->
-                    connecting.set(false)
+                    if (error is CancellationException) throw error
+                    if (ownsConnection()) connecting.set(false)
                     Log.w(TAG, "mqtt credentials unavailable; not connecting", error)
-                    scheduleReconnect(deviceNo)
+                    if (ownsConnection()) scheduleReconnect(deviceNo)
                     return@launch
                 }
-                val client = MqttAsyncClient(url, clientId, MemoryPersistence())
-                client.setCallback(object : MqttCallbackExtended {
+                // Leak fix: the fetch is a suspension point; disconnect() may have run during
+                // it. Do not create a client for a cancelled connection.
+                if (!ownsConnection() || !isActive) return@launch
+                val created = MqttAsyncClient(url, clientId, MemoryPersistence())
+                client = created
+                created.setCallback(object : MqttCallbackExtended {
                     override fun connectComplete(reconnect: Boolean, serverURI: String?) {
-                        if (clientRef.get() !== client) return
+                        if (clientRef.get() !== created) return
                         val state = PolicyRuntime.state.value
                         if (!PolicyRuntime.cloudActive.value || !state.bound || state.deviceNo != deviceNo) {
                             disconnect()
@@ -158,11 +179,11 @@ object PolicyMqttClient {
                         }
                         Log.i(TAG, "connected=$reconnect $serverURI")
                         subscribed.set(false)
-                        subscribeWhenReady(client, deviceNo)
+                        subscribeWhenReady(created, deviceNo)
                     }
 
                     override fun connectionLost(cause: Throwable?) {
-                        if (clientRef.get() !== client) return
+                        if (clientRef.get() !== created) return
                         subscribed.set(false)
                         Log.w(TAG, "connection lost", cause)
                         // Reconnect ourselves so a rotated credential or revoked account is
@@ -171,7 +192,7 @@ object PolicyMqttClient {
                     }
 
                     override fun messageArrived(topic: String?, message: MqttMessage?) {
-                        if (clientRef.get() !== client) return
+                        if (clientRef.get() !== created) return
                         val payload = message?.payload?.toString(Charsets.UTF_8) ?: return
                         // Topic suffix is the deviceNo; the full topic also carries the deployment prefix.
                         PolicyFlowTrace.event(
@@ -184,7 +205,21 @@ object PolicyMqttClient {
 
                     override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
                 })
-                clientRef.set(client)
+                // Leak fix: publish the client under the same lock disconnect() uses. If the
+                // connection is no longer current, close the client instead of abandoning it.
+                val published = synchronized(this@PolicyMqttClient) {
+                    if (!isActive || !ownsConnection() || currentDeviceNo != deviceNo) {
+                        false
+                    } else {
+                        clientRef.set(created)
+                        true
+                    }
+                }
+                if (!published) {
+                    client = null
+                    runCatching { created.close() }
+                    return@launch
+                }
 
                 val options = MqttConnectOptions().apply {
                     isAutomaticReconnect = false
@@ -205,24 +240,33 @@ object PolicyMqttClient {
                     userName = credentials.username
                     password = credentials.password.toCharArray()
                 }
-                client.connect(options, null, object : IMqttActionListener {
+                created.connect(options, null, object : IMqttActionListener {
                     override fun onSuccess(token: IMqttToken?) {
+                        if (clientRef.get() !== created) return
                         connecting.set(false)
                         Log.i(TAG, "connect requested: $clientId")
                     }
 
                     override fun onFailure(token: IMqttToken?, error: Throwable?) {
+                        if (clientRef.get() !== created) return
                         connecting.set(false)
                         Log.w(TAG, "connect failed: $clientId", error)
                         scheduleReconnect(deviceNo)
                     }
                 })
+            } catch (error: CancellationException) {
+                // Leak fix: close a client that was created but not handed to disconnect().
+                client?.let { c -> clientRef.compareAndSet(c, null); runCatching { c.close() } }
+                throw error
             } catch (error: Throwable) {
-                connecting.set(false)
+                client?.let { c -> clientRef.compareAndSet(c, null); runCatching { c.close() } }
+                if (ownsConnection()) connecting.set(false)
                 Log.w(TAG, "client setup failed", error)
-                scheduleReconnect(deviceNo)
+                if (ownsConnection()) scheduleReconnect(deviceNo)
             }
         }
+        connectJob = job
+        job.start()
     }
 
     /**
@@ -301,14 +345,23 @@ object PolicyMqttClient {
         }
     }
 
+    // Leak fix: at most one reconnect delay is pending; overlapping connectionLost / connect
+    // failures no longer stack independent delayed launch chains.
+    @Synchronized
     private fun scheduleReconnect(deviceNo: String) {
-        scope.launch {
-            delay(RECONNECT_MS)
-            val state = PolicyRuntime.state.value
-            if (PolicyRuntime.cloudActive.value && state.bound && state.deviceNo == deviceNo) {
-                ensureConnected(deviceNo)
+        if (reconnectJob?.isActive == true) return
+        val job = scope.launch {
+            try {
+                delay(RECONNECT_MS)
+                val state = PolicyRuntime.state.value
+                if (PolicyRuntime.cloudActive.value && state.bound && state.deviceNo == deviceNo) {
+                    ensureConnected(deviceNo)
+                }
+            } finally {
+                if (reconnectJob === coroutineContext[Job]) reconnectJob = null
             }
         }
+        reconnectJob = job
     }
 
     private fun onMessage(payload: String) {
@@ -975,6 +1028,10 @@ object PolicyMqttClient {
     private fun disconnect() {
         keyRefreshJob?.cancel()
         keyRefreshJob = null
+        // Leak fix: cancel an in-flight connect (e.g. waiting on credentials) so it cannot
+        // publish a client after this disconnect; currentDeviceNo/connecting are cleared first.
+        connectJob?.cancel()
+        connectJob = null
         subscribed.set(false)
         preparingSubscribe.set(false)
         currentDeviceNo = ""

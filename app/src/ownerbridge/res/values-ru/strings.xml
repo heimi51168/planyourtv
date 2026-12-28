@@ -1,0 +1,58 @@
+<resources>
+    <string name="ownerbridge_channel_name">Настройка владельца устройства</string>
+    <string name="ownerbridge_title">Настройка владельца устройства</string>
+    <string name="ownerbridge_stop">Остановить</string>
+    <string name="ownerbridge_waiting_shizuku">Ожидание Shizuku. Запустите Shizuku на компьютере через adb.</string>
+    <string name="ownerbridge_waiting_accounts">Ожидание удаления аккаунтов (на устройстве: %1$d). Настройка продолжится автоматически.</string>
+    <string name="ownerbridge_waiting_accounts_unknown">Ожидание удаления аккаунтов. Настройка продолжится автоматически.</string>
+    <string name="ownerbridge_waiting_users">Ожидание удаления дополнительных пользователей (пользователей: %1$d).</string>
+    <string name="ownerbridge_waiting_users_unknown">Ожидание удаления дополнительных пользователей.</string>
+    <string name="ownerbridge_owner_conflict">Другое приложение уже является владельцем устройства или профиля.</string>
+    <string name="ownerbridge_attempting">Настройка владельца устройства…</string>
+    <string name="ownerbridge_device_owner">Владелец устройства активен. Защита от удаления включена.</string>
+    <string name="ownerbridge_profile_owner">Владелец профиля активен. Защита от удаления включена.</string>
+    <string name="ownerbridge_failed">Не удалось настроить владельца устройства. Проверьте журнал и повторите попытку.</string>
+    <string name="ownerbridge_timeout">Настройка остановлена после долгого ожидания. Запустите её снова, когда будете готовы.</string>
+    <string name="ownerbridge_stopped">Настройка остановлена.</string>
+    <string name="ownerbridge_common_title">Разрешения Shizuku</string>
+    <string name="ownerbridge_common_running">Выдача общих разрешений…</string>
+
+    <string name="ownerbridge_log_started">Автоматическая настройка владельца запущена</string>
+    <string name="ownerbridge_log_accounts">Найдено аккаунтов: %1$d: %2$s</string>
+    <string name="ownerbridge_log_own_removed">Удалено %1$d служебных аккаунтов приложения</string>
+    <string name="ownerbridge_log_own_remove_failed">Не удалось удалить служебный аккаунт приложения: %1$s</string>
+    <string name="ownerbridge_log_read_failed">Не удалось прочитать %1$s</string>
+    <string name="ownerbridge_log_parse_failed">Не удалось разобрать вывод %1$s</string>
+    <string name="ownerbridge_log_owner_conflict_detail">Уже есть другой владелец: %1$s</string>
+    <string name="ownerbridge_log_attempt_do">Выполняется dpm set-device-owner (%1$s)</string>
+    <string name="ownerbridge_log_attempt_po">Выполняется dpm set-profile-owner (%1$s)</string>
+    <string name="ownerbridge_log_owner_attempts_failed">Не удалось настроить ни владельца устройства, ни владельца профиля</string>
+    <string name="ownerbridge_log_device_owner_attempt_failed">Не удалось настроить владельца устройства</string>
+    <string name="ownerbridge_log_clear_legacy_role">Обнаружен прежний владелец профиля или администратор устройства (%1$s); выполняется очистка</string>
+    <string name="ownerbridge_log_clear_legacy_role_failed">Не удалось очистить прежнего владельца профиля или администратора устройства: %1$s</string>
+    <string name="ownerbridge_log_command">%1$s код возврата %2$d: %3$s</string>
+    <string name="ownerbridge_log_no_output">(нет вывода)</string>
+
+    <string name="ownerbridge_log_common_not_ready">Shizuku не готов; общие разрешения не выданы</string>
+    <string name="ownerbridge_log_common_manifest_failed">Не удалось прочитать объявленные разрешения приложения; общие разрешения не выданы</string>
+    <string name="ownerbridge_log_common_done">Общие разрешения: успешно %1$d, ошибок %2$d</string>
+    <string name="ownerbridge_log_common_failed">%1$s: ошибка — %2$s</string>
+    <string name="ownerbridge_log_common_optional">Система отклонила дополнительные пункты: %1$s</string>
+    <string name="ownerbridge_log_route_manual">%1$s: требуется ручная настройка (%2$s): %3$s</string>
+
+    <string name="ownerbridge_log_static_ip_applied">IP-адрес в локальной сети закреплён: %1$s</string>
+    <string name="ownerbridge_log_static_ip_skipped">Wi-Fi не подключён; IP-адрес в локальной сети не закреплён</string>
+    <string name="ownerbridge_log_static_ip_unsupported">Эта версия Android не поддерживает закрепление IP-адреса в локальной сети; пропущено</string>
+    <string name="ownerbridge_log_static_ip_failed">Не удалось закрепить IP-адрес в локальной сети; повторите попытку позже</string>
+
+    <string name="ownerbridge_removing_app">Удаление приложения, которому принадлежит блокирующий аккаунт…</string>
+    <string name="ownerbridge_log_account_guidance">Если системные настройки не показывают этот аккаунт, удалите соответствующее приложение на странице выше.</string>
+    <string name="ownerbridge_log_remove_app">Удаление %1$s (%2$s)</string>
+    <string name="ownerbridge_log_remove_success">Приложение %1$s удалено; проверяем аккаунты снова.</string>
+    <string name="ownerbridge_log_remove_failed">Не удалось удалить %1$s; проверьте вывод команды или повторите попытку.</string>
+    <string name="ownerbridge_log_remove_refused">Удаление %1$s отклонено: его нет в списке блокирующих аккаунтов.</string>
+    <string name="ownerbridge_log_restore_app">Восстановление %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_success">Восстановлено %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_failed">Не удалось восстановить %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_unavailable">Встроенный помощник ADB не запущен; ранее удалённые приложения не удалось восстановить</string>
+</resources>

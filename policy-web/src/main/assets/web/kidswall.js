@@ -55,6 +55,7 @@
   /** Parent-center media routes → the action names this service's api/action accepts. */
   const ACTIONS = {
     "/api/parent/media/refresh": "REFRESH_MEDIA",
+    "/api/parent/media/bing/refresh": "REFRESH_BING",
     "/api/parent/media/download": "DOWNLOAD_MEDIA",
     "/api/parent/media/cancel": "CANCEL_MEDIA",
     "/api/parent/media/delete": "DELETE_MEDIA",

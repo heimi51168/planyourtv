@@ -38,6 +38,23 @@ val tvApiBase = (project.findProperty("tvApiBase") as String?)
     ?.takeIf { it.isNotBlank() }
     ?: ""
 
+// Build environment guard. Only dev/preview builds may re-open already granted permissions
+// from the status page (for Shizuku/reset debugging); pro and public/GitHub releases use the
+// same strict rule and must not let a parent accidentally revoke a granted permission.
+// tools/build.sh passes -PtvBuildMode=<dev|preview|pro>; direct Gradle builds default to dev
+// for plain-HTTP API bases and strict pro otherwise (the public source snapshot verify build).
+val tvBuildMode = (project.findProperty("tvBuildMode") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: when {
+        tvApiBase.startsWith("http://") -> "dev"
+        else -> "pro"
+    }
+require(tvBuildMode in setOf("dev", "preview", "pro")) {
+    "tvBuildMode must be dev, preview or pro (got '$tvBuildMode')"
+}
+val allowGrantedPermissionJump = tvBuildMode == "dev" || tvBuildMode == "preview"
+
 // The question-bank port. The shipped deployment serves QB on 8091 next to the API host; a
 // development stack that maps QB to another local port overrides it with -PtvQbPort. Only
 // the port is build-time state; the host always comes from TV_API_BASE so an APK cannot
@@ -211,12 +228,12 @@ android {
         // Android 5.0. Compose 1.10 and later need 6.0, so the Compose BOM below stays on 1.9.
         minSdk = 21
         targetSdk = 34
-        // Product version: Aerial's version stays the prefix (2.22 / 174 -> 2.22.000 / 174000).
+        // Product version: Aerial's version stays the prefix (2.34 / 195 -> 2.34.000 / 195000).
         // On every upstream merge update these two from the Aerial tag and reset the revision to 0.
         // Raise productRevision for each product release; never reuse or decrease it.
-        val aerialVersionName = "2.22"
-        val aerialVersionCode = 174
-        val productRevision = 9
+        val aerialVersionName = "2.34"
+        val aerialVersionCode = 195
+        val productRevision = 0
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"
@@ -248,6 +265,12 @@ android {
         buildConfigField("String", "TV_MQTT_TOPIC_PREFIX", buildConfigString(tvMqttTopicPrefix))
         buildConfigField("String", "TV_MQTT_CLIENT_PREFIX", buildConfigString(tvMqttClientPrefix))
         buildConfigField("boolean", "OFFICIAL_BUILD", tvOfficialBuild.toString())
+        buildConfigField("String", "TV_BUILD_MODE", buildConfigString(tvBuildMode))
+        buildConfigField(
+            "boolean",
+            "ALLOW_GRANTED_PERMISSION_JUMP",
+            allowGrantedPermissionJump.toString(),
+        )
         buildConfigField("String", "APP_RECORD_NUMBER", buildConfigString(tvAppRecordNumber))
         // PHONE-SEAM: the phone flavor reuses the TV Compose UI under a separate identity; every
         // TV path must keep the exact behaviour it has when this is false.
@@ -277,6 +300,12 @@ android {
             dimension = "home"
             applicationId = "com.planyourtv.phone"
             buildConfigField("boolean", "PHONE_SHELL", "true")
+            // The embedded Shizuku payload and dictation theme keep the phone release close to
+            // the 20 MiB APK budget; x86/x86_64 only carry libmmkv and are not supported by the
+            // owner bridge (32/64-bit ARM launchers). Ship the ARM ABIs phone/tablet need.
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
             // QsTileGuard must read Settings.Secure.sysui_qs_tiles to remove only the vendor
             // super-power-save tile while preserving every other tile. Android 14 annotates that
             // key @Readable(maxTargetSdk = 33) and SettingsProvider rejects callers targeting
@@ -291,6 +320,47 @@ android {
     sourceSets.getByName("debug").res.srcDir("src/devCleartext/res")
     if (tvApiBase.startsWith("http://")) {
         sourceSets.getByName("release").res.srcDir("src/devCleartext/res")
+    }
+
+    // Owner bridge: embedded Shizuku integration for the TV and phone builds. The TV page and
+    // the phone page share the same automatic owner setup, so the standard TV build carries the
+    // bridge too (guard already did). The binary assets are committed under
+    // app/ownerbridge-assets/ (Apache 2.0 third-party notice next to the shared assets) and are
+    // published with the public source; tools/prepare_ownerbridge_assets.sh regenerates them
+    // when the upstream Shizuku version is rotated.
+    val ownerbridgeAssets = rootProject.file("app/ownerbridge-assets/shared/assets")
+    if (!ownerbridgeAssets.isDirectory) {
+        throw GradleException(
+            "ownerbridge: committed Shizuku assets are missing at $ownerbridgeAssets; " +
+                "restore app/ownerbridge-assets/ (or regenerate with " +
+                "tools/prepare_ownerbridge_assets.sh) — refusing to build an APK without " +
+                "the owner bridge payload",
+        )
+    }
+    // Every flavor carries the phone/TV owner bridge for 32-bit and 64-bit devices. Refuse to
+    // build when one architecture lost its launcher: a missing armeabi-v7a daemonizer only
+    // showed up at runtime on 32-bit TVs/phones.
+    val shizukuAssets = File(ownerbridgeAssets, "shizuku")
+    val missingShizuku = listOf("shizuku_manager.apk", "daemonizer", "daemonizer.armeabi-v7a")
+        .filterNot { File(shizukuAssets, it).isFile }
+    if (missingShizuku.isNotEmpty()) {
+        throw GradleException(
+            "ownerbridge: missing Shizuku assets $missingShizuku under $shizukuAssets; " +
+                "run tools/build_daemonizer_armv7.sh for the 32-bit launcher — refusing to " +
+                "build an APK without 32/64-bit Shizuku support",
+        )
+    }
+    for (flavor in listOf("standard", "guard")) {
+        sourceSets.getByName(flavor).apply {
+            java.srcDir("src/ownerbridge/java")
+            res.srcDir("src/ownerbridge/res")
+            assets.srcDirs(ownerbridgeAssets, rootProject.file("app/ownerbridge-assets/tv/assets"))
+        }
+    }
+    sourceSets.getByName("phone").apply {
+        java.srcDir("src/ownerbridge/java")
+        res.srcDir("src/ownerbridge/res")
+        assets.srcDirs(ownerbridgeAssets, rootProject.file("app/ownerbridge-assets/phone/assets"))
     }
 
     // The TVs only accept updates signed with the key Aerial was first installed with. That key
@@ -309,37 +379,39 @@ android {
         }
     }
 
-    // PHONE-SEAM: the phone shell has its own release identity (feasibility §3.8): a leaked TV
-    // key must not make phone upgrades untrusted, and vice versa. The official material is
-    // committed to this private repo under signing/phone/ and restored into local/ by
-    // tools/restore_phone_signing.sh (build_local_network.sh does it automatically for the phone
-    // flavor). Without local/phone-signing.properties the phone release falls back to the debug
-    // key and must not be distributed; build_local_network.sh rejects that in pro. The
-    // providers.fileContents() read keeps the configuration cache honest when the file appears
-    // or changes in a warm remote workspace. Only the phone flavor is switched; standard and
-    // guard keep the aerial/debug release key above. The override is applied per variant in
-    // androidComponents (onVariants): the release build type pins aerial/debug, and a
-    // flavor-level signingConfig loses to the build type, so only ApplicationVariant
-    // .signingConfig.setConfig() actually swaps the key for phoneRelease.
-    val phoneSigningFile = providers.fileContents(
-        rootProject.layout.projectDirectory.file("local/phone-signing.properties"),
+    // PHONE-SEAM: the phone flavor is signed with the public AOSP testkey for every build mode
+    // (dev/preview/pro), including builds from the public source snapshot: the project is open
+    // source and not distributed through app stores, and ColorOS/OnePlus only grants Device Owner
+    // to certificates on its built-in signature whitelist, which includes this testkey
+    // (certificate MD5 e89b158e4bcf988ebd09eb83f5378e87, SHA-256
+    // a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc). The material lives
+    // under app/signing/ in the source tree so official and community phone builds share one
+    // signature. There is no fallback to a local key: a missing testkey fails the phone build.
+    // The providers.fileContents() reads keep the configuration cache honest when the files
+    // change. Only the phone flavor is switched; standard and guard keep the aerial/debug release
+    // key above. The override is applied per variant in androidComponents (onVariants): the
+    // release build type pins aerial/debug, and a flavor-level signingConfig loses to the build
+    // type, so only ApplicationVariant.signingConfig.setConfig() actually swaps the key for
+    // phoneRelease.
+    val phoneTestSigningFile = providers.fileContents(
+        rootProject.layout.projectDirectory.file("app/signing/aosp-testkey.properties"),
     ).asText
-    val phoneSigningValues = Properties().apply {
-        runCatching { phoneSigningFile.orNull?.let { load(StringReader(it)) } }
+    val phoneTestSigningValues = Properties().apply {
+        runCatching { phoneTestSigningFile.orNull?.let { load(StringReader(it)) } }
     }
-    val phoneSigningStore = phoneSigningValues.getProperty("storeFile")
+    val phoneTestSigningStore = phoneTestSigningValues.getProperty("storeFile")
     signingConfigs {
-        if (phoneSigningStore != null) {
-            create("phone") {
-                storeFile = rootProject.file("local/$phoneSigningStore")
-                storePassword = phoneSigningValues.getProperty("storePassword")
-                keyAlias = phoneSigningValues.getProperty("keyAlias")
-                keyPassword = phoneSigningValues.getProperty("keyPassword")
+        if (phoneTestSigningStore != null) {
+            create("phoneTest") {
+                storeFile = rootProject.file("app/signing/$phoneTestSigningStore")
+                storePassword = phoneTestSigningValues.getProperty("storePassword")
+                keyAlias = phoneTestSigningValues.getProperty("keyAlias")
+                keyPassword = phoneTestSigningValues.getProperty("keyPassword")
             }
         }
     }
     // Kept as documentation of intent; the effective override happens in onVariants below.
-    signingConfigs.findByName("phone")?.let {
+    signingConfigs.findByName("phoneTest")?.let {
         productFlavors.getByName("phone").signingConfig = it
     }
 
@@ -389,6 +461,13 @@ dependencies {
     implementation(project(":policy-web"))
     // MQTT command channel for early-stop/cancel; config and usage stay on HTTP.
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+    // Owner bridge (TV and phone): Shizuku client and binder provider.
+    add("standardImplementation", "dev.rikka.shizuku:api:13.1.5")
+    add("standardImplementation", "dev.rikka.shizuku:provider:13.1.5")
+    add("phoneImplementation", "dev.rikka.shizuku:api:13.1.5")
+    add("phoneImplementation", "dev.rikka.shizuku:provider:13.1.5")
+    add("guardImplementation", "dev.rikka.shizuku:api:13.1.5")
+    add("guardImplementation", "dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")
     // Android's org.json is a stub on the JVM unit-test classpath. The phone vendor catalog
@@ -469,9 +548,11 @@ androidComponents {
         // supported variant API for overriding the key per variant; standard/guard are
         // untouched and keep the TV key.
         if (variant.flavorName == "phone") {
-            android.signingConfigs.findByName("phone")?.let { config ->
-                variant.signingConfig.setConfig(config)
-            }
+            val config = android.signingConfigs.findByName("phoneTest")
+                ?: throw GradleException(
+                    "phone release signing config is missing: app/signing/aosp-testkey.properties/.jks",
+                )
+            variant.signingConfig.setConfig(config)
         }
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val task = tasks.register<DexMetadataAssets>("${variant.name}DexMetadataAssets") {

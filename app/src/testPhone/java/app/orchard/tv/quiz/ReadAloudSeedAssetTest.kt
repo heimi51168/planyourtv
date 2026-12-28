@@ -29,7 +29,7 @@ class ReadAloudSeedAssetTest {
             .use { it.readText() }
         val root = JSONObject(raw)
         val items = root.getJSONArray("items")
-        assertEquals(1376, items.length())
+        assertEquals(1113, items.length())
 
         val ids = HashSet<String>(items.length())
         var words = 0
@@ -85,14 +85,14 @@ class ReadAloudSeedAssetTest {
                 )
             }
         }
-        assertEquals(893, words)
-        assertEquals(126, phrases)
-        assertEquals(357, sentences)
+        assertEquals(876, words)
+        assertEquals(99, phrases)
+        assertEquals(138, sentences)
 
         val counts = root.getJSONObject("counts")
-        assertEquals(1376, counts.getInt("total"))
-        assertEquals(893, counts.getInt("word"))
-        assertEquals(126, counts.getInt("phrase"))
-        assertEquals(357, counts.getInt("sentence"))
+        assertEquals(1113, counts.getInt("total"))
+        assertEquals(876, counts.getInt("word"))
+        assertEquals(99, counts.getInt("phrase"))
+        assertEquals(138, counts.getInt("sentence"))
     }
 }

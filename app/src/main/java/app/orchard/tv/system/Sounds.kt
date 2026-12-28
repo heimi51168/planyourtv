@@ -6,8 +6,12 @@ import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.view.KeyEvent
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.UiSounds
@@ -28,6 +32,7 @@ import app.orchard.tv.settings.UiSounds
 object Sounds {
     private var audio: AudioManager? = null
     private var app: Context? = null
+    private var vibrator: Vibrator? = null
     private var pool: SoundPool? = null
     private var move = 0
     private var select = 0
@@ -40,16 +45,32 @@ object Sounds {
     fun init(context: Context) {
         if (audio == null) audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (app == null) app = context.applicationContext
+        // The phone shell has no interface sounds: only the explicit long-press and navigation
+        // bar haptics vibrate (see pressHaptic); ordinary controls stay silent.
+        if (ProductTraits.isPhone) {
+            if (vibrator == null) vibrator = systemVibrator(context)
+            return
+        }
         prepare()
     }
 
+    private fun systemVibrator(context: Context): Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+
     /** Loads Aerial's own set ahead of the first press when it is the one chosen; loading takes a moment. */
     fun prepare() {
+        if (ProductTraits.isPhone) return
         if (AerialSettings.uiSounds == UiSounds.Aerial) ownPool()
     }
 
     /** Aerial's own set, loaded the first time it is needed. */
     private fun ownPool(): SoundPool? {
+        if (ProductTraits.isPhone) return null
         pool?.let { return it }
         val context = app ?: return null
         val attrs = AudioAttributes.Builder()
@@ -117,6 +138,8 @@ object Sounds {
     }
 
     private fun play(effect: Int, kind: Kind) {
+        // Phone controls are silent and have no per-click vibration: only pressHaptic vibrates.
+        if (ProductTraits.isPhone) return
         when (AerialSettings.uiSounds) {
             UiSounds.Off -> Unit
             UiSounds.Tv -> playTvEffect(effect)
@@ -129,6 +152,44 @@ object Sounds {
                     Kind.Limit -> limit to 0.9f
                 }
                 if (id != 0) p.play(id, volume, volume, 1, 0, 1f)
+            }
+        }
+    }
+
+    /**
+     * PHONE-SEAM: the phone's explicit haptic cue (no audio ever plays on the phone shell). Used
+     * only for picking up an icon with a long press and the three redrawn navigation bar keys;
+     * ordinary taps, panels and password keys stay silent.
+     */
+    fun pressHaptic() {
+        if (ProductTraits.isPhone) vibrate(Kind.Select)
+    }
+
+    /**
+     * PHONE-SEAM: short haptic cues on the phone shell: a crisp click on select / back, a bump
+     * at a limit and a light tick on slider moves.
+     */
+    private fun vibrate(kind: Kind) {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        val ms = when (kind) {
+            Kind.Select, Kind.Back -> 18L
+            Kind.Limit -> 30L
+            Kind.Move -> 8L
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val effect = when (kind) {
+                    Kind.Select -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+                    Kind.Limit -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
+                    else -> VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+                }
+                v.vibrate(effect)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(ms)
             }
         }
     }

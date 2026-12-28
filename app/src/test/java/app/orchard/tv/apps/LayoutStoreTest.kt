@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -303,6 +304,59 @@ class LayoutStoreTest {
         assertEquals(true, s.moveOutOfFolder("test.b", "test.d"))
         assertEquals(listOf("test.a", FOLDER_KEY_PREFIX + id, "test.b", "test.d"), s.home())
         assertEquals(listOf("test.c"), s.folders().single().apps)
+    }
+
+    @Test fun phoneDefaultOrderLeadsTheFirstRun() {
+        val s = LayoutStore(
+            context,
+            dissolveLoneFolder = true,
+            defaultOrder = listOf("test.c", "test.a"),
+        )
+        assertEquals(listOf("test.c", "test.a", "test.b", "test.d"), s.home())
+    }
+
+    @Test fun aListedAppInstalledLaterTakesItsDefaultSlot() {
+        val garden = app("com.uxb.garden", "优小贝果园")
+        val s = LayoutStore(
+            context,
+            dissolveLoneFolder = true,
+            defaultOrder = listOf("test.a", garden.key),
+        )
+        assertEquals(listOf("test.a", "test.b", "test.c", "test.d"), s.home())
+        // The orchard app arrives after remote-management binding: it takes the slot after the
+        // listed apps already on Home, ahead of the rest, without moving the saved order after it.
+        assertEquals(
+            listOf("test.a", garden.key, "test.b", "test.c", "test.d"),
+            s.home(installed + garden),
+        )
+    }
+
+    @Test fun aSavedOrderIsNotRewrittenByTheDefaultOrder() {
+        LayoutStore(context, dissolveLoneFolder = true).also { it.home() }
+        val s = LayoutStore(
+            context,
+            dissolveLoneFolder = true,
+            defaultOrder = listOf("test.d", "test.c"),
+        )
+        assertEquals(listOf("test.a", "test.b", "test.c", "test.d"), s.home())
+    }
+
+    @Test fun userMovesOutliveTheDefaultOrder() {
+        val s = LayoutStore(
+            context,
+            dissolveLoneFolder = true,
+            defaultOrder = listOf("test.d", "test.a"),
+        ).also { it.home() }
+        assertTrue(s.home() == listOf("test.d", "test.a", "test.b", "test.c"))
+        s.move("test.b", "test.d")
+        assertEquals(
+            listOf("test.b", "test.d", "test.a", "test.c"),
+            LayoutStore(
+                context,
+                dissolveLoneFolder = true,
+                defaultOrder = listOf("test.d", "test.a"),
+            ).home(),
+        )
     }
 
     @Test fun firstRunPutsStreamingFirstAndSettingsLast() {

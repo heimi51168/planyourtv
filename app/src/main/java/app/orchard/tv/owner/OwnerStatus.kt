@@ -8,20 +8,23 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
 import app.orchard.tv.MainActivity
+import app.orchard.tv.ProductTraits
 
 /**
  * Reads and changes the optional device-owner state.
  *
- * Device owner is the only mode that can stop a normal uninstall on both phones and TVs. A
- * profile owner (what Shizuku-style setup gives an app on some phones) can block uninstall of
- * this app too, while device admin alone cannot. The UI shows the exact level rather than
- * treating every admin as "protected".
+ * Device owner is the only mode that can suspend other apps and stop a normal uninstall on
+ * phones, so the phone UI recognizes only Device Owner. Profile owner (what Shizuku-style setup
+ * can leave on some phones) and device admin remain in [Level] for cleanup compatibility and
+ * for the TV flows, which keep their existing exact-level UI.
  */
 object OwnerStatus {
     private const val TAG = "OwnerStatus"
+    private const val CLEAR_OWNER_VERIFY_MS = 3_000L
 
     enum class Level { NONE, ADMIN, PROFILE_OWNER, DEVICE_OWNER }
 
@@ -36,6 +39,8 @@ object OwnerStatus {
         val uninstallBlocked: Boolean,
         val homeDefault: Boolean,
         val revivalSuspended: Boolean,
+        /** True when no_safe_boot is set by our owner role; null when it cannot be read. */
+        val safeBootBlocked: Boolean?,
     )
 
     fun component(context: Context): ComponentName = ComponentName(context, OwnerAdminReceiver::class.java)
@@ -73,7 +78,72 @@ object OwnerStatus {
             uninstallBlocked = blocked,
             homeDefault = homeDefaultIsSelf(context),
             revivalSuspended = OwnerAccounts.isRevivalSuspended(context),
+            safeBootBlocked = when (level) {
+                Level.DEVICE_OWNER, Level.PROFILE_OWNER ->
+                    readRestriction(dpm, own, UserManager.DISALLOW_SAFE_BOOT)
+                Level.ADMIN, Level.NONE -> null
+            },
         )
+    }
+
+    /**
+     * Whether the owner role currently blocks booting into safe mode.
+     *
+     * Safe mode disables third-party apps, which would bypass uninstall protection. The
+     * restriction is the standard platform `no_safe_boot` owner restriction, so every vendor
+     * uses the same DPM call; a vendor that ignores it shows up as false after read-back.
+     * Null means the role is absent or the restriction cannot be read on this Android version.
+     */
+    fun safeBootBlocked(context: Context): Boolean? {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val own = component(context)
+        return when (level(context)) {
+            Level.DEVICE_OWNER, Level.PROFILE_OWNER ->
+                readRestriction(dpm, own, UserManager.DISALLOW_SAFE_BOOT)
+            Level.ADMIN, Level.NONE -> null
+        }
+    }
+
+    /**
+     * Adds or clears the owner `no_safe_boot` restriction and verifies the system read-back.
+     *
+     * Safe boot is device-wide, so only a device owner may set it; a profile owner's refusal
+     * is not hidden as success. A mismatch throws so the caller logs the real outcome instead
+     * of showing a green state that the system did not accept.
+     */
+    fun setSafeBootBlocked(context: Context, blocked: Boolean) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val own = component(context)
+        val level = level(context)
+        if (level != Level.DEVICE_OWNER) {
+            throw IllegalStateException("Blocking safe boot requires device owner (level=$level)")
+        }
+        if (blocked) {
+            dpm.addUserRestriction(own, UserManager.DISALLOW_SAFE_BOOT)
+        } else {
+            dpm.clearUserRestriction(own, UserManager.DISALLOW_SAFE_BOOT)
+        }
+        val actual = readRestriction(dpm, own, UserManager.DISALLOW_SAFE_BOOT)
+        if (actual != blocked) {
+            throw IllegalStateException(
+                "Safe boot restriction did not change: wanted=$blocked actual=$actual",
+            )
+        }
+        Log.i(TAG, "safe boot restriction blocked=$actual")
+    }
+
+    private fun readRestriction(
+        dpm: DevicePolicyManager,
+        admin: ComponentName,
+        key: String,
+    ): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
+        return try {
+            dpm.getUserRestrictions(admin)?.getBoolean(key, false)
+        } catch (t: Throwable) {
+            Log.w(TAG, "could not read owner restriction $key", t)
+            null
+        }
     }
 
     /**
@@ -168,9 +238,36 @@ object OwnerStatus {
         val pkg = context.packageName
         val initial = level(context)
         Log.i(TAG, "clearOwner start: level=$initial adminActive=${dpm.isAdminActive(own)}")
-        if (initial == Level.NONE) return
+        if (initial == Level.NONE) {
+            OwnerBridgeStatus.clearDebugClosePrompt(context)
+            return
+        }
 
+        // Restriction cleanup is best-effort, matching the phone guardian's safe
+        // uninstall flow: a profile owner cannot clear no_user_switch, and that
+        // expected refusal must not turn a successful owner exit into a failure.
+        val warnings = mutableListOf<Throwable>()
+        // These are role-removal errors; they only matter if a role survives the
+        // short verification window below.
         val failures = mutableListOf<Throwable>()
+
+        // 0. Phone only: put the status bar back while the owner role can still do it. The DPM
+        //    disable record is keyed to this admin; some firmware leaves it behind after the owner
+        //    is gone, and with no owner left no app (or shell) can clear it. Do this before any
+        //    uninstall blocking is lifted so the exit can still be retried if it fails. A TV
+        //    never runs the shade policy (it has no quick-settings shade), so its exit is
+        //    unchanged.
+        if (ProductTraits.isPhone && initial == Level.DEVICE_OWNER &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+        ) {
+            try {
+                dpm.setStatusBarDisabled(own, false)
+                Log.i(TAG, "status bar re-enabled before owner exit")
+            } catch (t: Throwable) {
+                warnings += t
+                Log.w(TAG, "failed to re-enable the status bar before owner exit", t)
+            }
+        }
 
         // 1. Lift uninstall blocking while the owner role is still valid.
         if (initial == Level.DEVICE_OWNER || initial == Level.PROFILE_OWNER) {
@@ -180,21 +277,21 @@ object OwnerStatus {
                     Log.i(TAG, "uninstall blocking lifted")
                 }
             } catch (t: Throwable) {
-                failures += t
-                Log.e(TAG, "failed to lift uninstall blocking", t)
+                warnings += t
+                Log.w(TAG, "failed to lift uninstall blocking; owner removal will still be attempted", t)
             }
         }
 
         // 2. Clear restrictions we may have applied while the admin can still change them.
         //    Clearing them after the owner role is gone would fail.
         if (dpm.isAdminActive(own)) {
-            clearUserRestriction(dpm, own, UserManager.DISALLOW_SAFE_BOOT, failures)
-            clearUserRestriction(dpm, own, UserManager.DISALLOW_ADD_USER, failures)
+            clearUserRestriction(dpm, own, UserManager.DISALLOW_SAFE_BOOT, warnings)
+            clearUserRestriction(dpm, own, UserManager.DISALLOW_ADD_USER, warnings)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                clearUserRestriction(dpm, own, UserManager.DISALLOW_USER_SWITCH, failures)
-                clearUserRestriction(dpm, own, UserManager.DISALLOW_DEBUGGING_FEATURES, failures)
-                clearUserRestriction(dpm, own, UserManager.DISALLOW_CONFIG_DATE_TIME, failures)
-                clearUserRestriction(dpm, own, UserManager.DISALLOW_INSTALL_APPS, failures)
+                clearUserRestriction(dpm, own, UserManager.DISALLOW_USER_SWITCH, warnings)
+                clearUserRestriction(dpm, own, UserManager.DISALLOW_DEBUGGING_FEATURES, warnings)
+                clearUserRestriction(dpm, own, UserManager.DISALLOW_CONFIG_DATE_TIME, warnings)
+                clearUserRestriction(dpm, own, UserManager.DISALLOW_INSTALL_APPS, warnings)
             }
         }
 
@@ -228,37 +325,78 @@ object OwnerStatus {
         }
 
         // 5. Device admin. An owner must stay an active admin, so removeActiveAdmin returns
-        //    without doing anything while the owner role is still there; verify instead of
-        //    logging success unconditionally.
+        //    without doing anything while the owner role is still there. The system also
+        //    removes the admin asynchronously after clearProfileOwner; verify by polling
+        //    instead of failing on the first immediate read.
         if (dpm.isAdminActive(own)) {
             try {
                 dpm.removeActiveAdmin(own)
-                if (dpm.isAdminActive(own)) {
-                    Log.w(TAG, "device admin still active; owners keep their admin role")
-                } else {
-                    Log.i(TAG, "device admin removed")
-                }
+                Log.i(TAG, "removeActiveAdmin requested")
             } catch (t: Throwable) {
                 failures += t
                 Log.e(TAG, "removeActiveAdmin failed", t)
             }
         }
 
-        // 6. Verify: a remaining role must surface instead of looking like success.
-        val remaining = level(context)
-        Log.i(TAG, "clearOwner end: level=$remaining failures=${failures.size}")
+        // 6. Verify by polling. The role transition is asynchronous on some firmware;
+        //    the immediate read after removeActiveAdmin may still show ADMIN.
+        var remaining = level(context)
+        val deadline = SystemClock.elapsedRealtime() + CLEAR_OWNER_VERIFY_MS
+        while (remaining != Level.NONE && SystemClock.elapsedRealtime() < deadline) {
+            when (remaining) {
+                Level.DEVICE_OWNER -> runCatching { dpm.clearDeviceOwnerApp(pkg) }
+                    .onFailure {
+                        failures += it
+                        Log.e(TAG, "clearDeviceOwnerApp retry failed", it)
+                    }
+                Level.PROFILE_OWNER -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    runCatching { dpm.clearProfileOwner(own) }
+                        .onFailure {
+                            failures += it
+                            Log.e(TAG, "clearProfileOwner retry failed", it)
+                        }
+                }
+                Level.ADMIN -> runCatching { dpm.removeActiveAdmin(own) }
+                    .onFailure {
+                        failures += it
+                        Log.e(TAG, "removeActiveAdmin retry failed", it)
+                    }
+                Level.NONE -> Unit
+            }
+            try {
+                Thread.sleep(200)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+            remaining = level(context)
+        }
+
+        Log.i(
+            TAG,
+            "clearOwner end: level=$remaining warnings=${warnings.size} failures=${failures.size}",
+        )
         if (remaining != Level.NONE) {
             val error = IllegalStateException("Super control is still active: $remaining")
             failures.forEach(error::addSuppressed)
+            warnings.forEach(error::addSuppressed)
             throw error
         }
+        if (warnings.isNotEmpty() || failures.isNotEmpty()) {
+            Log.w(
+                TAG,
+                "clearOwner succeeded with ${warnings.size} warnings and " +
+                    "${failures.size} retried role errors",
+            )
+        }
+        OwnerBridgeStatus.clearDebugClosePrompt(context)
     }
 
     private fun clearUserRestriction(
         dpm: DevicePolicyManager,
         admin: ComponentName,
         restriction: String,
-        failures: MutableList<Throwable>,
+        warnings: MutableList<Throwable>,
     ) {
         try {
             // Removing a restriction that was never set is a no-op; no pre-check so this
@@ -266,8 +404,8 @@ object OwnerStatus {
             dpm.clearUserRestriction(admin, restriction)
             Log.i(TAG, "cleared user restriction $restriction")
         } catch (t: Throwable) {
-            failures += t
-            Log.e(TAG, "failed to clear user restriction $restriction", t)
+            warnings += t
+            Log.w(TAG, "could not clear user restriction $restriction; continuing", t)
         }
     }
 }

@@ -1,5 +1,8 @@
 package app.orchard.tv.phone.compat
 
+import com.planyourtv.policy.GuardStatus
+import com.planyourtv.policy.PolicyMode
+import com.planyourtv.policy.PolicyUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +52,157 @@ class QsTileGuardTest {
     fun stripReturnsNullWhenNothingMatches() {
         assertNull(QsTileGuard.strip("wifi,bt,powersave,battery"))
         assertNull(QsTileGuard.strip("default"))
+    }
+
+    @Test
+    fun allowlistKeepsOnlyRequestedTiles() {
+        val value =
+            "wifi,bt,cell,flashlight,location,airplane,rotation,autoscreentemperature," +
+                "custom(com.microsoft.appmanager/.quicksettings.WindowsLinkTileService)," +
+                "custom(com.oplus.linker/.synergy.service.SynergyTileService)," +
+                "custom(com.oplus.eyeprotect/.services.EyeProtectTileService)," +
+                "battery,darkmode,screenshot," +
+                "custom(com.oplus.screenrecorder/.floatwindow.services.QuickPanelService)," +
+                "hotspot,dnd,custom(com.coloros.oshare/.OshareTileService)," +
+                "custom(com.oplus.linker/.synergy.service.TVTileService),nfc," +
+                "custom(com.coloros.sharescreen/.service.ShareScreenTileService)"
+        assertEquals(
+            "wifi,bt,cell,flashlight,location,airplane,rotation,screenshot," +
+                "custom(com.oplus.screenrecorder/.floatwindow.services.QuickPanelService)",
+            QsTileGuard.filterAllowed(value),
+        )
+    }
+
+    @Test
+    fun allowlistAcceptsAliasesAndSliderTiles() {
+        for (token in listOf(
+            "wifi", "bt", "bluetooth", "cell", "mobile", "mobile_data", "cellular", "flashlight",
+            "location", "airplane", "airplane_mode", "rotation", "rotate", "screenshot",
+            "brightness", "sound", "volume", "volume_panel", "vibrate", "vibrate_mode",
+        )) {
+            assertTrue(token, QsTileGuard.isAllowedToken(token))
+        }
+        assertTrue(
+            QsTileGuard.isAllowedToken(
+                "custom(com.oplus.screenrecorder/.floatwindow.services.QuickPanelService)",
+            ),
+        )
+        assertTrue(
+            QsTileGuard.isAllowedToken(
+                "custom(com.coloros.screenrecorder/.RecorderTileService)",
+            ),
+        )
+    }
+
+    @Test
+    fun allowlistRejectsEverythingElse() {
+        for (token in listOf(
+            "hotspot", "battery", "battery_saver", "darkmode", "dnd", "nfc", "cast",
+            "autoscreentemperature", "superpowersave", "default", "",
+        )) {
+            assertFalse(token, QsTileGuard.isAllowedToken(token))
+        }
+        assertFalse(
+            QsTileGuard.isAllowedToken(
+                "custom(com.microsoft.appmanager/.quicksettings.WindowsLinkTileService)",
+            ),
+        )
+        assertFalse(
+            QsTileGuard.isAllowedToken(
+                "custom(com.coloros.sharescreen/.service.ShareScreenTileService)",
+            ),
+        )
+        assertFalse(
+            QsTileGuard.isAllowedToken(
+                "custom(com.oplus.linker/.synergy.service.TVTileService)",
+            ),
+        )
+    }
+
+    @Test
+    fun vivoForcedTilesSettleWithoutRewrite() {
+        // vivo OriginOS re-adds `cellular` and `vibrate_mode` after every write. Treating them as
+        // allowed leaves nothing to remove, so the settings observer stops rewriting the list.
+        assertNull(
+            QsTileGuard.filterAllowed(
+                "wifi,bluetooth,flashlight,location,cellular,vibrate_mode",
+            ),
+        )
+    }
+
+    @Test
+    fun allowlistReturnsNullWhenAlreadyCurated() {
+        assertNull(
+            QsTileGuard.filterAllowed(
+                "wifi,bt,cell,flashlight,location,airplane,rotation,screenshot," +
+                    "custom(com.oplus.screenrecorder/.floatwindow.services.QuickPanelService)",
+            ),
+        )
+        assertNull(QsTileGuard.filterAllowed(""))
+    }
+
+    @Test
+    fun allowlistDropsAutoCastTile() {
+        assertEquals("", QsTileGuard.filterAllowed(",cast"))
+    }
+
+    @Test
+    fun childModeFollowsGuardState() {
+        assertNull(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(loaded = false, mode = PolicyMode.LOCAL, guardState = GuardStatus.ENFORCING),
+            ),
+        )
+        assertFalse(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(loaded = true, mode = PolicyMode.NONE, guardState = GuardStatus.ENFORCING),
+            )!!,
+        )
+        assertTrue(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(loaded = true, mode = PolicyMode.LOCAL, guardState = GuardStatus.ENFORCING),
+            )!!,
+        )
+        assertTrue(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(loaded = true, mode = PolicyMode.LOCAL, guardState = GuardStatus.STUDY_MODE),
+            )!!,
+        )
+        assertFalse(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(loaded = true, mode = PolicyMode.LOCAL, guardState = GuardStatus.PARENT_OVERRIDE),
+            )!!,
+        )
+        assertTrue(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(
+                    loaded = true,
+                    mode = PolicyMode.CLOUD,
+                    guardState = GuardStatus.ENFORCING,
+                    bound = true,
+                ),
+            )!!,
+        )
+        assertFalse(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(
+                    loaded = true,
+                    mode = PolicyMode.CLOUD,
+                    guardState = GuardStatus.ENFORCING,
+                    bound = false,
+                ),
+            )!!,
+        )
+        assertFalse(
+            QsTileGuard.childModeActiveOrNull(
+                PolicyUiState(
+                    loaded = true,
+                    mode = PolicyMode.CLOUD,
+                    guardState = GuardStatus.PARENT_OVERRIDE,
+                    bound = true,
+                ),
+            )!!,
+        )
     }
 
     @Test

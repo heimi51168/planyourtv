@@ -494,7 +494,8 @@ internal fun QuizLevelCards(
         if (cursor == 0 && offsetPx > 0f) offsetPx = 0f
         if (cursor == count - 1 && offsetPx < 0f) offsetPx = 0f
         if (changed) {
-            Sounds.select()
+            // Sounds is muted on the phone shell; the quiz's own pool carries the level tick.
+            QuizSfx.play(QuizSfx.Event.SELECT)
             latestOnSelect(cursor)
         }
     }
@@ -511,7 +512,7 @@ internal fun QuizLevelCards(
         // Keep the tapped card under the finger, then let the snap carry it to centre.
         offsetPx += (index - cursor) * latestStepPx
         cursor = index
-        Sounds.select()
+        QuizSfx.play(QuizSfx.Event.SELECT)
         latestOnSelect(index)
         settling = true
         snapRequest += 1
@@ -588,7 +589,7 @@ internal fun QuizLevelCards(
                                     if (target != cursor) {
                                         offsetPx += (target - cursor) * latestStepPx
                                         cursor = target
-                                        Sounds.select()
+                                        QuizSfx.play(QuizSfx.Event.SELECT)
                                         latestOnSelect(target)
                                     }
                                 }

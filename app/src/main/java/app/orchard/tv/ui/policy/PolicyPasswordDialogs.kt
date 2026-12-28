@@ -293,40 +293,18 @@ internal fun PolicyExitChildModePinDialog(
     onRecovery: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // The card is touch-only; the lock screen keeps its own key handling.
-    val keyRouter = remember { PolicyDialogKeyRouter() }
-    PolicyPinDialogRoot(
-        keyRouter = keyRouter,
+    PhonePinPromptDialog(
+        title = stringResource(R.string.policy_phone_pin_title),
+        subtitle = stringResource(R.string.policy_phone_pin_exit_subtitle),
+        enteredLength = enteredLength,
+        errorText = errorRes?.let { stringResource(it) },
+        busy = busy,
+        onDigit = onDigit,
+        onErase = onErase,
         onDismiss = onDismiss,
-        dismissible = { !busy },
-        onKey = { false },
-        // A single step: no frame to stabilise, so the card hugs the keypad and drops the
-        // reserved height that left blank glass below the bottom row.
-        minHeight = 0.dp,
-        compactPhone = true,
-    ) {
-        BasicText(stringResource(R.string.policy_parent_pin_prompt), style = Type.Title)
-        Spacer(Modifier.height(12.dp))
-        PolicyPinDots(enteredLength, DIALOG_PIN_LENGTH)
-        Spacer(Modifier.height(6.dp))
-        BasicText(
-            errorRes?.let { stringResource(it) } ?: " ",
-            style = Type.Caption.copy(color = Palette.Red),
-        )
-        Spacer(Modifier.height(8.dp))
-        DialogPinPad(selected = -1, onDigit = onDigit, onErase = onErase, onClose = onDismiss)
-        // The full-window pad offered the recovery code here; keep it reachable from the
-        // compact prompt too, a parent who forgot the PIN has no other way out of child mode.
-        Spacer(Modifier.height(6.dp))
-        BasicText(
-            stringResource(R.string.policy_recovery_key),
-            style = Type.Caption.copy(color = Palette.Focus),
-            // Touch target first: padding applied after the pointer node is inside the hit area.
-            modifier = Modifier
-                .pointerInput(Unit) { detectTapGestures { if (!busy) onRecovery() } }
-                .padding(horizontal = 24.dp, vertical = 10.dp),
-        )
-    }
+        recoveryLabel = stringResource(R.string.policy_phone_use_recovery),
+        onRecovery = onRecovery,
+    )
 }
 
 /** Back closes a dialog unless a save is in flight. */
@@ -1839,6 +1817,65 @@ internal fun PolicyAutoUpdateConsentDialog(
 }
 
 /**
+ * Remote-bound child mode cannot be turned off on the device. One dismissible notice at the
+ * child-mode switch; unbinding on the phone is the only way out (and closes child mode itself).
+ */
+@Composable
+internal fun PolicyBoundDisableDialog(
+    keyRouter: PolicyDialogKeyRouter,
+    onDismiss: () -> Unit,
+) {
+    fun handleKey(e: NativeKeyEvent): Boolean {
+        if (handleBackKey(e, true, onDismiss)) return true
+        if (e.action != NativeKeyEvent.ACTION_DOWN) return e.isDialogKey()
+        return when (e.keyCode) {
+            NativeKeyEvent.KEYCODE_DPAD_UP,
+            NativeKeyEvent.KEYCODE_DPAD_DOWN,
+            NativeKeyEvent.KEYCODE_DPAD_LEFT,
+            NativeKeyEvent.KEYCODE_DPAD_RIGHT,
+            -> true
+            in CONFIRM_KEYS -> {
+                if (e.repeatCount == 0) {
+                    Sounds.select()
+                    onDismiss()
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    PolicyDialogRoot(
+        maxWidth = 520.dp,
+        keyRouter = keyRouter,
+        onDismiss = onDismiss,
+        dismissible = { true },
+        onKey = ::handleKey,
+    ) {
+        BasicText(stringResource(R.string.policy_bound_disable_title), style = Type.Title)
+        Spacer(Modifier.height(10.dp))
+        BasicText(
+            stringResource(R.string.policy_switch_off_bound_remote),
+            style = Type.Body.copy(fontSize = 15.sp, lineHeight = 21.sp),
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DialogTile(
+                label = stringResource(R.string.policy_bound_disable_ok),
+                focused = true,
+                width = 200.dp,
+                primary = true,
+                onClick = onDismiss,
+            )
+        }
+    }
+}
+
+/**
  * The parent-center confirmation path for an OFF-origin session. The start screen can be
  * opened and child mode enabled without a PIN; switching or turning protection off still
  * needs the stored PIN. The consequence text lives in this dialog so one modal covers both
@@ -1940,6 +1977,19 @@ internal fun PolicyVerifyPinDialog(
         }
     }
 
+    if (ProductTraits.isPhone) {
+        PhonePinPromptDialog(
+            title = stringResource(R.string.policy_phone_pin_title),
+            subtitle = message,
+            enteredLength = entered.length,
+            errorText = error?.let { stringResource(it) },
+            busy = busy,
+            onDigit = ::type,
+            onErase = ::erase,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     PolicyPinDialogRoot(
         keyRouter = keyRouter,
         onDismiss = onDismiss,

@@ -97,10 +97,11 @@ parent/build/outputs/apk/debug/parent-debug.apk
 parent/build/outputs/apk/release/parent-release.apk
 ```
 
-The `phone` release reads `local/phone-signing.properties`; the parent release reads
-`local/parent-signing.properties`. Both are separate from the TV app's `local/signing.properties`.
-Without the matching file, a local release build falls back to the debug key and is not suitable
-for distribution. Official builds must use stable, per-package keys. The official phone/tablet
+The `phone` release uses the public AOSP testkey bundled in `app/signing/` (the same signing
+identity as the official phone/tablet build, so source builds and official builds can update over
+each other). The parent release reads `local/parent-signing.properties`. Both are separate from
+the TV app's `local/signing.properties`. Without the matching local file, a TV or parent release
+build falls back to the debug key and is not suitable for distribution. The official phone/tablet
 build is served from `https://planyourtv.me/download/planyourtv-phone.apk`; the optional parent
 build is served from `https://planyourtv.me/download/planyourtv-parent.apk`. See
 [PARENT-APP.md](PARENT-APP.md) for pairing, supported browser behavior, and limitations.
@@ -108,9 +109,12 @@ build is served from `https://planyourtv.me/download/planyourtv-parent.apk`. See
 ## Signing
 
 The TV app's release build reads `local/signing.properties` when it exists. The `phone` flavor
-reads its own `local/phone-signing.properties`, and the optional parent app uses
+uses the public AOSP testkey shipped in `app/signing/aosp-testkey.jks` +
+`app/signing/aosp-testkey.properties` for every build, so no local signing configuration is
+needed for the phone/tablet flavor. The optional parent app uses
 `local/parent-signing.properties`; see [PARENT-APP.md](PARENT-APP.md). All three keys are
-separate, so one package cannot update over another.
+separate, so one package cannot update over another. The bundled AOSP testkey is a well-known
+public key, not a secret; do not replace it with a private key.
 
 ```properties
 storeFile=planyourtv-release.jks
@@ -152,7 +156,7 @@ The version follows the Aerial base version:
 
 - `versionCode = Aerial versionCode * 1000 + productRevision`
 - `versionName = "<Aerial version>.<productRevision padded to 3>"`
-- The community baseline is `2.22.009` / `174009`, based on Aerial 2.22 / 174.
+- The community baseline is `2.34.000` / `195000`, based on Aerial 2.34 / 195.
 
 When rebasing on a newer Aerial release, update the Aerial version in `app/build.gradle.kts` and
 reset the revision to 0. For each later product release, increase the revision by one. Never reuse

@@ -125,7 +125,7 @@ object ParentWebAdmin {
                 // the same bundled drawables keeps the phone and TV faces identical.
                 session.method == Method.GET && path == PRESET_AVATAR_PATH ->
                     presetAvatar(context, session)
-                session.method == Method.GET && path == "/api/parent/bootstrap" -> bootstrap()
+                session.method == Method.GET && path == "/api/parent/bootstrap" -> bootstrap(context)
                 session.method == Method.GET && path == "/api/parent/gate" -> gate()
                 // V29 removes the old entry flows. Cached pages get a clear terminal answer
                 // instead of a generic 404.
@@ -395,7 +395,7 @@ object ParentWebAdmin {
         }
     }
 
-    private fun bootstrap(): Response {
+    private fun bootstrap(context: Context): Response {
         val gate = ParentWebAccess.gate()
         val body = JSONObject()
             .put("ok", true)
@@ -403,6 +403,9 @@ object ParentWebAdmin {
             .put("webAvailable", gate.webAvailable)
             .put("mode", gate.mode.name)
             .put("reason", gate.reason)
+            // The short device label lets a parent with several devices tell this page's
+            // headers apart; same source as /api/tv-info so the parent shell matches it.
+            .put("deviceLabel", TvDisplayName.shortLabel(context))
             .put("gate", gateJson())
         // A blocked page only needs the disabled state. Do not expose lease details it has no
         // way to use, and never include an editor token here.

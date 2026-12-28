@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
@@ -18,18 +19,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.system.PhoneMoveLog
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.PhonePadDockSpec
 import app.orchard.tv.ui.home.AppTile
 import app.orchard.tv.ui.home.PhoneFolderPopup
 import app.orchard.tv.ui.home.homeGridColumns
+import app.orchard.tv.ui.phoneClockScale
+import app.orchard.tv.ui.phoneFavoritesRegion
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.ui.phonePillSpec
+import app.orchard.tv.ui.phoneShelfClockTop
+import app.orchard.tv.ui.phoneShortLandscape
+import app.orchard.tv.ui.phoneTopChromeTop
+import app.orchard.tv.ui.phoneWindowSize
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,7 +89,65 @@ internal fun PhoneLockDesktop(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val metrics = lockDockMetricsAtWindow(homeGridColumns(), items.size)
+    // PHONE-SEAM: the child lock desktop's favorites block under the clock, the same geometry
+    // and handoff as the parent Home. The lock identity above uses the same pill / clock top.
+    val windowWidth = phoneWindowSize().first
+    val fullWindowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    // PHONE-SEAM: the pad splits the desktop's tiles into a fixed compact dock (pinned actions
+    // first, then the dock apps) plus a six-column centered drawer grid. Phone keeps the old
+    // all-in-one grid and dock row.
+    val padDockSpec = padDockSpecAtWindow()
+    val padMode = padDockSpec != null
+    val actionCount = if (padMode) items.takeWhile { it is LockDockItem.Action }.size else 0
+    val dockKeySet = if (padMode) data.layout.dockKeys.toHashSet() else emptySet()
+    val dockAppItems = if (padMode) {
+        items.drop(actionCount).takeWhile { it.storeKey in dockKeySet }
+    } else emptyList()
+    val dockTotal = if (padMode) actionCount + dockAppItems.size else 0
+    val drawerCount = if (padMode) (items.size - dockTotal).coerceAtLeast(0) else items.size
+    val metrics = lockDockMetricsAtWindow(homeGridColumns(), drawerCount)
+    val pillTablet = phoneIsTablet()
+    val pillTop = phoneTopChromeTop(
+        base = if (PhoneLayout.isPhone || pillTablet) 34.dp else 28.dp,
+        gap = if (pillTablet) 10.dp else if (PhoneLayout.isPhone) 8.dp else 4.dp,
+    )
+    val clockTop = phoneShelfClockTop(80.dp, pillTop, phonePillSpec(pillTablet).height)
+    val favoritesColumns = if (padMode) PhoneLayout.favoritesColumns(windowWidth, fullWindowHeight) else metrics.columns
+    val favoritesRegion = phoneFavoritesRegion(
+        isPhone = true,
+        windowWidth = windowWidth,
+        usableHeight = metrics.screenH,
+        columns = favoritesColumns,
+        tablet = pillTablet,
+        landscape = windowWidth > fullWindowHeight,
+        shortLandscape = phoneShortLandscape(),
+        clockTop = clockTop,
+        clockScale = phoneClockScale(),
+    )
+    val collapsePx = with(density) { metrics.collapse.toPx() }
+    // The favorites overlay is composed while the shelf is home or one of its icons is being
+    // carried; its drop mapping follows the scroll fence, exactly as on Home.
+    val favoriteShelfShown = remember(favoritesRegion, collapsePx) {
+        derivedStateOf { favoritesRegion != null && state.scroll.value <= collapsePx / 2f }
+    }
+    val favoriteDragActive = remember(favoritesRegion) {
+        derivedStateOf {
+            favoritesRegion != null && state.dragKey != null && state.dragFromFavorites
+        }
+    }
+    LaunchedEffect(state.dragKey) { if (state.dragKey == null) state.dragFromFavorites = false }
+    val favoriteStart = if (padMode) maxOf(favoritesColumns, dockTotal) else metrics.columns
+    val favoriteCount = if (padMode && favoritesRegion != null) {
+        minOf(favoritesRegion.count, (items.size - favoriteStart).coerceAtLeast(0))
+    } else 0
+    val favoriteEnd = if (padMode) favoriteStart + favoriteCount else
+        if (favoritesRegion != null) metrics.columns + favoritesRegion.count else metrics.columns
+    val padClipHidden = if (padDockSpec != null) fullWindowHeight - (padDockSpec.boxTop - 16.dp) else 0.dp
+    val padClipShown = if (padDockSpec != null) {
+        fullWindowHeight - (padDockSpec.boxTop - 12.dp - LockDockSearchPillHeight - 8.dp)
+    } else 0.dp
+    val favoriteRequesters = remember { HashMap<String, FocusRequester>() }
+    fun favoriteRequester(key: String) = favoriteRequesters.getOrPut(key) { FocusRequester() }
 
     // The open folder, while it is still one of the desktop's tiles.
     val openFolder = state.openFolderId?.let { key -> items.firstOrNull { it.key == key } as? LockDockItem.FolderItem }
@@ -96,14 +169,45 @@ internal fun PhoneLockDesktop(
     val cellHpx = with(density) { (metrics.tileH + PhoneLayout.nameRoom).toPx() }
     val slopPx = with(density) { PhoneLayout.mergeSlop.toPx() }
 
+    fun favoriteSlotAt(index: Int): Offset? {
+        val region = favoritesRegion ?: return null
+        val start = if (padMode) favoriteStart else metrics.columns
+        val end = if (padMode) favoriteEnd else items.size
+        if (index < start || index >= end) return null
+        val (x, y) = region.slot(index - start) ?: return null
+        return with(density) { Offset(x.toPx(), y.toPx()) }
+    }
     fun slotAt(index: Int): Offset {
         val at = index.coerceIn(0, (items.lastIndex).coerceAtLeast(0))
+        if (padMode && padDockSpec != null) {
+            if (at < dockTotal) {
+                val (dx, dy) = padDockSpec.slotTopLeft(at, dockTotal.coerceAtLeast(1))
+                return with(density) { Offset(dx.toPx(), dy.toPx() + state.scroll.value) }
+            }
+            if (favoritesRegion != null && favoriteShelfShown.value) {
+                favoriteSlotAt(at)?.let { return it }
+            }
+            val local = (at - dockTotal).coerceAtLeast(0)
+            val (x, y) = metrics.slot(local)
+            return with(density) { Offset(x.toPx(), y.toPx()) }
+        }
+        if (favoritesRegion != null && favoriteShelfShown.value) {
+            favoriteSlotAt(at)?.let { return it }
+        }
         val (x, y) = metrics.slot(at)
         return with(density) { Offset(x.toPx(), y.toPx()) }
     }
 
     /** The finger in the tiles' content coordinates: the lifted icon's top-left plus its grab. */
     fun fingerNow(): Offset = state.dragPos + state.dragGrab
+
+    /** PHONE-SEAM: whether the pad finger sits in the fixed dock band (window coordinates). */
+    fun padFingerInDockBand(): Boolean {
+        val spec = padDockSpec ?: return false
+        val finger = fingerNow()
+        val screenY = with(density) { (finger.y - state.scroll.value).toDp() }
+        return spec.isOnBand(screenY)
+    }
 
     /** Whether a drag that started in the open folder has left its card, in window coordinates. */
     val folderExit = derivedStateOf {
@@ -118,8 +222,60 @@ internal fun PhoneLockDesktop(
     /** [folderExit], but one-way for the gesture: once the card is left it stays left. */
     val folderAway = derivedStateOf { folderExit.value || state.folderLeft }
 
+    /** PHONE-SEAM: the pad's nearest drop target among its fixed dock and visible tiles. */
+    fun padNearestIndex(point: Offset, shelfOnly: Boolean): Int {
+        val spec = padDockSpec ?: return -1
+        val region = favoritesRegion
+        var best = -1
+        var bestDist = Float.MAX_VALUE
+        val tile = metrics.tileW
+        val half = with(density) { tile.toPx() } / 2f
+        val scroll = state.scroll.value
+        fun consider(index: Int, cx: Float, cy: Float) {
+            val dx = cx - point.x
+            val dy = cy - point.y
+            val d = dx * dx + dy * dy
+            if (d < bestDist) {
+                bestDist = d
+                best = index
+            }
+        }
+        val pointScreenY = with(density) { (point.y - scroll).toDp() }
+        val inDockBand = spec.isOnBand(pointScreenY)
+        if (inDockBand && dockTotal > 0) {
+            val x0 = with(density) { spec.groupX0(dockTotal).toPx() }
+            val pitch = with(density) { spec.pitchX.toPx() }
+            val cy = with(density) { spec.top.toPx() } + scroll + half
+            for (i in 0 until dockTotal) {
+                if (items.getOrNull(i) is LockDockItem.Action) continue
+                consider(i, x0 + pitch * i + half, cy)
+            }
+        }
+        val onShelf = region != null && (shelfOnly || favoriteShelfShown.value)
+        if (onShelf && region != null) {
+            val favHalf = with(density) { region.tile.toPx() } / 2f
+            for (s in 0 until favoriteCount) {
+                val (fx, fy) = region.slot(s) ?: continue
+                consider(
+                    favoriteStart + s,
+                    with(density) { fx.toPx() } + favHalf,
+                    with(density) { fy.toPx() } + favHalf,
+                )
+            }
+            return best
+        }
+        if (inDockBand) return best
+        for (local in 0 until drawerCount) {
+            val index = dockTotal + local
+            val (x, y) = metrics.slot(local)
+            consider(index, with(density) { x.toPx() } + half, with(density) { y.toPx() } + half)
+        }
+        return best
+    }
+
     /** The nearest tile under [center], skipping the fixed actions, which never move. */
     fun nearestTileIndex(center: Offset): Int {
+        if (padMode) return padNearestIndex(center, shelfOnly = false)
         var best = -1
         var bestDist = Float.MAX_VALUE
         items.forEachIndexed { index, item ->
@@ -134,6 +290,21 @@ internal fun PhoneLockDesktop(
             }
         }
         return best
+    }
+
+    /** The nearest drop slot while the favorites block is home, else the plain tile grid. */
+    fun nearestDropIndex(point: Offset): Int {
+        if (padMode) return padNearestIndex(point, shelfOnly = false)
+        val region = favoritesRegion
+        if (region != null && favoriteShelfShown.value) {
+            val index = with(density) {
+                region.nearestIndex(point.x.toDp().value, point.y.toDp().value, items.size) { i ->
+                    items.getOrNull(i) !is LockDockItem.Action
+                }
+            }
+            if (index >= 0) return index
+        }
+        return nearestTileIndex(point)
     }
 
     /**
@@ -152,8 +323,10 @@ internal fun PhoneLockDesktop(
             // The icon has not left the card yet: the tiles under it are not the drop's target.
             return -1
         }
+        // PHONE-SEAM: the favorites shelf folds exactly like the drawer grid (2026-12-25):
+        // a drop on another app or an existing folder forms/joins a folder.
         val centre = Offset(state.dragPos.x + tileWpx / 2f, state.dragPos.y + tileHpx / 2f)
-        val to = nearestTileIndex(centre)
+        val to = nearestDropIndex(centre)
         if (to !in items.indices) return -1
         val item = items[to]
         if (!item.enabled) return -1
@@ -167,6 +340,17 @@ internal fun PhoneLockDesktop(
 
     /** Whether the finger lines up with a row of tiles; edge scrolling leaves such a row alone. */
     fun fingerOnARow(finger: Offset): Boolean {
+        if (padMode) {
+            val rows = (drawerCount + metrics.columns - 1) / metrics.columns
+            for (row in 0 until rows) {
+                val local = row * metrics.columns
+                if (local >= drawerCount) break
+                val (x, yDp) = metrics.slot(local)
+                val y = with(density) { yDp.toPx() }
+                if (finger.y >= y - slopPx && finger.y <= y + cellHpx + slopPx) return true
+            }
+            return false
+        }
         val rows = (items.size + metrics.columns - 1) / metrics.columns
         for (row in 0 until rows) {
             val y = slotAt(row * metrics.columns).y
@@ -178,6 +362,7 @@ internal fun PhoneLockDesktop(
     fun clearDrag() {
         state.dragKey = null
         state.dragFrom = -1
+        state.dragFromFavorites = false
         state.dragLive = false
         state.dragGhost = null
         state.dragFolderId = null
@@ -209,13 +394,12 @@ internal fun PhoneLockDesktop(
         if (mergeTarget !in items.indices) return@LaunchedEffect
         delay(180)
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        Sounds.select()
+        if (!ProductTraits.isPhone) Sounds.select()
     }
 
-    /** Flies the icon from the finger to [to]'s slot, then lets [done] arrange the store. */
-    fun settle(to: Int, done: () -> Unit) {
+    /** Flies the icon from the finger to a computed content [end], then runs [done]. */
+    fun settleAtOffset(end: Offset, done: () -> Unit) {
         val start = state.dragPos
-        val end = if (to >= 0) slotAt(to) else start
         scope.launch {
             animate(
                 0f,
@@ -231,7 +415,18 @@ internal fun PhoneLockDesktop(
         }
     }
 
-    fun startDrag(item: LockDockItem, bounds: Rect?, grab: Offset) {
+    /** Flies the icon from the finger to [to]'s slot, then lets [done] arrange the store. */
+    fun settle(to: Int, done: () -> Unit) {
+        val end = if (to >= 0) slotAt(to) else state.dragPos
+        settleAtOffset(end, done)
+    }
+
+    fun startDrag(
+        item: LockDockItem,
+        bounds: Rect?,
+        grab: Offset,
+        fromFavorites: Boolean = false,
+    ) {
         if (state.dragKey != null || !interactive) {
             PhoneMoveLog.i(
                 "child pick ignored key=${item.key} dragKey=${state.dragKey} " +
@@ -247,9 +442,13 @@ internal fun PhoneLockDesktop(
         state.dragBounds = bounds
         state.dragKey = item.key
         state.dragFrom = index
+        state.dragFromFavorites = fromFavorites
         state.dragGrab = grab
         state.dragLive = true
-        state.fingerScrolled = false
+        // PHONE-SEAM: a favorites-shelf drag has no grid focus change of its own; keep the
+        // shelf's scroll on release instead of snapping to a previously focused grid row
+        // (which jumped to the bottom search box).
+        state.fingerScrolled = fromFavorites || (padMode && index < dockTotal)
         state.mergeHover = -1
         state.dragGhost = null
         state.dragFolderId = null
@@ -261,7 +460,7 @@ internal fun PhoneLockDesktop(
                 "rows=${(items.size + metrics.columns - 1) / metrics.columns} " +
                 "screenH=${metrics.screenH} top=${metrics.top} restY=${metrics.restY} " +
                 "pitchY=${metrics.pitchY} scroll=${state.scroll.value} " +
-                "maxScroll=${metrics.maxScroll}",
+                "maxScroll=${metrics.maxScroll} fav=$fromFavorites",
         )
     }
 
@@ -274,7 +473,7 @@ internal fun PhoneLockDesktop(
         PhoneMoveLog.i(
             "child end key=${item.key} moved=$moved from=$from pos=${state.dragPos} " +
                 "finger=${fingerNow()} scroll=${state.scroll.value} " +
-                "nearest=${nearestTileIndex(fingerNow())} merge=${folderTargetAt()}",
+                "nearest=${nearestDropIndex(fingerNow())} merge=${folderTargetAt()} fav=${state.dragFromFavorites}",
         )
         val source = item.storeKey ?: run { cancelDrag(); return }
         state.dragLive = false
@@ -294,10 +493,104 @@ internal fun PhoneLockDesktop(
                 data.layout.applyDrop(source, null, target, merge = true)
                 state.dragKey = null
                 state.dragFrom = -1
+                state.dragFromFavorites = false
             }
             return
         }
-        val to = nearestTileIndex(fingerNow()).let { if (it >= 0) it else from }
+        if (padMode && padDockSpec != null) {
+            val spec = padDockSpec
+            val fromDock = from in 0 until dockTotal
+            val inBand = padFingerInDockBand()
+            val to = nearestDropIndex(fingerNow())
+            PhoneMoveLog.i(
+                "child end pad key=${item.key} to=$to from=$from dock=$dockTotal " +
+                    "inBand=$inBand targetKey=${items.getOrNull(to)?.key}",
+            )
+            fun finish(after: () -> Unit) {
+                state.dragKey = null
+                state.dragFrom = -1
+                state.dragFromFavorites = false
+                after()
+            }
+            if (fromDock) {
+                if (inBand) {
+                    val targetItem = items.getOrNull(to)
+                    if (to in 0 until dockTotal && to != from && targetItem != null &&
+                        targetItem !is LockDockItem.Action && targetItem.storeKey != null
+                    ) {
+                        val targetKey = targetItem.storeKey!!
+                        settleAtOffset(slotAt(to)) {
+                            data.layout.moveInDock(source, targetKey)
+                            finish {}
+                        }
+                    } else {
+                        cancelDrag()
+                    }
+                } else if (to >= dockTotal && to in items.indices) {
+                    val targetItem = items[to]
+                    val targetKey = targetItem.storeKey
+                    if (targetItem !is LockDockItem.Action && targetKey != null) {
+                        settleAtOffset(slotAt(to)) {
+                            data.layout.moveOutOfDockTo(source, targetKey)
+                            finish {}
+                        }
+                    } else {
+                        cancelDrag()
+                    }
+                } else if (to < 0) {
+                    val local = drawerCount
+                    val (ex, ey) = metrics.slot(local)
+                    val end = with(density) { Offset(ex.toPx(), ey.toPx()) }
+                    settleAtOffset(end) {
+                        data.layout.moveOutOfDockToEnd(source)
+                        finish {}
+                    }
+                } else {
+                    cancelDrag()
+                }
+                return
+            }
+            val dockFull = dockTotal >= spec.maxSlots
+            if (inBand) {
+                if (!dockFull) {
+                    val newTotal = dockTotal + 1
+                    val (sx, sy) = spec.slotTopLeft(newTotal - 1, newTotal)
+                    val end = with(density) {
+                        Offset(sx.toPx(), sy.toPx() + state.scroll.value)
+                    }
+                    settleAtOffset(end) {
+                        data.layout.dockAppend(source)
+                        finish {}
+                    }
+                } else {
+                    val targetItem = items.getOrNull(to)
+                    if (to in 0 until dockTotal && targetItem != null &&
+                        targetItem !is LockDockItem.Action && targetItem.storeKey != null
+                    ) {
+                        val targetKey = targetItem.storeKey!!
+                        settleAtOffset(slotAt(to)) {
+                            data.layout.swapIntoDock(source, targetKey)
+                            finish {}
+                        }
+                    } else {
+                        cancelDrag()
+                    }
+                }
+                return
+            }
+            if (to >= dockTotal && to in items.indices && to != from) {
+                val target = items[to]
+                settle(to) {
+                    data.layout.applyDrop(source, null, target, merge = false)
+                    finish {}
+                }
+            } else {
+                cancelDrag()
+            }
+            return
+        }
+        val shelfDrop = favoritesRegion != null && favoriteShelfShown.value
+        val to = nearestDropIndex(fingerNow()).let { if (it >= 0) it else from }
         PhoneMoveLog.i(
             "child end move key=${item.key} to=$to from=$from " +
                 "targetKey=${items.getOrNull(to)?.key}",
@@ -307,11 +600,17 @@ internal fun PhoneLockDesktop(
             return
         }
         val target = items.getOrNull(to) ?: run { cancelDrag(); return }
+        // A favorite that stayed in the favorites block keeps settling through its overlay
+        // tile; one dropped on the dock or in the grid row hands the settle to its real tile.
+        if (state.dragFromFavorites && !(shelfDrop && to in metrics.columns until favoriteEnd)) {
+            state.dragFromFavorites = false
+        }
         // The grid takes its new order once the icon has settled into the slot under the finger.
         settle(to) {
             data.layout.applyDrop(source, null, target, merge = false)
             state.dragKey = null
             state.dragFrom = -1
+            state.dragFromFavorites = false
         }
     }
 
@@ -322,11 +621,13 @@ internal fun PhoneLockDesktop(
         state.dragBounds = bounds
         state.dragKey = app.packageName
         state.dragFrom = -1
+        state.dragFromFavorites = false
         state.dragFolderId = folderKey
         state.dragGhost = app
         state.dragGrab = grab
         state.dragLive = true
-        state.fingerScrolled = false
+        // PHONE-SEAM: a folder carried out while the favorites shelf is home stays on the shelf.
+        state.fingerScrolled = favoritesRegion != null && favoriteShelfShown.value
         state.mergeHover = -1
         state.folderLeft = false
         // The popup reports window bounds; the drag lives in the tiles' content coordinates.
@@ -423,8 +724,53 @@ internal fun PhoneLockDesktop(
             }
             return
         }
+        if (padMode && padDockSpec != null) {
+            val spec = padDockSpec
+            val inBand = padFingerInDockBand()
+            val to = nearestDropIndex(finger)
+            if (inBand) {
+                if (dockTotal < spec.maxSlots) {
+                    val newTotal = dockTotal + 1
+                    val (sx, sy) = spec.slotTopLeft(newTotal - 1, newTotal)
+                    val end = with(density) {
+                        Offset(sx.toPx(), sy.toPx() + state.scroll.value)
+                    }
+                    settleAtOffset(end) {
+                        data.layout.moveOutOfFolderToDock(app.packageName)
+                        finishFolderDrop()
+                    }
+                    return
+                }
+                val targetItem = items.getOrNull(to)
+                if (to in 0 until dockTotal && targetItem != null &&
+                    targetItem !is LockDockItem.Action && targetItem.storeKey != null &&
+                    targetItem.storeKey != folderKey
+                ) {
+                    val dockKey = targetItem.storeKey!!
+                    settleAtOffset(slotAt(to)) {
+                        data.layout.swapOutOfFolderIntoDock(app.packageName, dockKey)
+                        finishFolderDrop()
+                    }
+                    return
+                }
+                returnFolderDrag(app)
+                return
+            }
+            if (to >= dockTotal && to in items.indices && items[to].storeKey != null &&
+                items[to].storeKey != folderKey
+            ) {
+                val target = items[to]
+                settle(to) {
+                    data.layout.applyDrop(app.packageName, folderKey, target, merge = false)
+                    finishFolderDrop()
+                }
+                return
+            }
+            returnFolderDrag(app)
+            return
+        }
         // Open desktop: the app takes the slot under it.
-        val to = nearestTileIndex(finger)
+        val to = nearestDropIndex(finger)
         if (to < 0 || items[to].storeKey == folderKey) {
             returnFolderDrag(app)
             return
@@ -463,7 +809,11 @@ internal fun PhoneLockDesktop(
             val folderBlocked = state.dragFolderId != null && !folderAway.value
             // The finger, not the lifted icon: both move together with the scroll.
             val centre = state.dragPos.y + state.dragGrab.y - state.scroll.value
+            val inPadDockBand = padMode && padDockSpec?.isOnBand(
+                with(density) { centre.toDp() },
+            ) == true
             val direction = when {
+                inPadDockBand -> 0f
                 centre < edge -> -((edge - centre) / edge)
                 centre > viewport - edge -> (centre - (viewport - edge)) / edge
                 else -> 0f
@@ -566,7 +916,11 @@ internal fun PhoneLockDesktop(
         // box is out; the tiles are cut at its top edge (following its slide) instead of being
         // drawn under the glass, as the phone's own launcher keeps its grid above the box.
         // Only the tiles are cut: an open folder's card and a carried icon draw whole above.
-        Box(Modifier.fillMaxSize().searchBarContentClip(searchBarVisible)) {
+        Box(
+            Modifier.fillMaxSize().then(
+                if (padMode) Modifier else Modifier.searchBarContentClip(searchBarVisible),
+            ),
+        ) {
             LockDockTiles(
                 items = items,
                 metrics = metrics,
@@ -577,11 +931,22 @@ internal fun PhoneLockDesktop(
                 resetFocus = false,
                 // The folder's card owns the finger while it is open.
                 interactive = interactive && openFolder == null,
-                showNames = showNames && !state.dragging,
+                // PHONE-SEAM: names stay visible while a tile is carried (owner report 2026-12-25).
+                showNames = showNames,
                 nameAlways = true,
                 dragKey = state.dragKey,
                 mergeTargetKey = items.getOrNull(state.mergeHover)?.key,
                 dragPosition = { state.dragPos },
+                favoritesEnd = if (favoritesRegion != null) favoriteEnd else 0,
+                dragFromFavorites = state.dragFromFavorites,
+                padMode = padMode,
+                padDockTotal = dockTotal,
+                padDockSpec = padDockSpec,
+                padFavoriteStart = if (favoritesRegion != null) favoriteStart else items.size,
+                padFavoriteEnd = if (favoritesRegion != null) favoriteEnd else items.size,
+                padClipHidden = padClipHidden,
+                padClipShown = padClipShown,
+                padSearchVisible = searchBarVisible,
                 onFocused = { item ->
                     if (!state.dragging) {
                         when (item) {
@@ -613,6 +978,106 @@ internal fun PhoneLockDesktop(
                 onLongPress = { _, _ -> },
                 drag = drag,
             )
+            // PHONE-SEAM: the child desktop's favorites block over the shelf identity, drawn
+            // from the items after the dock row (fixed actions stay in the dock row, so the slice
+            // holds policy apps and folders only). Same geometry, drag state and fade handoff as
+            // the parent Home's block; the scrolled grid rows take over past half the collapse.
+            val region = favoritesRegion
+            val overlayShown = favoriteShelfShown.value || favoriteDragActive.value
+            if (region != null && overlayShown) {
+                val overlayFavCount = if (padMode) favoriteCount
+                else minOf(region.count, (items.size - metrics.columns).coerceAtLeast(0))
+                val overlayFavStart = if (padMode) favoriteStart else metrics.columns
+                Box(Modifier.fillMaxSize().offset { IntOffset(0, -state.scroll.value.roundToInt()) }) {
+                    for (slot in 0 until overlayFavCount) {
+                        val item = items.getOrNull(overlayFavStart + slot) ?: continue
+                        if (item is LockDockItem.Action) continue
+                        key("fav:" + item.key) {
+                            val index = overlayFavStart + slot
+                            val draggingFromShelf = favoriteDragActive.value && state.dragKey == item.key
+                            val gridDragCarries = !state.dragFromFavorites && state.dragKey == item.key
+                            val (fx, fy) = region.slot(slot)!!
+                            val favPx = with(density) { IntOffset(fx.roundToPx(), fy.roundToPx()) }
+                            val overlayDrag = drag
+                            AppTile(
+                                app = item.app,
+                                width = metrics.tileW,
+                                height = metrics.tileH,
+                                focusRequester = favoriteRequester(item.key),
+                                enabled = item.enabled && interactive && openFolder == null &&
+                                    !state.moving,
+                                moving = state.movingKey == item.key,
+                                opacity = {
+                                    when {
+                                        gridDragCarries -> 0f
+                                        !item.enabled -> 0.35f
+                                        else -> 1f
+                                    }
+                                },
+                                // Touch only: taking focus here would move the grid's focused
+                                // row into the hidden rows and scroll the shelf away.
+                                onFocused = {},
+                                onClick = { bounds ->
+                                    when (item) {
+                                        is LockDockItem.Action -> {}
+                                        is LockDockItem.App -> when (item.category) {
+                                            LockDockCategory.GATEWAY -> onGatewayAppSelected(item.app)
+                                            LockDockCategory.STUDY -> onStudyAppSelected(item.app, bounds)
+                                            LockDockCategory.UNLIMITED -> onUnlimitedAppSelected(item.app, bounds)
+                                        }
+                                        is LockDockItem.FolderItem -> {
+                                            state.folderCardBounds = Rect.Zero
+                                            state.openFolderId = item.folder.key
+                                        }
+                                    }
+                                },
+                                onLongPress = { _ -> },
+                                modifier = Modifier
+                                    .zIndex(if (draggingFromShelf) 1f else 0f)
+                                    .offset {
+                                        if (draggingFromShelf) {
+                                            IntOffset(
+                                                state.dragPos.x.roundToInt(),
+                                                state.dragPos.y.roundToInt(),
+                                            )
+                                        } else {
+                                            favPx
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        alpha = when {
+                                            gridDragCarries -> 0f
+                                            draggingFromShelf -> 1f
+                                            else -> (1f - state.scroll.value / collapsePx * 2f)
+                                                .coerceIn(0f, 1f)
+                                        }
+                                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                                    },
+                                rowEnd = region.rowEnd(slot, index == items.lastIndex),
+                                // PHONE-SEAM: names stay visible while a favorite is carried or
+                                // hovered for a folder fold (same as the drawer grid).
+                                showName = showNames,
+                                nameOnPlate = false,
+                                nameAlways = true,
+                                lifted = draggingFromShelf,
+                                mergeTarget = state.mergeHover == index,
+                                onDragStart = if (overlayDrag != null) {
+                                    { b, g -> startDrag(item, b, g, fromFavorites = true) }
+                                } else null,
+                                onDrag = if (overlayDrag != null) {
+                                    { delta -> overlayDrag.onDrag(item, delta) }
+                                } else null,
+                                onDragEnd = if (overlayDrag != null) {
+                                    { moved -> overlayDrag.onEnd(item, moved) }
+                                } else null,
+                                onDragCancel = if (overlayDrag != null) {
+                                    { overlayDrag.onCancel(item) }
+                                } else null,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Kept composed through its exit animation, as Home keeps its popup.

@@ -37,9 +37,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.orchard.tv.R
+import app.orchard.tv.owner.OwnerBridgeStatus
 import app.orchard.tv.owner.OwnerStatus
+import app.orchard.tv.owner.ProtectionLevel
 import app.orchard.tv.owner.UninstallProtectionUiState
+import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.ui.home.MenuRow
+import app.orchard.tv.ui.components.DangerPill
 import app.orchard.tv.ui.components.Pressable
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.components.smoothBackground
@@ -58,34 +62,51 @@ import app.orchard.tv.ui.theme.Type
 fun UninstallProtectionTvScreen(
     state: UninstallProtectionUiState,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
     onKeepAliveChange: (Boolean) -> Unit,
+    onStartOwnerSetup: () -> Unit,
     onOpenSystemAccounts: () -> Unit,
     onOpenUserAccounts: () -> Unit,
     onApplyUninstall: () -> Unit,
+    onRemoveBlockingApp: (String) -> Unit,
+    onOpenApp: (String) -> Unit,
+    onCloseDebugging: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var dialog by remember { mutableStateOf<TvDialog>(TvDialog.None) }
     val keepAliveFocus = remember { FocusRequester() }
+    val ownerAutoFocus = remember { FocusRequester() }
     val systemFocus = remember { FocusRequester() }
     val scroll = rememberScrollState()
-    LaunchedEffect(state.checking, state.snapshot?.accountsReadable) {
-        // The keep-alive row is not focusable until the snapshot is readable. Start on the
-        // always-enabled system row instead, then move to the keep-alive row once it can take
-        // focus. Without this the page can open with no focused control at all.
-        val target = if (!state.checking && state.snapshot?.accountsReadable == true) {
-            keepAliveFocus
-        } else {
-            systemFocus
+    // The protection page no longer exposes the manual keep-alive switch on TV: the account is
+    // managed by the app/worker, and the phone page already hides it on Shizuku builds.
+    val showKeepAliveRow = false
+    val snapshot = state.snapshot
+    val owner = snapshot != null && isOwner(snapshot.level)
+    val bridge = state.ownerBridgeReady != null
+    val workerRunning = isWorkerRunning(state.ownerBridgePhase)
+    val canAcquire = bridge && !owner && !workerRunning && !state.busy
+    LaunchedEffect(
+        state.checking,
+        snapshot?.accountsReadable,
+        showKeepAliveRow,
+        bridge,
+        owner,
+        canAcquire,
+    ) {
+        // Prefer the big "get permission" card when it can act. Otherwise start on the
+        // keep-alive row once it is readable, and fall back to the always-enabled system row.
+        val target = when {
+            canAcquire -> ownerAutoFocus
+            showKeepAliveRow && !state.checking && snapshot?.accountsReadable == true ->
+                keepAliveFocus
+            else -> systemFocus
         }
         withFrameNanos { }
         runCatching { target.requestFocus() }
     }
     BackHandler(enabled = dialog == TvDialog.None, onBack = onBack)
 
-    val snapshot = state.snapshot
-    val owner = snapshot != null && isOwner(snapshot.level)
     val status = statusText(state)
 
     Box(
@@ -96,8 +117,8 @@ fun UninstallProtectionTvScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(horizontal = 52.dp, vertical = 22.dp),
+                .padding(horizontal = 52.dp)
+                .padding(top = 22.dp, bottom = 16.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -114,15 +135,24 @@ fun UninstallProtectionTvScreen(
                     style = Type.LargeTitle,
                 )
                 Spacer(Modifier.weight(1f))
-                TopButton(
-                    glyph = Glyph.Check,
-                    label = stringResource(R.string.super_control_recheck),
-                    enabled = !state.busy && !state.checking,
-                    onClick = onRefresh,
-                )
+                if (owner) {
+                    DangerPill(
+                        label = stringResource(R.string.super_control_exit),
+                        enabled = !state.busy,
+                        onClick = {
+                            dialog = when {
+                                PolicyProduct.remoteBound() -> TvDialog.BoundExit
+                                state.removalUnsupported -> TvDialog.ExitUnsupported
+                                else -> TvDialog.Exit
+                            }
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
+
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
             StatusCard(state, status)
             Spacer(Modifier.height(12.dp))
 
@@ -132,30 +162,32 @@ fun UninstallProtectionTvScreen(
                     .smoothBackground(Palette.Fill, 16.dp)
                     .padding(4.dp),
             ) {
-                val keepOn = snapshot != null && keepAliveIsOn(snapshot)
-                ProtectionRow(
-                    glyph = Glyph.Shield,
-                    title = stringResource(R.string.uninstall_keepalive),
-                    subtitle = keepAliveHint(state),
-                    enabled = snapshot != null && snapshot.accountsReadable && !state.busy,
-                    focusRequester = keepAliveFocus,
-                    onClick = {
-                        val current = state.snapshot
-                        if (current != null && current.accountsReadable && !state.busy) {
-                            if (keepAliveIsOn(current)) {
-                                dialog = if (isOwner(current.level)) {
-                                    TvDialog.Locked
+                if (showKeepAliveRow) {
+                    val keepOn = snapshot != null && keepAliveIsOn(snapshot)
+                    ProtectionRow(
+                        glyph = Glyph.Shield,
+                        title = stringResource(R.string.uninstall_keepalive),
+                        subtitle = keepAliveHint(state),
+                        enabled = snapshot != null && snapshot.accountsReadable && !state.busy,
+                        focusRequester = keepAliveFocus,
+                        onClick = {
+                            val current = state.snapshot
+                            if (current != null && current.accountsReadable && !state.busy) {
+                                if (keepAliveIsOn(current)) {
+                                    dialog = if (isOwner(current.level)) {
+                                        TvDialog.Locked
+                                    } else {
+                                        TvDialog.DisableKeepAlive
+                                    }
                                 } else {
-                                    TvDialog.DisableKeepAlive
+                                    onKeepAliveChange(true)
                                 }
-                            } else {
-                                onKeepAliveChange(true)
                             }
-                        }
-                    },
-                    trailing = { focused -> TvSwitch(on = keepOn, focused = focused) },
-                )
-                RowDivider()
+                        },
+                        trailing = { focused -> TvSwitch(on = keepOn, focused = focused) },
+                    )
+                    RowDivider()
+                }
                 ProtectionRow(
                     glyph = Glyph.Gear,
                     title = stringResource(R.string.uninstall_system_account),
@@ -175,6 +207,48 @@ fun UninstallProtectionTvScreen(
                     trailing = { focused -> Chevron(focused) },
                 )
             }
+
+            if (bridge) {
+                Spacer(Modifier.height(10.dp))
+                OwnerAutoSection(
+                    state = state,
+                    owner = owner,
+                    canAcquire = canAcquire,
+                    focusRequester = ownerAutoFocus,
+                    onClick = onStartOwnerSetup,
+                )
+                if (state.ownerBlockingApps.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    OwnerBlockingApps(
+                        apps = state.ownerBlockingApps,
+                        onRemove = { app, label, accounts ->
+                            dialog = TvDialog.RemoveApp(
+                                app.packageName,
+                                label,
+                                accounts,
+                                app.restorable,
+                            )
+                        },
+                        onOpenApp = onOpenApp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            UsbDebuggingCard(
+                state = state,
+                onOpen = {
+                    when (state.debuggingClosed) {
+                        true -> dialog = TvDialog.DebugClosed
+                        false -> dialog = if (state.otherRequiredReady) {
+                            TvDialog.DebugConfirm
+                        } else {
+                            TvDialog.DebugFinishFirst
+                        }
+                        null -> Unit
+                    }
+                },
+            )
+            if (bridge) OwnerAutoLog(state)
 
             Spacer(Modifier.height(10.dp))
             if (state.removalUnsupported) {
@@ -209,7 +283,7 @@ fun UninstallProtectionTvScreen(
                 )
             }
 
-            if (owner) {
+            if (owner && snapshot?.uninstallBlocked == false) {
                 Spacer(Modifier.height(16.dp))
                 BasicText(
                     stringResource(R.string.uninstall_more),
@@ -222,26 +296,13 @@ fun UninstallProtectionTvScreen(
                         .smoothBackground(Palette.Fill, 14.dp)
                         .padding(4.dp),
                 ) {
-                    if (snapshot?.uninstallBlocked == false) {
-                        MenuRow(
-                            Glyph.Shield,
-                            stringResource(R.string.super_control_apply_uninstall),
-                            onClick = onApplyUninstall,
-                        )
-                    }
                     MenuRow(
-                        Glyph.Gear,
-                        stringResource(R.string.super_control_exit),
-                        onClick = {
-                            dialog = if (state.removalUnsupported) {
-                                TvDialog.ExitUnsupported
-                            } else {
-                                TvDialog.Exit
-                            }
-                        },
-                        destructive = true,
+                        Glyph.Shield,
+                        stringResource(R.string.super_control_apply_uninstall),
+                        onClick = onApplyUninstall,
                     )
                 }
+            }
             }
         }
 
@@ -257,12 +318,36 @@ fun UninstallProtectionTvScreen(
                     dialog = TvDialog.None
                     onExit()
                 },
+                onRemoveApp = { packageName ->
+                    dialog = TvDialog.None
+                    onRemoveBlockingApp(packageName)
+                },
+                onCloseDebugging = {
+                    dialog = TvDialog.None
+                    onCloseDebugging()
+                },
             )
         }
     }
 }
 
-private enum class TvDialog { None, DisableKeepAlive, Locked, Exit, ExitUnsupported }
+private sealed interface TvDialog {
+    data object None : TvDialog
+    data object DisableKeepAlive : TvDialog
+    data object Locked : TvDialog
+    data object Exit : TvDialog
+    data object ExitUnsupported : TvDialog
+    data object BoundExit : TvDialog
+    data object DebugConfirm : TvDialog
+    data object DebugClosed : TvDialog
+    data object DebugFinishFirst : TvDialog
+    data class RemoveApp(
+        val packageName: String,
+        val label: String,
+        val accounts: String,
+        val restorable: Boolean,
+    ) : TvDialog
+}
 
 private data class StatusCopy(
     val title: String,
@@ -287,39 +372,386 @@ private fun statusText(state: UninstallProtectionUiState): StatusCopy {
             extraTone = Palette.SecondaryLabel,
         )
     }
-    val title = stringResource(
-        when (snapshot.level) {
-            OwnerStatus.Level.NONE -> R.string.super_control_status_none
-            OwnerStatus.Level.ADMIN -> R.string.super_control_status_admin
-            OwnerStatus.Level.PROFILE_OWNER -> R.string.super_control_status_profile
-            OwnerStatus.Level.DEVICE_OWNER -> R.string.super_control_status_owner
-        },
-    )
-    val hint = stringResource(
-        when (snapshot.level) {
-            OwnerStatus.Level.NONE -> R.string.super_control_none_hint
-            OwnerStatus.Level.ADMIN -> R.string.super_control_admin_hint
-            OwnerStatus.Level.PROFILE_OWNER -> R.string.super_control_profile_hint
-            OwnerStatus.Level.DEVICE_OWNER -> R.string.super_control_owner_hint
-        },
-    )
-    val tone = when (snapshot.level) {
-        OwnerStatus.Level.DEVICE_OWNER -> Palette.Green
-        OwnerStatus.Level.PROFILE_OWNER, OwnerStatus.Level.ADMIN -> Palette.Orange
-        OwnerStatus.Level.NONE -> Palette.SecondaryLabel
+    val protection = ProtectionLevel.resolve(snapshot.level, state.debuggingClosed)
+    val title = stringResource(protection.labelRes)
+    val hint = stringResource(protection.hintRes)
+    val tone = when (protection) {
+        ProtectionLevel.FULL -> Palette.Green
+        ProtectionLevel.ENHANCED -> Palette.Blue
+        ProtectionLevel.BASIC -> Palette.Orange
+        ProtectionLevel.NONE -> Palette.Red
+        ProtectionLevel.UNKNOWN -> Palette.SecondaryLabel
     }
     val extra = when {
+        protection == ProtectionLevel.UNKNOWN -> null
         snapshot.uninstallBlocked -> stringResource(R.string.super_control_uninstall_on)
         isOwner(snapshot.level) -> stringResource(R.string.uninstall_uninstall_pending)
+        protection == ProtectionLevel.NONE -> stringResource(R.string.super_control_none_extra)
         else -> null
+    }
+    val extraTone = when {
+        snapshot.uninstallBlocked -> tone
+        isOwner(snapshot.level) -> Palette.Orange
+        protection == ProtectionLevel.NONE -> Palette.Red
+        else -> Palette.SecondaryLabel
     }
     return StatusCopy(
         title = title,
         hint = hint,
         tone = tone,
         extra = extra,
-        extraTone = if (snapshot.uninstallBlocked) Palette.Green else Palette.Orange,
+        extraTone = extraTone,
     )
+}
+
+private fun isWorkerRunning(phase: OwnerBridgeStatus.Phase?): Boolean = when (phase) {
+    OwnerBridgeStatus.Phase.WAITING_SHIZUKU,
+    OwnerBridgeStatus.Phase.ACCOUNT_CONFLICT,
+    OwnerBridgeStatus.Phase.USER_CONFLICT,
+    OwnerBridgeStatus.Phase.OWNER_CONFLICT,
+    OwnerBridgeStatus.Phase.ATTEMPTING,
+    OwnerBridgeStatus.Phase.REMOVING_APP -> true
+    else -> false
+}
+
+private data class OwnerAutoCopy(
+    val status: String,
+    val hint: String,
+    val tone: Color,
+)
+
+@Composable
+private fun ownerAutoCopy(state: UninstallProtectionUiState, owner: Boolean): OwnerAutoCopy {
+    val snapshot = state.snapshot
+    val phase = state.ownerBridgePhase
+    val accounts = state.ownerBridgeAccounts
+    val users = state.ownerBridgeUsers
+    val protection = ProtectionLevel.resolve(
+        snapshot?.level ?: OwnerStatus.Level.NONE,
+        state.debuggingClosed,
+    )
+    val deviceOwnerCopy = when (protection) {
+        ProtectionLevel.FULL -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_device_owner),
+            hint = stringResource(R.string.super_control_uninstall_on),
+            tone = Palette.Green,
+        )
+        ProtectionLevel.ENHANCED -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_device_owner_enhanced),
+            hint = stringResource(R.string.uninstall_owner_auto_enhanced_hint),
+            tone = Palette.Green,
+        )
+        else -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_device_owner_unknown),
+            hint = stringResource(R.string.super_control_unknown_hint),
+            tone = Palette.SecondaryLabel,
+        )
+    }
+    return when {
+        snapshot?.level == OwnerStatus.Level.DEVICE_OWNER -> deviceOwnerCopy
+        owner -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_profile_owner),
+            hint = stringResource(R.string.super_control_uninstall_on),
+            tone = Palette.Green,
+        )
+        protection == ProtectionLevel.BASIC -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_basic),
+            hint = stringResource(R.string.uninstall_owner_auto_basic_hint),
+            tone = Palette.Orange,
+        )
+        state.ownerBridgeReady != true -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_waiting_helper),
+            hint = stringResource(R.string.uninstall_owner_auto_waiting_helper_hint),
+            tone = Palette.SecondaryLabel,
+        )
+        phase == OwnerBridgeStatus.Phase.ACCOUNT_CONFLICT -> OwnerAutoCopy(
+            status = accounts?.let {
+                stringResource(R.string.uninstall_owner_auto_accounts, it)
+            } ?: stringResource(R.string.uninstall_owner_auto_checking),
+            hint = stringResource(R.string.uninstall_owner_auto_accounts_hint),
+            tone = Palette.Orange,
+        )
+        phase == OwnerBridgeStatus.Phase.USER_CONFLICT -> OwnerAutoCopy(
+            status = users?.let {
+                stringResource(R.string.uninstall_owner_auto_users, it)
+            } ?: stringResource(R.string.uninstall_owner_auto_checking),
+            hint = "",
+            tone = Palette.Orange,
+        )
+        phase == OwnerBridgeStatus.Phase.OWNER_CONFLICT -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_owner_conflict),
+            hint = "",
+            tone = Palette.Orange,
+        )
+        phase == OwnerBridgeStatus.Phase.ATTEMPTING -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_attempting),
+            hint = stringResource(R.string.uninstall_owner_auto_attempting_hint),
+            tone = Palette.Green,
+        )
+        phase == OwnerBridgeStatus.Phase.REMOVING_APP -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_removing),
+            hint = stringResource(R.string.uninstall_owner_auto_removing_hint),
+            tone = Palette.Orange,
+        )
+        phase == OwnerBridgeStatus.Phase.DEVICE_OWNER -> deviceOwnerCopy
+        phase == OwnerBridgeStatus.Phase.PROFILE_OWNER -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_profile_owner),
+            hint = stringResource(R.string.super_control_uninstall_on),
+            tone = Palette.Green,
+        )
+        phase == OwnerBridgeStatus.Phase.FAILED -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_failed),
+            hint = stringResource(R.string.uninstall_owner_auto_failed_hint),
+            tone = Palette.Red,
+        )
+        phase == OwnerBridgeStatus.Phase.TIMEOUT -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_timeout),
+            hint = stringResource(R.string.uninstall_owner_auto_timeout_hint),
+            tone = Palette.Red,
+        )
+        phase == OwnerBridgeStatus.Phase.STOPPED -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_stopped),
+            hint = stringResource(R.string.uninstall_owner_auto_stopped_hint),
+            tone = Palette.SecondaryLabel,
+        )
+        phase == OwnerBridgeStatus.Phase.WAITING_SHIZUKU ||
+            phase == OwnerBridgeStatus.Phase.IDLE ||
+            phase == null -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_ready),
+            hint = stringResource(R.string.uninstall_owner_auto_ready_hint),
+            tone = Palette.SecondaryLabel,
+        )
+        else -> OwnerAutoCopy(
+            status = stringResource(R.string.uninstall_owner_auto_checking),
+            hint = stringResource(R.string.uninstall_owner_auto_ready_hint),
+            tone = Palette.SecondaryLabel,
+        )
+    }
+}
+
+@Composable
+private fun OwnerAutoSection(
+    state: UninstallProtectionUiState,
+    owner: Boolean,
+    canAcquire: Boolean,
+    focusRequester: FocusRequester,
+    onClick: () -> Unit,
+) {
+    val copy = ownerAutoCopy(state, owner)
+    Pressable(
+        onClick = onClick,
+        enabled = canAcquire,
+        focusRequester = focusRequester,
+        focusedScale = 1.02f,
+        modifier = Modifier.fillMaxWidth(),
+    ) { press ->
+        // One large coloured button in both states: warning orange until the owner role is
+        // acquired, success green once protection is in place. Focus brightens the same hue
+        // instead of turning it into the white plate used by other rows.
+        val background by animateColorAsState(
+            if (press.focused) {
+                if (owner) Color(0xFF4CD964) else Color(0xFFFFB340)
+            } else {
+                if (owner) Palette.Green else Palette.Orange
+            },
+            tween(130),
+            label = "owner-auto",
+        )
+        val foreground = Palette.OnFocus
+        val statusColor = Palette.OnFocus
+        val hintColor = Palette.OnFocus.copy(alpha = 0.72f)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .smoothBackground(background, 16.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlyphIcon(Glyph.Shield, foreground, 22.dp)
+                BasicText(
+                    stringResource(
+                        if (owner) {
+                            R.string.uninstall_owner_auto_title_owner
+                        } else {
+                            R.string.uninstall_owner_auto_title
+                        },
+                    ),
+                    style = Type.Title.copy(color = foreground),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.weight(1f))
+                if (canAcquire) {
+                    GlyphIcon(Glyph.ChevronRight, foreground, 20.dp)
+                }
+            }
+            BasicText(
+                copy.status,
+                style = Type.Headline.copy(color = statusColor),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (copy.hint.isNotEmpty()) {
+                BasicText(
+                    copy.hint,
+                    style = Type.Caption.copy(color = hintColor),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnerAutoLog(state: UninstallProtectionUiState) {
+    Spacer(Modifier.height(8.dp))
+    BasicText(
+        stringResource(R.string.uninstall_owner_auto_log_title),
+        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+        modifier = Modifier.padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+    )
+    BasicText(
+        if (state.ownerBridgeEvents.isEmpty()) {
+            stringResource(R.string.uninstall_owner_auto_log_empty)
+        } else {
+            state.ownerBridgeEvents.takeLast(8).joinToString("\n")
+        },
+        style = Type.Caption.copy(color = Palette.TertiaryLabel),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun OwnerBlockingApps(
+    apps: List<OwnerBridgeStatus.BlockingApp>,
+    onRemove: (OwnerBridgeStatus.BlockingApp, String, String) -> Unit,
+    onOpenApp: (String) -> Unit,
+) {
+    BasicText(
+        stringResource(R.string.uninstall_owner_auto_apps_title),
+        style = Type.Headline,
+        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+    )
+    BasicText(
+        stringResource(R.string.uninstall_owner_auto_apps_hint),
+        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .smoothBackground(Palette.Fill, 14.dp)
+            .padding(4.dp),
+    ) {
+        val groups = apps.groupBy { it.packageName.ifBlank { "type:${it.accountType}" } }
+        val groupList = groups.values.toList()
+        groupList.forEachIndexed { index, group ->
+            val first = group.first()
+            val label = first.label.ifBlank {
+                first.packageName.ifBlank { first.accountType }
+            }
+            val accounts = group.joinToString("\n") {
+                "${it.accountName} (${it.accountType})"
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        label,
+                        style = Type.Headline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        buildString {
+                            if (first.packageName.isNotBlank()) append(first.packageName)
+                            if (accounts.isNotBlank()) {
+                                if (isNotEmpty()) append('\n')
+                                append(accounts)
+                            }
+                        },
+                        style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (first.packageName.isNotBlank() && first.removable) {
+                        TvActionButton(
+                            label = stringResource(R.string.uninstall_owner_auto_uninstall),
+                            destructive = true,
+                        ) { onRemove(first, label, accounts) }
+                    }
+                    if (first.packageName.isNotBlank()) {
+                        TvActionButton(
+                            label = stringResource(R.string.uninstall_owner_auto_open_app),
+                            destructive = false,
+                        ) { onOpenApp(first.packageName) }
+                    } else {
+                        BasicText(
+                            stringResource(R.string.uninstall_owner_auto_unknown_app),
+                            style = Type.Caption.copy(color = Palette.Orange),
+                            maxLines = 3,
+                        )
+                    }
+                }
+            }
+            if (index != groupList.lastIndex) {
+                RowDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvActionButton(
+    label: String,
+    destructive: Boolean,
+    onClick: () -> Unit,
+) {
+    Pressable(
+        onClick = onClick,
+        focusedScale = 1.03f,
+        label = label,
+    ) { press ->
+        val background by animateColorAsState(
+            if (press.focused) Palette.Focus else Palette.FillStrong,
+            tween(120),
+            label = "tv-action",
+        )
+        val foreground = when {
+            press.focused -> Palette.OnFocus
+            destructive -> Palette.Red
+            else -> Palette.Label
+        }
+        Box(
+            Modifier
+                .height(36.dp)
+                .widthIn(min = 88.dp)
+                .smoothBackground(background, 9.dp)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                label,
+                style = Type.Callout.copy(color = foreground),
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
@@ -503,11 +935,135 @@ private fun TopButton(glyph: Glyph, label: String, enabled: Boolean = true, onCl
 }
 
 @Composable
+private fun UsbDebuggingCard(
+    state: UninstallProtectionUiState,
+    onOpen: () -> Unit,
+) {
+    val closed = state.debuggingClosed
+    val warning = closed == false
+    val interactive = !state.busy && closed != null
+    Pressable(
+        onClick = onOpen,
+        enabled = interactive,
+        focusedScale = 1.01f,
+        modifier = Modifier.fillMaxWidth(),
+    ) { press ->
+        val restBackground = if (warning) Palette.Orange.copy(alpha = 0.12f) else Palette.Fill
+        val background by animateColorAsState(
+            if (press.focused) Palette.Focus else restBackground,
+            tween(130),
+            label = "usb-debugging",
+        )
+        val iconTone = when {
+            press.focused -> Palette.OnFocus
+            warning -> Palette.Orange
+            closed == true -> Palette.Green
+            else -> Palette.SecondaryLabel
+        }
+        val iconBackground = when {
+            press.focused -> Palette.OnFocus.copy(alpha = 0.14f)
+            warning -> Palette.Orange.copy(alpha = 0.22f)
+            closed == true -> Palette.Green.copy(alpha = 0.18f)
+            else -> Palette.FillStrong
+        }
+        val titleColor = if (press.focused) Palette.OnFocus else iconTone
+        val hintColor = if (press.focused) {
+            Palette.OnFocus.copy(alpha = 0.62f)
+        } else {
+            Palette.SecondaryLabel
+        }
+        val pillBackground = when {
+            warning -> Palette.Orange
+            closed == true -> Palette.Green.copy(alpha = 0.18f)
+            else -> Palette.FillStrong
+        }
+        val pillTone = when {
+            warning -> Palette.OnFocus
+            closed == true -> Palette.Green
+            else -> Palette.SecondaryLabel
+        }
+        val pillText = stringResource(
+            when (closed) {
+                true -> R.string.uninstall_debug_state_closed
+                false -> R.string.uninstall_debug_action_close
+                null -> R.string.uninstall_debug_state_unknown
+            },
+        )
+        val hintText = stringResource(
+            when {
+                closed == true -> R.string.uninstall_debug_hint_on
+                closed == null -> R.string.uninstall_debug_hint_unknown
+                state.otherRequiredReady -> R.string.uninstall_debug_hint_off
+                else -> R.string.cc_status_debugging_last_hint
+            },
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .smoothBackground(background, 16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(iconBackground),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlyphIcon(
+                        if (closed == true) Glyph.Check else Glyph.Usb,
+                        iconTone,
+                        17.dp,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        stringResource(R.string.uninstall_debug_title),
+                        style = Type.Headline.copy(color = titleColor),
+                        maxLines = 1,
+                    )
+                    BasicText(
+                        hintText,
+                        style = Type.Caption.copy(color = hintColor),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                BasicText(
+                    pillText,
+                    style = Type.Callout.copy(color = pillTone),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .smoothBackground(pillBackground, 15.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            if (closed == true) {
+                BasicText(
+                    stringResource(R.string.uninstall_debug_guide_tv),
+                    style = Type.Caption.copy(color = hintColor),
+                    modifier = Modifier.padding(start = 42.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TvDialogCard(
     dialog: TvDialog,
     onDismiss: () -> Unit,
     onDisableKeepAlive: () -> Unit,
     onExit: () -> Unit,
+    onRemoveApp: (String) -> Unit,
+    onCloseDebugging: () -> Unit,
 ) {
     val title: String
     val message: String
@@ -544,10 +1100,57 @@ private fun TvDialogCard(
             destructive = false
             onConfirm = null
         }
+        TvDialog.BoundExit -> {
+            title = stringResource(R.string.uninstall_exit_bound_title)
+            message = stringResource(R.string.uninstall_exit_bound_message)
+            confirm = null
+            destructive = false
+            onConfirm = null
+        }
+        TvDialog.DebugConfirm -> {
+            title = stringResource(R.string.uninstall_debug_confirm_title)
+            message = stringResource(R.string.uninstall_debug_confirm_message_tv)
+            confirm = stringResource(R.string.uninstall_debug_confirm_action)
+            destructive = true
+            onConfirm = onCloseDebugging
+        }
+        TvDialog.DebugClosed -> {
+            title = stringResource(R.string.uninstall_debug_reenable_title)
+            message = stringResource(R.string.uninstall_debug_reenable_message_tv)
+            confirm = null
+            destructive = false
+            onConfirm = null
+        }
+        TvDialog.DebugFinishFirst -> {
+            title = stringResource(R.string.cc_status_debugging_last_step_title)
+            message = stringResource(R.string.cc_status_debugging_last_step_message)
+            confirm = null
+            destructive = false
+            onConfirm = null
+        }
+        is TvDialog.RemoveApp -> {
+            title = stringResource(
+                R.string.uninstall_owner_auto_uninstall_title,
+                dialog.label,
+            )
+            message = stringResource(
+                if (dialog.restorable) {
+                    R.string.uninstall_owner_auto_uninstall_system_message
+                } else {
+                    R.string.uninstall_owner_auto_uninstall_message
+                },
+                dialog.label,
+                dialog.packageName,
+                dialog.accounts.replace("\n", "，"),
+            )
+            confirm = stringResource(R.string.uninstall_owner_auto_uninstall)
+            destructive = true
+            onConfirm = { onRemoveApp(dialog.packageName) }
+        }
     }
     val cancelFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(dialog) {
         withFrameNanos { }
         runCatching { cancelFocus.requestFocus() }
     }

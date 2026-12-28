@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -53,6 +51,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +70,9 @@ import app.orchard.tv.policy.phone.PhoneGardenApk
 import app.orchard.tv.ui.components.consumeTaps
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.phone.PhoneLightColors
+import app.orchard.tv.ui.phone.PhonePageHeader
+import app.orchard.tv.ui.phone.PhonePressable
+import app.orchard.tv.ui.phoneBottomSafeInset
 import app.orchard.tv.ui.phoneIsTablet
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
@@ -149,10 +152,14 @@ internal fun PolicyParentCenterPhoneScreen(
         Unit
     }
 
+    // PHONE-SEAM: keep the scrolling body above the always-visible navigation bar; the header
+    // already clears the top safe area, and the background stays full-bleed behind both bars.
+    val bottomInset = phoneBottomSafeInset()
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(PhoneLightColors.Background),
+            .background(PhoneLightColors.Background)
+            .padding(bottom = bottomInset),
     ) {
         val layout = when {
             maxWidth < 600.dp -> PhoneParentLayout.SINGLE
@@ -168,7 +175,8 @@ internal fun PolicyParentCenterPhoneScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            PhoneParentHeader(
+            PhonePageHeader(
+                title = stringResource(R.string.policy_parent_brand_title),
                 onBack = onBack,
                 refreshEnabled = refreshEnabled,
                 onRefresh = refresh,
@@ -265,64 +273,6 @@ internal fun PolicyParentCenterPhoneScreen(
     }
 }
 
-@Composable
-private fun PhoneParentHeader(
-    onBack: () -> Unit,
-    refreshEnabled: Boolean,
-    onRefresh: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PhoneIconButton(
-            icon = R.drawable.ic_up_back,
-            description = stringResource(R.string.policy_phone_back),
-            onClick = onBack,
-        )
-        Spacer(Modifier.width(4.dp))
-        BasicText(
-            stringResource(R.string.policy_parent_brand_title),
-            style = Type.Headline.copy(fontSize = 20.sp, color = PhoneLightColors.Ink),
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        PhoneIconButton(
-            icon = R.drawable.ic_up_refresh,
-            description = stringResource(R.string.policy_phone_refresh),
-            enabled = refreshEnabled,
-            onClick = onRefresh,
-        )
-    }
-}
-
-@Composable
-private fun PhoneIconButton(
-    icon: Int,
-    description: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(icon),
-            contentDescription = description,
-            modifier = Modifier.size(24.dp),
-            colorFilter = ColorFilter.tint(
-                if (enabled) PhoneLightColors.Ink else PhoneLightColors.Secondary.copy(alpha = 0.35f),
-            ),
-        )
-    }
-}
 
 @Composable
 private fun PhoneEntryCard(
@@ -391,7 +341,9 @@ private fun PhoneEntryRow(
     onClick: () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
-    Box(
+    PhonePressable(
+        onClick = onClick,
+        role = Role.Button,
         modifier = Modifier
             .fillMaxWidth()
             .background(if (selected) PhoneLightColors.SelectedTint else Color.Transparent)
@@ -402,8 +354,7 @@ private fun PhoneEntryRow(
                         size = Size(3.dp.toPx(), size.height),
                     )
                 }
-            }
-            .clickable(role = Role.Button, onClick = onClick),
+            },
     ) {
         Row(
             modifier = Modifier
@@ -439,12 +390,15 @@ private fun PhoneEntryRow(
 /** The same 42x24 pill the uninstall-protection page uses, drawn instead of the system Switch. */
 @Composable
 internal fun PhonePillSwitch(on: Boolean, label: String, onToggle: () -> Unit) {
-    Box(
+    PhonePressable(
+        onClick = onToggle,
+        role = Role.Switch,
+        contentDescription = label,
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(width = 48.dp, height = 44.dp)
-            .semantics { contentDescription = label }
-            .toggleable(value = on, role = Role.Switch, onValueChange = { onToggle() }),
-        contentAlignment = Alignment.Center,
+            .clip(RoundedCornerShape(12.dp))
+            .semantics { toggleableState = ToggleableState(on) },
     ) {
         Box(
             modifier = Modifier
@@ -1580,14 +1534,18 @@ private fun PhoneStaticQr(size: Dp, drawable: Int, description: String) {
 }
 
 @Composable
-private fun PhonePrimaryButton(
+internal fun PhonePrimaryButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
     enabled: Boolean = true,
 ) {
-    Box(
+    PhonePressable(
+        onClick = onClick,
+        enabled = enabled,
+        role = Role.Button,
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .height(46.dp)
             .clip(RoundedCornerShape(12.dp))
@@ -1597,16 +1555,14 @@ private fun PhonePrimaryButton(
                     destructive -> PhoneLightColors.Danger
                     else -> PhoneLightColors.Accent
                 },
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center,
+            ),
     ) {
         BasicText(
             label,
             style = Type.Headline.copy(fontSize = 15.sp, color = Color.White),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 20.dp),
         )
     }
 }
@@ -1618,14 +1574,15 @@ private fun PhoneSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Box(
+    PhonePressable(
+        onClick = onClick,
+        enabled = enabled,
+        role = Role.Button,
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .height(46.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(PhoneLightColors.Tile)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center,
+            .background(PhoneLightColors.Tile),
     ) {
         BasicText(
             label,
@@ -1635,6 +1592,7 @@ private fun PhoneSecondaryButton(
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 20.dp),
         )
     }
 }
@@ -1653,26 +1611,13 @@ internal fun PhoneParentPinGate(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PhoneLightColors.Background),
+            .background(PhoneLightColors.Background)
+            .padding(bottom = phoneBottomSafeInset()),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PhoneIconButton(
-                icon = R.drawable.ic_up_back,
-                description = stringResource(R.string.policy_phone_back),
-                onClick = onClose,
-            )
-            Spacer(Modifier.width(4.dp))
-            BasicText(
-                stringResource(R.string.policy_parent_brand_title),
-                style = Type.Headline.copy(fontSize = 20.sp, color = PhoneLightColors.Ink),
-            )
-        }
+        PhonePageHeader(
+            title = stringResource(R.string.policy_parent_brand_title),
+            onBack = onClose,
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1681,7 +1626,7 @@ internal fun PhoneParentPinGate(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(28.dp))
             Box(
                 modifier = Modifier
                     .size(64.dp)
@@ -1691,153 +1636,29 @@ internal fun PhoneParentPinGate(
             ) {
                 GlyphIcon(Glyph.Shield, PhoneLightColors.Accent, 30.dp)
             }
-            Spacer(Modifier.height(18.dp))
-            BasicText(
-                stringResource(R.string.policy_parent_pin_prompt),
-                style = Type.Headline.copy(
-                    fontSize = 18.sp,
-                    color = PhoneLightColors.Ink,
-                    textAlign = TextAlign.Center,
-                ),
+            Spacer(Modifier.height(16.dp))
+            PhonePinHeading(
+                title = stringResource(R.string.policy_phone_pin_title),
+                subtitle = stringResource(R.string.policy_phone_pin_parent_subtitle),
             )
             Spacer(Modifier.height(20.dp))
-            PhonePinDots(entered.length)
+            PhonePinBoxes(enteredLength = entered.length)
             Spacer(Modifier.height(10.dp))
-            BasicText(
-                error?.let { stringResource(it) } ?: " ",
-                style = Type.Caption.copy(fontSize = 13.sp, color = PhoneLightColors.Danger),
-            )
-            Spacer(Modifier.height(16.dp))
-            PhoneDigitPad(
+            PhonePinErrorSlot(text = error?.let { stringResource(it) })
+            Spacer(Modifier.height(10.dp))
+            PhonePinKeypad(
+                enabled = !verifying,
                 onDigit = onDigit,
                 onErase = onErase,
-                onClose = onClose,
-                enabled = !verifying,
             )
-            Spacer(Modifier.height(12.dp))
-            PhoneTextButton(
-                label = stringResource(R.string.policy_recovery_key),
+            Spacer(Modifier.height(14.dp))
+            PhonePinRecoveryButton(
+                label = stringResource(R.string.policy_phone_use_recovery),
+                enabled = !verifying,
                 onClick = onRecovery,
             )
             Spacer(Modifier.height(32.dp))
         }
-    }
-}
-
-@Composable
-private fun PhonePinDots(enteredLength: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        repeat(6) { index ->
-            val filled = index < enteredLength
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(if (filled) PhoneLightColors.Ink else Color.Transparent)
-                    .border(
-                        1.5.dp,
-                        if (filled) PhoneLightColors.Ink else PhoneLightColors.Secondary,
-                        CircleShape,
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PhoneDigitPad(
-    onDigit: (Char) -> Unit,
-    onErase: () -> Unit,
-    onClose: () -> Unit,
-    enabled: Boolean,
-    // The gate sits on the light page (white keys); a dialog card is already white, so it
-    // passes the gray tile color instead.
-    keyBackground: Color = PhoneLightColors.Card,
-) {
-    val rows = listOf("123", "456", "789")
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { digit ->
-                    PhoneKeyTile(
-                        label = digit.toString(),
-                        compact = false,
-                        enabled = enabled,
-                        background = keyBackground,
-                        onClick = { onDigit(digit) },
-                    )
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PhoneKeyTile(
-                label = stringResource(R.string.policy_parent_close),
-                compact = true,
-                enabled = enabled,
-                background = keyBackground,
-                onClick = onClose,
-            )
-            PhoneKeyTile(
-                label = "0",
-                compact = false,
-                enabled = enabled,
-                background = keyBackground,
-                onClick = { onDigit('0') },
-            )
-            PhoneKeyTile(
-                label = stringResource(R.string.policy_delete),
-                compact = true,
-                enabled = enabled,
-                background = keyBackground,
-                onClick = onErase,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PhoneKeyTile(
-    label: String,
-    compact: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    background: Color = PhoneLightColors.Card,
-) {
-    Box(
-        modifier = Modifier
-            .size(width = 72.dp, height = 48.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(background)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
-            label,
-            style = Type.Headline.copy(
-                fontSize = if (compact) 12.sp else 20.sp,
-                color = if (enabled) PhoneLightColors.Ink else PhoneLightColors.Secondary,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun PhoneTextButton(label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        BasicText(
-            label,
-            style = Type.Body.copy(fontSize = 13.sp, color = PhoneLightColors.Accent),
-        )
     }
 }
 
@@ -1895,6 +1716,50 @@ internal fun PhoneParentDisableDialog(
                     enabled = !busy,
                 )
             }
+        }
+    }
+}
+
+/** Remote-bound child mode cannot be turned off locally; one dismissible notice. */
+@Composable
+internal fun PhoneBoundDisableDialog(onDismiss: () -> Unit) {
+    BackHandler { onDismiss() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.32f))
+            .dismissOnTap { onDismiss() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(PhoneLightColors.Card)
+                .consumeTaps()
+                .padding(20.dp),
+        ) {
+            BasicText(
+                stringResource(R.string.policy_bound_disable_title),
+                style = Type.Headline.copy(fontSize = 17.sp, color = PhoneLightColors.Ink),
+            )
+            Spacer(Modifier.height(10.dp))
+            BasicText(
+                stringResource(R.string.policy_switch_off_bound_remote),
+                style = Type.Body.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = PhoneLightColors.Secondary,
+                ),
+            )
+            Spacer(Modifier.height(20.dp))
+            PhonePrimaryButton(
+                label = stringResource(R.string.policy_bound_disable_ok),
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -1978,7 +1843,9 @@ internal fun PhoneSpeechConsentDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(
+                PhonePressable(
+                    onClick = { useBing = !useBing },
+                    role = Role.Checkbox,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
@@ -1987,11 +1854,14 @@ internal fun PhoneSpeechConsentDialog(
                             width = 1.dp,
                             color = PhoneLightColors.Divider,
                             shape = RoundedCornerShape(10.dp),
-                        )
-                        .clickable(role = Role.Checkbox) { useBing = !useBing }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        ),
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                     Box(
                         modifier = Modifier
                             .size(20.dp)
@@ -2027,6 +1897,7 @@ internal fun PhoneSpeechConsentDialog(
                         ),
                         modifier = Modifier.weight(1f),
                     )
+                    }
                 }
             }
             Column(
@@ -2116,117 +1987,61 @@ internal fun PhoneInitialPinDialog(
         }
     }
 
-    BackHandler(enabled = !busy) { onDismiss() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f))
-            .dismissOnTap { if (!busy) onDismiss() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(PhoneLightColors.Card)
-                .consumeTaps()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            BasicText(
-                stringResource(
-                    when (step) {
-                        0 -> R.string.policy_setup_pin_title
-                        1 -> R.string.policy_setup_pin_again
-                        else -> R.string.policy_setup_recovery_title
-                    },
-                ),
-                style = Type.Headline.copy(
-                    fontSize = 19.sp,
-                    color = PhoneLightColors.Ink,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+    PhonePinModal(onDismiss = onDismiss, dismissible = !busy) {
+        PhonePinHeading(
+            title = stringResource(
+                when (step) {
+                    0 -> R.string.policy_setup_pin_title
+                    1 -> R.string.policy_setup_pin_again
+                    else -> R.string.policy_setup_recovery_title
+                },
+            ),
+            subtitle = stringResource(
+                when (step) {
+                    0 -> R.string.policy_setup_body
+                    1 -> R.string.policy_setup_pin_again_hint
+                    else -> R.string.policy_setup_recovery_body
+                },
+            ),
+        )
+        Spacer(Modifier.height(18.dp))
+        if (step < 2) {
+            PhonePinBoxes(enteredLength = entered.length)
+            Spacer(Modifier.height(8.dp))
+            PhonePinErrorSlot(text = error?.let { stringResource(it) })
+            Spacer(Modifier.height(8.dp))
+            PhonePinKeypad(
+                enabled = !busy,
+                onDigit = ::type,
+                onErase = ::erase,
             )
-            Spacer(Modifier.height(6.dp))
-            BasicText(
-                stringResource(
-                    when (step) {
-                        0 -> R.string.policy_setup_body
-                        1 -> R.string.policy_setup_pin_again_hint
-                        else -> R.string.policy_setup_recovery_body
-                    },
-                ),
-                style = Type.Caption.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = PhoneLightColors.Secondary,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
-            if (step < 2) {
-                PhonePinDots(entered.length)
-                Spacer(Modifier.height(10.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(PhoneLightColors.Tile)
+                    .padding(vertical = 16.dp, horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 BasicText(
-                    error?.let { stringResource(it) } ?: " ",
-                    style = Type.Caption.copy(
-                        fontSize = 12.sp,
-                        color = PhoneLightColors.Danger,
+                    recoveryCode,
+                    style = Type.Headline.copy(
+                        fontSize = 26.sp,
+                        color = PhoneLightColors.Accent,
                         textAlign = TextAlign.Center,
                     ),
                     modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(14.dp))
-                PhoneDigitPad(
-                    onDigit = ::type,
-                    onErase = ::erase,
-                    onClose = { if (!busy) onDismiss() },
-                    enabled = !busy,
-                    keyBackground = PhoneLightColors.Tile,
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PhoneLightColors.Tile)
-                        .padding(vertical = 16.dp, horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        recoveryCode,
-                        style = Type.Headline.copy(
-                            fontSize = 26.sp,
-                            color = PhoneLightColors.Accent,
-                            textAlign = TextAlign.Center,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                BasicText(
-                    error?.let { stringResource(it) } ?: " ",
-                    style = Type.Caption.copy(
-                        fontSize = 12.sp,
-                        color = PhoneLightColors.Danger,
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(14.dp))
-                PhonePrimaryButton(
-                    label = stringResource(R.string.policy_setup_recovery_saved),
-                    onClick = ::save,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            PhonePinErrorSlot(text = error?.let { stringResource(it) })
+            Spacer(Modifier.height(14.dp))
+            PhonePinPrimaryButton(
+                label = stringResource(R.string.policy_setup_recovery_saved),
+                enabled = !busy,
+                onClick = ::save,
+            )
         }
     }
 }
@@ -2366,7 +2181,9 @@ internal fun PhoneCloudConsentDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(14.dp))
-                Row(
+                PhonePressable(
+                    onClick = { toggleCheck() },
+                    role = Role.Checkbox,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
@@ -2379,11 +2196,14 @@ internal fun PhoneCloudConsentDialog(
                                 PhoneLightColors.Divider
                             },
                             shape = RoundedCornerShape(10.dp),
-                        )
-                        .clickable(role = Role.Checkbox) { toggleCheck() }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        ),
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                     Box(
                         modifier = Modifier
                             .size(20.dp)
@@ -2419,6 +2239,7 @@ internal fun PhoneCloudConsentDialog(
                         ),
                         modifier = Modifier.weight(1f),
                     )
+                    }
                 }
                 BasicText(
                     if (showCheckError) {
@@ -2431,14 +2252,19 @@ internal fun PhoneCloudConsentDialog(
                         .fillMaxWidth()
                         .padding(start = 12.dp, top = 5.dp),
                 )
-                Row(
+                PhonePressable(
+                    onClick = { legalOpen = true },
+                    role = Role.Button,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button) { legalOpen = true }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clip(RoundedCornerShape(10.dp)),
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                     BasicText(
                         "›",
                         style = Type.Body.copy(fontSize = 14.sp, color = PhoneLightColors.Warning),
@@ -2454,6 +2280,7 @@ internal fun PhoneCloudConsentDialog(
                         ),
                         modifier = Modifier.weight(1f),
                     )
+                    }
                 }
             }
             // Fade the body's bottom edge while more content is below, so rows are not
@@ -2562,17 +2389,17 @@ private fun PhoneConsentActionButton(
     primary: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
+    PhonePressable(
+        onClick = onClick,
+        role = Role.Button,
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
                 if (primary) PhoneLightColors.Accent else PhoneLightColors.Tile,
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+            ),
     ) {
         BasicText(
             label,
@@ -2582,6 +2409,7 @@ private fun PhoneConsentActionButton(
                 textAlign = TextAlign.Center,
             ),
             maxLines = 2,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
 }
@@ -2596,33 +2424,15 @@ private fun PhoneLegalDocumentPage(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PhoneLightColors.Background),
+            .background(PhoneLightColors.Background)
+            .padding(bottom = phoneBottomSafeInset()),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PhoneIconButton(
-                icon = R.drawable.ic_up_back,
-                description = stringResource(R.string.policy_phone_back),
-                onClick = onBack,
-            )
-            Spacer(Modifier.width(4.dp))
-            BasicText(
-                stringResource(R.string.policy_v6_legal_title),
-                style = Type.Headline.copy(
-                    fontSize = 18.sp,
-                    lineHeight = 22.sp,
-                    color = PhoneLightColors.Ink,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        PhonePageHeader(
+            title = stringResource(R.string.policy_v6_legal_title),
+            onBack = onBack,
+            titleSize = 18.sp,
+            maxTitleLines = 2,
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -239,6 +239,8 @@
     <string name="policy_hosted_manual_title">Заплануйте на телефоні</string>
     <string name="policy_hosted_manual_body">Новий час розваг надсилається з телефона. Режим навчання й тимчасовий вхід і далі доступні.</string>
     <string name="policy_no_timed_apps_title">Немає застосунків для розваг</string>
+    <string name="policy_all_apps_unlimited_title">Усі застосунки без обмежень</string>
+    <string name="policy_all_apps_unlimited_body">Цей акаунт може одразу відкривати будь-які застосунки без обмеження часу.</string>
     <string name="policy_no_timed_apps_body">Оберіть застосунки для розваг у «Батьківський контроль → Локальне налаштування».</string>
     <string name="policy_action_rejected">Зараз почати не можна. Спробуйте пізніше.</string>
     <string name="policy_no_unlock_route">Немає розблокування. Попросіть батьків увімкнути.</string>
@@ -305,6 +307,16 @@
     <string name="policy_route_count_zero">Сьогодні спроб немає</string>
     <string name="policy_route_count_exhausted">Спроби на сьогодні вичерпано</string>
     <string name="policy_route_quota_exhausted">Розважальний час на сьогодні вичерпано</string>
+    <string name="policy_prompt_entertainment_used_up">Час для розваг на сьогодні вичерпано. Поверніться завтра.</string>
+    <string name="policy_prompt_study_used_up">Час для навчання на сьогодні вичерпано. Поверніться завтра.</string>
+
+    <string name="policy_prompt_entertainment_quota_used">Квота розваг на сьогодні: %1$d хв (вичерпана).</string>
+    <string name="policy_prompt_study_quota_used">Квота навчання на сьогодні: %1$d хв (вичерпана).</string>
+    <string name="policy_prompt_entertainment_guide_local">Як змінити: відкрийте застосунок PlanYourTV Батьки → Налаштування користувача → План часу розваг → План часу → Квота розваг.</string>
+    <string name="policy_prompt_study_guide_local">Як змінити: відкрийте застосунок PlanYourTV Батьки → Налаштування користувача → План часу розваг → План часу → Квота навчання.</string>
+    <string name="policy_prompt_entertainment_guide_remote">Як змінити: відкрийте застосунок Youxiaobei на телефоні → Захист екрана → %1$s → Налаштування навчання й розваг → Розклад → Денна квота розваг.</string>
+    <string name="policy_prompt_study_guide_remote">Як змінити: відкрийте застосунок Youxiaobei на телефоні → Захист екрана → %1$s → Налаштування навчання й розваг → Розклад → Денна квота навчання.</string>
+    <string name="policy_prompt_guide_this_device">цей телевізор</string>
     <string name="policy_route_study_not_configured">Попросіть батьків додати навчальний застосунок</string>
     <string name="policy_route_quiz_hint">Розраховується за результатом вікторини</string>
     <string name="policy_route_available_minutes">Доступно %1$d хв</string>
@@ -350,7 +362,8 @@
     <string name="policy_focus_study_reward_progress">Навчання: %1$d з %2$d хв · далі %3$d хв екранного часу.</string>
     <string name="policy_focus_study_reward_missed">Винагорода зараз недоступна. Навчання триває і зараховується.</string>
     <string name="policy_focus_study_reward_unreachable">Доступного часу не вистачає для винагороди. Навчання триває і зараховується.</string>
-    <string name="policy_focus_study_reward_countdown_label">До винагороди</string>
+
+    <string name="policy_focus_study_reward_quota_used_up">Час для розваг на сьогодні вичерпано. За це навчання винагорода не нараховується; навчальний час усе одно зараховується.</string>    <string name="policy_focus_study_reward_countdown_label">До винагороди</string>
     <string name="policy_focus_study_session_countdown_label">Залишилося навчання</string>
     <string name="policy_focus_study_exit">Вийти з фокусу</string>
     <string name="policy_focus_study_leave">Вийти</string>
@@ -359,7 +372,9 @@
     <string name="policy_focus_study_exit_confirm">Все одно вийти</string>
     <string name="policy_focus_study_hint">Якщо залишити навчальний застосунок, відлік призупиняється. Натисніть «Продовжити навчання», щоб продовжити; вимкнення екрана також ставить на паузу.</string>
     <string name="policy_focus_study_intro_hint">Почніть фокус, щоб відкрити навчальний застосунок. Якщо вийти з нього, відлік призупиниться.</string>
-    <string name="policy_focus_study_daily_limit">На сьогодні не вистачає екранного часу</string>
+    <string name="policy_focus_study_daily_limit">Навчальний час на сьогодні вичерпано</string>
+    <string name="policy_focus_study_quota_remaining">Залишок навчального ліміту на сьогодні: %1$d хв</string>
+    <string name="policy_focus_study_quota_unlimited">Навчальний ліміт на сьогодні: без обмежень</string>
     <string name="policy_focus_study_window_short">До кінця дозволеного часу занадто мало, щоб завершити обмін</string>
     <string name="policy_lock_quiz_local_footer">Розважальний застосунок · Питання ШІ. За відповіді — час.</string>
     <string name="policy_lock_quiz_remote_footer">Розважальний застосунок · Питання батьків. За відповіді — час.</string>
@@ -411,12 +426,15 @@
     <string name="policy_subject_cloud">Хмарний учасник</string>
     <string name="policy_subject_web_hint">Ім’я та фото можна змінити у веб-центрі батьків.</string>
     <string name="policy_subject_single_hint">На цьому телевізорі один учасник. Додавайте дітей у батьківському центрі на телефоні; телевізор враховує налаштування лише поточного учасника.</string>
+    <string name="policy_subject_switch_parent_free">Акаунт батьків: для зміни пароль не потрібен</string>
+    <string name="policy_member_role_child">Дитина</string>
+    <string name="policy_member_role_parent">Батьки</string>
     <string name="policy_subject_switch_title">Змінити учасника</string>
     <string name="policy_subject_switch_pin_title">Введіть пароль користувача %1$s</string>
     <string name="policy_subject_current">Поточний</string>
-    <string name="policy_subject_switch_global_on">Для зміни потрібен пароль користувача</string>
+    <string name="policy_subject_switch_global_on">Дитині для зміни акаунта потрібен пароль вибраного користувача</string>
     <string name="policy_subject_switch_global_off">Зміна без пароля</string>
-    <string name="policy_subject_switch_global_exempt">Для зміни потрібен пароль · без пароля %1$s–%2$s</string>
+    <string name="policy_subject_switch_global_exempt">Дитині для зміни потрібен пароль · без пароля %1$s–%2$s</string>
     <string name="policy_subject_switching">Перемикання…</string>
     <string name="policy_subject_switch_busy">Дочекайтеся завершення таймера або тесту.</string>
     <string name="policy_subject_switch_cloud">Поки телевізор прив’язаний до хмари, зміна учасника недоступна.</string>
@@ -472,6 +490,9 @@
     <string name="policy_switch_need_network">Спочатку підключіться до інтернету, щоб завершити хмарний сеанс.</string>
     <string name="policy_switch_failed">Не вдалося перемкнути. Режим не змінено.</string>
     <string name="policy_switch_bound_cloud_only">ТВ прив\'язано до сім\'ї, тому вікторина працює лише в хмарному режимі. Відв\'яжіть сім\'ю, щоб перейти на локальний режим.</string>
+    <string name="policy_bound_disable_title">Не вдається вимкнути дитячий режим</string>
+    <string name="policy_switch_off_bound_remote">Дистанційне керування прив’язано. Спочатку відв’яжіть його на телефоні, а потім вимикайте дитячий режим.</string>
+    <string name="policy_bound_disable_ok">Зрозуміло</string>
     <string name="cc_parent_control">Батьківський центр</string>
     <string name="cc_kidswall_title">Шпалери дитячого режиму</string>
     <string name="cc_kidswall_hint">Скануйте код телефоном у тій самій мережі Wi-Fi, щоб налаштувати шпалери цієї дитини.</string>
@@ -599,4 +620,10 @@
     <string name="policy_quiz_dictation_sound_off">Звук вимк</string>
     <string name="policy_quiz_dictation_sound_on_desc">Звуки клавіш англійського диктанту увімкнено</string>
     <string name="policy_quiz_dictation_sound_off_desc">Звуки клавіш англійського диктанту вимкнено</string>
+    <string name="policy_phone_pin_title">Батьківський пароль</string>
+    <string name="policy_phone_pin_generic_subtitle">Введіть 6-значний пароль</string>
+    <string name="policy_phone_pin_exit_subtitle">Введіть 6-значний пароль, щоб тимчасово вийти з дитячого режиму</string>
+    <string name="policy_phone_pin_parent_subtitle">Введіть 6-значний пароль для входу до батьківського центру</string>
+    <string name="policy_phone_use_recovery">Використати код відновлення</string>
+    <string name="policy_phone_pin_subject_subtitle">Введіть 6-значний пароль цього користувача</string>
 </resources>

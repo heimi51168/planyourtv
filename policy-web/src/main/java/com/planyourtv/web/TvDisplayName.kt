@@ -24,6 +24,9 @@ object TvDisplayName {
     /** Long enough for any real name, short enough for a one-line field on the phone. */
     private const val MAX_LENGTH = 64
 
+    /** Page headers append the device label to the page title, so it must stay short. */
+    private const val SHORT_MAX_LENGTH = 18
+
     fun of(context: Context): String = choose(
         configured = runCatching {
             Settings.Global.getString(context.contentResolver, DEVICE_NAME_KEY)
@@ -31,6 +34,21 @@ object TvDisplayName {
         model = Build.MODEL,
         manufacturer = Build.MANUFACTURER,
     )
+
+    /**
+     * The compact device label shown next to the web page title: the same name as [of], with
+     * collapsed whitespace and a hard length cap so several devices stay distinguishable in a
+     * phone header.
+     */
+    fun shortLabel(context: Context): String = compact(of(context))
+
+    /** Whitespace-collapsed and capped (with an ellipsis) display name; blank stays blank. */
+    internal fun compact(raw: String?, maxLength: Int = SHORT_MAX_LENGTH): String {
+        val text = raw?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
+        if (text.codePointCount(0, text.length) <= maxLength) return text
+        val end = text.offsetByCodePoints(0, maxLength - 1)
+        return text.substring(0, end).trimEnd() + "…"
+    }
 
     /** The precedence above, as a pure choice, so every source is testable. */
     internal fun choose(configured: String?, model: String?, manufacturer: String?): String {

@@ -8432,7 +8432,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
 
   function applyI18n() {
     document.documentElement.lang = lang;
-    document.title = t("title");
+    renderDocumentTitle();
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       el.textContent = t(el.dataset.i18n);
     });
@@ -10078,6 +10078,18 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     return node;
   }
 
+  // The TV's own short device label from /api/parent/bootstrap, so a parent managing several
+  // devices can tell whose page each header belongs to. Absent on an older server: no suffix.
+  function parentDeviceLabel() {
+    const raw = parentBootstrap && parentBootstrap.deviceLabel;
+    return typeof raw === "string" ? raw.trim() : "";
+  }
+
+  function renderDocumentTitle() {
+    const label = parentDeviceLabel();
+    document.title = t("title") + (label ? ` (${label})` : "");
+  }
+
   function renderSubjectChip() {
     const chip = $("subjectChip");
     if (!chip) return;
@@ -10094,7 +10106,17 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     // member name and the member the TV is actually running sit below it.
     const titleNode = chip.querySelector("[data-page-title]");
     if (titleNode) {
-      titleNode.textContent = t(TAB_TITLE_KEYS[activeTab] || "tabGenerate");
+      titleNode.textContent = "";
+      titleNode.appendChild(document.createTextNode(
+        t(TAB_TITLE_KEYS[activeTab] || "tabGenerate"),
+      ));
+      const label = parentDeviceLabel();
+      if (label) {
+        const tag = document.createElement("span");
+        tag.className = "subject-chip-device";
+        tag.textContent = ` (${label})`;
+        titleNode.appendChild(tag);
+      }
     }
     const subNode = chip.querySelector("[data-subject-sub]");
     if (subNode) {
@@ -12190,6 +12212,30 @@ let presetBank = { bankId: "", total: 0, available: 0 };
       },
       openSubjectPicker: () => openSubjectDialog(),
       editingSubjectId: () => editingSubjectUserId,
+      // The user tab header shares this page's session roster and uploaded-avatar cache so
+      // switching to it paints the same avatar immediately, without waiting for the parent
+      // snapshot or an editor-lease blob fetch.
+      sessionMembers: () => familyMembers.map((member, index) => ({
+        userId: member.userId,
+        name: member.name,
+        avatarPreset: member.avatarPreset,
+        avatarRevision: member.avatarRevision,
+        avatarUrl: member.avatarUrl || null,
+        isActive: Boolean(member.isActive),
+        status: "ACTIVE",
+        sortOrder: index,
+      })),
+      cachedAvatarUrl: (member) => {
+        if (!member || !member.avatarUrl) return "";
+        const revision = String(member.avatarRevision || 0);
+        const cached = subjectAvatarCache.get(member.userId);
+        return cached && cached.revision === revision ? cached.url : "";
+      },
+      avatarUrl: (member) => {
+        if (!member || !member.avatarUrl) return Promise.resolve("");
+        return subjectAvatarObjectUrl(member, String(member.avatarRevision || 0))
+          .then((url) => url || "");
+      },
       suspendParent: () => {
         if (window.ParentCenterUI && window.ParentCenterUI.suspend) {
           window.ParentCenterUI.suspend();
@@ -17804,6 +17850,7 @@ let presetBank = { bankId: "", total: 0, available: 0 };
     loadGeneratePrefs();
     syncGenerateComposer(true);
     parentBootstrap = await loadParentBootstrap();
+    renderDocumentTitle();
     if (parentBootstrap && !parentWebAvailable(parentBootstrap)) {
       // V29: remote/bound/child-mode-off is a terminal disabled page. Do not initialize the
       // parent center or the quiz login, and do not call /api/quiz/auth/*.

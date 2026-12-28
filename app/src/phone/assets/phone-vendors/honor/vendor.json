@@ -1,0 +1,262 @@
+{
+  "schemaVersion": 3,
+  "id": "honor",
+  "match": {
+    "manufacturer": [
+      "honor"
+    ],
+    "brand": [
+      "honor"
+    ]
+  },
+  "hooksClass": "app.orchard.tv.phone.vendor.honor.HonorVendorHooks",
+  "versionProps": [
+    "ro.build.version.magic",
+    "msc.config.magic.version"
+  ],
+  "sdkVersions": {
+    "29": {
+      "family": "MagicOS",
+      "major": 4
+    }
+  },
+  "routes": {
+    "autostart": {
+      "candidates": [
+        {
+          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+        }
+      ]
+    },
+    "backgroundPopup": {
+      "candidates": [
+        {
+          "action": "android.settings.APP_SEARCH_SETTINGS",
+          "package": "com.android.settings",
+          "query": "后台弹出界面",
+          "os": {
+            "family": [
+              "MagicOS"
+            ],
+            "majorMin": 10
+          }
+        },
+        {
+          "action": "android.settings.action.MANAGE_OVERLAY_PERMISSION",
+          "data": "package:{package}"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "notifications": {
+      "candidates": [
+        {
+          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.notificationmanager.NotificationManagmentActivity",
+          "extras": { "package_name": "{package}" }
+        },
+        {
+          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.appcontrol.activity.PermissionControlActivity",
+          "extras": { "package_name": "{package}", "permission_type": "notification" }
+        },
+        {
+          "action": "android.settings.APP_NOTIFICATION_SETTINGS",
+          "os": { "sdkMin": 26 },
+          "extras": { "android.provider.extra.APP_PACKAGE": "{package}" }
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ],
+      "manual": [
+        "设置 → 应用 → 应用管理 → PlanYourTV → 通知 → 允许"
+      ]
+    },
+    "usageAccess": {
+      "candidates": [
+        {
+          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.appcontrol.activity.PermissionControlActivity",
+          "extras": { "package_name": "{package}", "permission_type": "usage_stats" }
+        },
+        {
+          "action": "android.settings.USAGE_ACCESS_SETTINGS"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ]
+    },
+    "accessibility": {
+      "candidates": [
+        {
+          "action": "com.hihonor.systemmanager.accessibility.ACCESSIBILITY_SETTINGS",
+          "package": "com.hihonor.systemmanager",
+          "extras": { "package_name": "{package}" }
+        },
+        {
+          "component": "com.hihonor.systemmanager/com.hihonor.systemmanager.appcontrol.activity.PermissionControlActivity",
+          "extras": { "package_name": "{package}", "permission_type": "accessibility" }
+        },
+        {
+          "action": "android.settings.ACCESSIBILITY_SETTINGS"
+        }
+      ]
+    },
+    "notificationListener": {
+      "candidates": [
+        {
+          "action": "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"
+        },
+        {
+          "action": "android.settings.APPLICATION_DETAILS_SETTINGS",
+          "data": "package:{package}"
+        }
+      ],
+      "manual": [
+        "设置 → 应用 → 应用管理 → 特殊应用权限 → 通知使用权限 → PlanYourTV → 允许"
+      ]
+    },
+    "accounts": {
+      "candidates": [
+        {
+          "action": "com.hihonor.id.ACTION_MAIN_SETTINGS",
+          "component": "com.hihonor.id/com.hihonor.hnid20.AccountCenter.JumpCenterFromSdkActivity"
+        }
+      ]
+    },
+    "userAccounts": {
+      "candidates": [
+        {
+          "action": "android.settings.SYNC_SETTINGS"
+        },
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ]
+    }
+  },
+  "flags": {},
+  "manual": [
+    "手机管家 → 应用启动管理 → PlanYourTV → 关闭「自动管理」→ 允许自启动 / 关联启动 / 后台活动"
+  ],
+  "backgroundPopup": {
+    "required": "yes",
+    "verifiedOn": [
+      "NDL-W09 / MagicOS 10（自启动页与设置搜索）",
+      "CLK-AN00 / MagicOS 8.0 / Android 14（显示在其他应用的上层实测：开→自检通过，关→被拦截；应用启动管理与电池白名单不能放行）"
+    ],
+    "manual": [
+      "MagicOS 8：打开「显示在其他应用的上层」→ PlanYourTV → 允许",
+      "MagicOS 10：设置中搜索「后台弹出界面」→ PlanYourTV → 允许",
+      "搜不到时：设置 → 应用 → 权限管理 → 右上角菜单 → 关闭「权限精简显示」，再搜索该项"
+    ]
+  },
+  "powerSave": {
+    "support": "unsupported",
+    "packages": [],
+    "verifiedOn": [],
+    "reason": "荣耀的系统管理器同时承载自启动和应用管理，屏蔽会破坏系统设置。",
+    "manual": []
+  },
+  "capabilities": {
+    "voiceAssistant": {
+      "required": "yes",
+      "state": {
+        "probe": "shell",
+        "shell": "pm list packages -d",
+        "expect": "package:com.hihonor.magicvoice"
+      },
+      "provision": [
+        {
+          "shell": [
+            {
+              "cmd": "pm disable-user --user 0 com.hihonor.magicvoice",
+              "verify": "pm list packages -d | grep -q '^package:com\\.hihonor\\.magicvoice$'"
+            }
+          ]
+        },
+        {
+          "manual": [
+            "如需关闭语音助手，可在系统设置 → 应用 → 应用管理中停用「YOYO 语音」"
+          ]
+        }
+      ],
+      "verifiedOn": [
+        "NDL-W09 / MagicOS 10 / Android 16（Shizuku 自动停用 MagicVoice，语音助手关闭）"
+      ]
+    }
+  },
+  "packageRoles": {
+    "stockLaunchers": [
+      "com.hihonor.android.launcher"
+    ],
+    "recentTasksHosts": [
+      "com.hihonor.android.launcher"
+    ],
+    "brandPackageKeywords": [
+      "hihonor",
+      "honor",
+      "magicos"
+    ]
+  },
+  "navigation": {
+    "reads": [
+      {
+        "setting": "secure:navigation_mode",
+        "values": {
+          "201": "threeButton",
+          "202": "threeButton",
+          "105": "gesture",
+          "106": "gesture",
+          "0": "threeButton",
+          "1": "twoButton",
+          "2": "gesture"
+        }
+      },
+      {
+        "setting": "secure:secure_gesture_navigation",
+        "values": {
+          "0": "threeButton",
+          "1": "gesture"
+        }
+      }
+    ],
+    "switch": [
+      {
+        "shell": {
+          "cmd": "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton",
+          "verify": "cmd overlay list | grep -q '^\\[x\\] com\\.android\\.internal\\.systemui\\.navbar\\.threebutton$'"
+        }
+      },
+      {
+        "shell": {
+          "cmd": "cmd overlay enable-exclusive --category com.android.internal.navigation_bar_mode com.android.internal.systemui.navbar.threebutton",
+          "verify": "cmd overlay list | grep -q '^\\[x\\] com\\.android\\.internal\\.systemui\\.navbar\\.threebutton$'"
+        }
+      },
+      {
+        "setting": "secure:secure_gesture_navigation",
+        "value": "0"
+      }
+    ],
+    "route": {
+      "candidates": [
+        {
+          "action": "android.settings.APP_SEARCH_SETTINGS",
+          "package": "com.android.settings"
+        },
+        {
+          "action": "android.settings.SETTINGS"
+        }
+      ]
+    },
+    "manual": [
+      "设置 → 系统和更新 → 系统导航方式 → 屏幕内三键导航"
+    ],
+    "verifiedOn": []
+  }
+}

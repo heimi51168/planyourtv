@@ -1,0 +1,58 @@
+<resources>
+    <string name="ownerbridge_channel_name">Құрылғы иесін орнату</string>
+    <string name="ownerbridge_title">Құрылғы иесін орнату</string>
+    <string name="ownerbridge_stop">Тоқтату</string>
+    <string name="ownerbridge_waiting_shizuku">Shizuku күтілуде. Оны компьютерде adb арқылы іске қосыңыз.</string>
+    <string name="ownerbridge_waiting_accounts">Тіркелгілердің жойылуы күтілуде (құрылғыда: %1$d). Орнату автоматты түрде жалғасады.</string>
+    <string name="ownerbridge_waiting_accounts_unknown">Тіркелгілердің жойылуы күтілуде. Орнату автоматты түрде жалғасады.</string>
+    <string name="ownerbridge_waiting_users">Қосымша пайдаланушылардың жойылуы күтілуде (пайдаланушылар: %1$d).</string>
+    <string name="ownerbridge_waiting_users_unknown">Қосымша пайдаланушылардың жойылуы күтілуде.</string>
+    <string name="ownerbridge_owner_conflict">Басқа қолданба қазірдің өзінде құрылғы немесе профиль иесі.</string>
+    <string name="ownerbridge_attempting">Құрылғы иесі орнатылуда…</string>
+    <string name="ownerbridge_device_owner">Құрылғы иесі белсенді. Жоюдан қорғау қосылған.</string>
+    <string name="ownerbridge_profile_owner">Профиль иесі белсенді. Жоюдан қорғау қосылған.</string>
+    <string name="ownerbridge_failed">Құрылғы иесін орнату сәтсіз аяқталды. Журналды тексеріп, қайталап көріңіз.</string>
+    <string name="ownerbridge_timeout">Ұзақ күтуден кейін орнату тоқтатылды. Дайын болғанда қайта іске қосыңыз.</string>
+    <string name="ownerbridge_stopped">Орнату тоқтатылды.</string>
+    <string name="ownerbridge_common_title">Shizuku рұқсаттары</string>
+    <string name="ownerbridge_common_running">Жалпы рұқсаттар берілуде…</string>
+
+    <string name="ownerbridge_log_started">Жабдық иесін автоматты орнату басталды</string>
+    <string name="ownerbridge_log_accounts">Табылған тіркелгілер: %1$d: %2$s</string>
+    <string name="ownerbridge_log_own_removed">Қолданбаның %1$d қызметтік тіркелгісі жойылды</string>
+    <string name="ownerbridge_log_own_remove_failed">Қолданбаның қызметтік тіркелгісін жою мүмкін болмады: %1$s</string>
+    <string name="ownerbridge_log_read_failed">%1$s оқу мүмкін болмады</string>
+    <string name="ownerbridge_log_parse_failed">%1$s шығысын талдау мүмкін болмады</string>
+    <string name="ownerbridge_log_owner_conflict_detail">Басқа иесі бар: %1$s</string>
+    <string name="ownerbridge_log_attempt_do">dpm set-device-owner орындалуда (%1$s)</string>
+    <string name="ownerbridge_log_attempt_po">dpm set-profile-owner орындалуда (%1$s)</string>
+    <string name="ownerbridge_log_owner_attempts_failed">Құрылғы иесін де, профиль иесін де орнату сәтсіз аяқталды</string>
+    <string name="ownerbridge_log_device_owner_attempt_failed">Құрылғы иесін орнату сәтсіз аяқталды</string>
+    <string name="ownerbridge_log_clear_legacy_role">Алдыңғы профиль иесі немесе құрылғы әкімшісі табылды (%1$s); тазалануда</string>
+    <string name="ownerbridge_log_clear_legacy_role_failed">Алдыңғы профиль иесін немесе құрылғы әкімшісін тазалау мүмкін болмады: %1$s</string>
+    <string name="ownerbridge_log_command">%1$s қайтару коды %2$d: %3$s</string>
+    <string name="ownerbridge_log_no_output">(шығыс жоқ)</string>
+
+    <string name="ownerbridge_log_common_not_ready">Shizuku дайын емес; жалпы рұқсаттар берілмеді</string>
+    <string name="ownerbridge_log_common_manifest_failed">Қолданбаның жарияланған рұқсаттарын оқу мүмкін болмады; жалпы рұқсаттар берілмеді</string>
+    <string name="ownerbridge_log_common_done">Жалпы рұқсаттар: сәтті %1$d, қате %2$d</string>
+    <string name="ownerbridge_log_common_failed">%1$s: қате — %2$s</string>
+    <string name="ownerbridge_log_common_optional">Жүйе қосымша тармақтарды қабылдамады: %1$s</string>
+    <string name="ownerbridge_log_route_manual">%1$s: қолмен баптау қажет (%2$s): %3$s</string>
+
+    <string name="ownerbridge_log_static_ip_applied">Жергілікті желідегі IP мекенжайы бекітілді: %1$s</string>
+    <string name="ownerbridge_log_static_ip_skipped">Wi-Fi қосылмаған; жергілікті желідегі IP мекенжайы бекітілмеді</string>
+    <string name="ownerbridge_log_static_ip_unsupported">Android бағдарламасының бұл нұсқасы жергілікті желідегі IP мекенжайын бекітуді қолдамайды; өткізіп жіберілді</string>
+    <string name="ownerbridge_log_static_ip_failed">Жергілікті желідегі IP мекенжайын бекіту сәтсіз; кейінірек қайталаңыз</string>
+
+    <string name="ownerbridge_removing_app">Блоктайтын тіркелгісі бар қолданба жойылуда…</string>
+    <string name="ownerbridge_log_account_guidance">Жүйелік параметрлерде бұл тіркелгі көрінбесе, жоғарыдағы беттегі сәйкес қолданбаны жойыңыз.</string>
+    <string name="ownerbridge_log_remove_app">%1$s (%2$s) жойылуда</string>
+    <string name="ownerbridge_log_remove_success">%1$s жойылды; тіркелгілер қайта тексерілуде.</string>
+    <string name="ownerbridge_log_remove_failed">%1$s жою мүмкін болмады; команда шығысын қараңыз немесе қайталап көріңіз.</string>
+    <string name="ownerbridge_log_remove_refused">%1$s жоюдан бас тартылды: ол ағымдағы блоктайтын тіркелгілер тізімінде жоқ.</string>
+    <string name="ownerbridge_log_restore_app">%1$s (%2$s) қалпына келтірілуде</string>
+    <string name="ownerbridge_log_restore_success">%1$s (%2$s) қалпына келтірілді</string>
+    <string name="ownerbridge_log_restore_failed">%1$s (%2$s) қалпына келтіру мүмкін болмады</string>
+    <string name="ownerbridge_log_restore_unavailable">Кірістірілген ADB көмекшісі іске қосылмаған; бұрын жойылған қолданбаларды қалпына келтіру мүмкін болмады</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PHONE-SEAM: the launch screen is light, so the status bar glyphs must be dark until
+         MainActivity switches them back to light glyphs over the wallpaper. -->
+    <style name="Theme.Aerial.Phone" parent="@style/Theme.AerialPhoneBase">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

@@ -4,21 +4,32 @@
          theme's android:windowFullscreen (a TV requirement) marks the window as fullscreen before
          any code runs; MagicOS then treats the app as immersive and auto-hides the 3-button
          navigation keys. The phone theme clears the flag; MainActivity still hides the status bar
-         through WindowInsetsController at runtime. TV flavors never see this file. -->
-    <style name="Theme.Aerial.Phone" parent="@style/Theme.Aerial">
+         through WindowInsetsController at runtime. TV flavors never see this file.
+
+         PHONE-SEAM: phone launch screen. Theme.Aerial's black windowBackground is what made the
+         Android 12+ system splash a black screen with the launcher icon, and (with
+         windowDisablePreview) suppressed any starting window on Android 11 and older. The phone
+         starts instead on the light brand background + medallion mark below; the Android 12+
+         system splash attributes live in values-v31/themes.xml on top of the same Base theme. -->
+    <style name="Theme.AerialPhoneBase" parent="@style/Theme.Aerial">
         <item name="android:windowFullscreen">false</item>
+        <item name="android:windowBackground">@drawable/phone_splash_background</item>
+        <item name="android:windowDisablePreview">false</item>
     </style>
 
-    <!-- PHONE-SEAM: the in-app children-wallpaper page (KidsWallWebActivity) is the browser view
-         the QR opens — a white page under white system bars. It must be a light platform theme:
+    <style name="Theme.Aerial.Phone" parent="@style/Theme.AerialPhoneBase" />
+
+    <!-- PHONE-SEAM: the in-app web pages (the children-wallpaper page KidsWallWebActivity and the
+         parent-mode wallpaper page PhoneWallpaperWebActivity) are the browser views their QR
+         opens — a white page under white system bars. They must be a light platform theme:
          WebView reports prefers-color-scheme from the app theme, and Theme.Aerial (Theme.Device)
          is dark, which flipped the page to its dark palette even on a light-mode phone. The
-         parent app shows this same page from Theme.AppCompat.Light; a DeviceDefault.Light parent
+         parent app shows the same page from Theme.AppCompat.Light; a DeviceDefault.Light parent
          is the same signal without pulling AppCompat into this module. Light bar icons are
          applied in the activity: android:windowLightStatusBar is API 23 and
          windowLightNavigationBar is API 27, so they cannot live in a values/ style with
          minSdk 21. -->
-    <style name="Theme.Aerial.Phone.KidsWall" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+    <style name="Theme.Aerial.Phone.LightWebPage" parent="android:Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:colorBackground">@android:color/white</item>
         <item name="android:statusBarColor">@android:color/white</item>
@@ -26,4 +37,8 @@
         <item name="android:windowShowWallpaper">false</item>
         <item name="android:windowDisablePreview">false</item>
     </style>
+
+    <style name="Theme.Aerial.Phone.KidsWall" parent="@style/Theme.Aerial.Phone.LightWebPage" />
+
+    <style name="Theme.Aerial.Phone.WallpaperWeb" parent="@style/Theme.Aerial.Phone.LightWebPage" />
 </resources>

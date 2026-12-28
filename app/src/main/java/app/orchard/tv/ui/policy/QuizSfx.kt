@@ -12,12 +12,13 @@ import app.orchard.tv.R
  * at a lower volume under [app.orchard.tv.policy.PolicyVoicePlayer].
  *
  * One [SoundPool] is created when the quiz opens and released when it closes;
- * loading four small WAVs takes a fraction of the start screen's video time.
- * The same event within [DEBOUNCE_MS] is ignored, so a child holding OK cannot
- * stack a sound storm.
+ * loading five small WAVs takes a fraction of the start screen's video time.
+ * The same answer event within [DEBOUNCE_MS] is ignored, so a child holding OK
+ * cannot stack a sound storm. [Event.SELECT] is the phone level cards' pick
+ * tick: every step of the wheel gets its own click.
  */
 internal object QuizSfx {
-    enum class Event { CORRECT, WRONG, TIMEOUT, SETTLE }
+    enum class Event { CORRECT, WRONG, TIMEOUT, SETTLE, SELECT }
 
     private const val DEBOUNCE_MS = 80L
 
@@ -44,13 +45,17 @@ internal object QuizSfx {
         sampleIds[Event.WRONG] = soundPool.load(app, R.raw.sfx_quiz_wrong, 1)
         sampleIds[Event.TIMEOUT] = soundPool.load(app, R.raw.sfx_quiz_timeout, 1)
         sampleIds[Event.SETTLE] = soundPool.load(app, R.raw.sfx_quiz_settle, 1)
+        // Same select click the TV's Aerial sound set uses; the phone shell has no Sounds pool.
+        sampleIds[Event.SELECT] = soundPool.load(app, R.raw.ui_select, 1)
         pool = soundPool
     }
 
     fun play(event: Event) {
         val soundPool = pool ?: return
         val now = SystemClock.uptimeMillis()
-        if (event == lastEvent && now - lastPlayedAt < DEBOUNCE_MS) return
+        // SELECT fires once per level step and must not drop the flick's landing click, so
+        // only the answer cues take the same-event debounce.
+        if (event != Event.SELECT && event == lastEvent && now - lastPlayedAt < DEBOUNCE_MS) return
         lastEvent = event
         lastPlayedAt = now
         val id = sampleIds[event] ?: return
@@ -61,6 +66,8 @@ internal object QuizSfx {
             // The report film carries its own BGM under the settlement voice.
             Event.SETTLE -> 0.32f
             Event.WRONG, Event.TIMEOUT -> 0.38f
+            // ui_select peaks around 0.32, so full volume matches the TV's Aerial click level.
+            Event.SELECT -> 1.0f
         }
         soundPool.play(id, volume, volume, 1, 0, 1f)
     }

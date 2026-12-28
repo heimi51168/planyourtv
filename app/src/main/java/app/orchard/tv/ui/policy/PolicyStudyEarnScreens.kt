@@ -85,8 +85,10 @@ import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.system.Sounds
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.phoneBottomSafeInset
 import app.orchard.tv.ui.phoneIsTablet
 import app.orchard.tv.ui.phoneShortLandscape
+import app.orchard.tv.ui.phoneTopChromeTop
 import app.orchard.tv.ui.phoneWindowSize
 import com.planyourtv.runtime.PolicyInstalledApps
 import app.orchard.tv.ui.components.PhoneModalCard
@@ -101,6 +103,7 @@ import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.drawGlyph
 import app.orchard.tv.ui.theme.Type
+import com.planyourtv.policy.PolicyUiState
 import com.planyourtv.policy.RejectReason
 import com.planyourtv.policy.StudyRoundUi
 import com.planyourtv.policy.UnlockRoute
@@ -521,6 +524,10 @@ internal fun PolicyUnlockChoiceOverlay(
         withFrameNanos { }
         routeScroll.scrollTo(0)
     }
+    // PHONE-SEAM: the centered sheet sits inside the safe drawing area, so a tall status bar or
+    // the always-visible navigation bar cannot cover its top or bottom on any phone size.
+    val safeTop = phoneTopChromeTop(base = 0.dp, gap = 0.dp)
+    val safeBottom = phoneBottomSafeInset()
     Box(
         Modifier
             .fillMaxSize()
@@ -528,7 +535,8 @@ internal fun PolicyUnlockChoiceOverlay(
             // The member sheet's near-black scrim, so the focused white plate keeps its contrast
             // over a bright wallpaper. The desktop stays composed behind it and the film keeps
             // running, but the shade makes the choice the only readable surface.
-            .background(Palette.OnFocus.copy(alpha = 0.72f)),
+            .background(Palette.OnFocus.copy(alpha = 0.72f))
+            .padding(top = safeTop, bottom = safeBottom),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -885,11 +893,14 @@ internal fun PolicyFruitExchangeOverlay(
             runCatching { focus.requestFocus() }
         }
     }
+    val safeTop = phoneTopChromeTop(base = 0.dp, gap = 0.dp)
+    val safeBottom = phoneBottomSafeInset()
     Box(
         Modifier
             .fillMaxSize()
             .dismissOnTap { onBack() }
-            .background(Palette.OnFocus.copy(alpha = 0.72f)),
+            .background(Palette.OnFocus.copy(alpha = 0.72f))
+            .padding(top = safeTop, bottom = safeBottom),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -1768,8 +1779,16 @@ internal data class FocusRingCountdown(
     val reward: Boolean,
 )
 
-internal fun focusRingCountdown(round: StudyRoundUi): FocusRingCountdown {
-    val rewardCountdown = round.rewardReachable && !round.rewardAttempted
+internal fun focusRingCountdown(
+    round: StudyRoundUi,
+    /**
+     * The planner already refuses the study reward (typically today's entertainment quota is
+     * gone). The ring must count the study remainder instead of a reward goal that cannot be
+     * paid (2026-12-20).
+     */
+    rewardBlocked: Boolean = false,
+): FocusRingCountdown {
+    val rewardCountdown = !rewardBlocked && round.rewardReachable && !round.rewardAttempted
     return if (rewardCountdown) {
         FocusRingCountdown(
             remainingSeconds = (round.rewardAtSeconds - round.studiedSeconds).coerceAtLeast(0L),
@@ -1786,17 +1805,56 @@ internal fun focusRingCountdown(round: StudyRoundUi): FocusRingCountdown {
 }
 
 /**
+ * What the focus intro will actually run, mirroring `startStudyRound`'s allowance: the
+ * remaining available window, capped by the day's study quota when one is set. When that
+ * allowance is below the reward threshold the round cannot pay the reward, so the intro counts
+ * the round itself instead of promising a countdown it will never reach (2026-12-20). The
+ * started round publishes the same allowance as its total, so the focus ring continues from
+ * this clock.
+ */
+internal data class StudyIntroPlan(
+    val clockSeconds: Long,
+    val rewardCountdown: Boolean,
+)
+
+internal fun studyIntroPlan(state: PolicyUiState): StudyIntroPlan {
+    val allowance = (
+        if (state.studyLimitUnlimited) {
+            state.windowRemainingSeconds
+        } else {
+            minOf(state.windowRemainingSeconds, state.studyRemainingSeconds)
+        }
+        ).coerceAtLeast(0L)
+    val threshold = state.studyEarnStudyMinutes * 60L
+    val rewardCountdown = state.studyRewardBlockedReason == null && allowance >= threshold
+    return StudyIntroPlan(
+        clockSeconds = if (rewardCountdown) threshold else allowance,
+        rewardCountdown = rewardCountdown,
+    )
+}
+
+/**
  * One line under the ring. A plain study app only reports its counted time; a reward-enabled
  * app shows progress toward the single reward attempt, and says plainly when that attempt found
  * entertainment unavailable and studying continued without a reward. A round started too close
- * to the end of the available window says that the reward cannot be reached instead of promising it.
+ * to the end of the available window says that the reward cannot be reached instead of promising
+ * it. [blockedReason] is a reward refusal the planner already knows about before the attempt —
+ * today's entertainment quota gone or the daily reward count used up — so the promise is
+ * replaced up front instead of after a refused attempt (2026-12-20).
  */
 @Composable
-private fun studyRoundProgressText(round: StudyRoundUi): String {
+private fun studyRoundProgressText(
+    round: StudyRoundUi,
+    blockedReason: UnlockRouteReason?,
+): String {
     val studiedMinutes = (round.studiedSeconds / 60L).toInt()
     return when {
         !round.rewardEnabled ->
             stringResource(R.string.policy_focus_study_counted, studiedMinutes)
+        blockedReason == UnlockRouteReason.QUOTA_EXHAUSTED ->
+            stringResource(R.string.policy_focus_study_reward_quota_used_up)
+        blockedReason != null ->
+            stringResource(R.string.policy_focus_study_reward_missed)
         !round.rewardReachable ->
             stringResource(R.string.policy_focus_study_reward_unreachable)
         round.rewardAttempted ->
@@ -1827,6 +1885,18 @@ internal fun PolicyFocusStudyScreen(
     round: StudyRoundUi,
     studyApp: AppEntry?,
     childWallpaper: PolicyChildWallpaper?,
+    /**
+     * Minutes left in today's study quota, or null when the quota is unlimited. The runtime
+     * enforces it; the line makes the count visible so the child/parent can see why a round
+     * stops (2026-12-20).
+     */
+    studyQuotaRemainingMinutes: Int? = null,
+    /**
+     * A reward refusal the planner already knows about (the entertainment quota or the daily
+     * reward count is gone). Null keeps the promise; a non-null reason makes the desktop count
+     * the study remainder and say plainly that this round earns no entertainment time.
+     */
+    studyRewardBlockedReason: UnlockRouteReason? = null,
     onContinue: () -> Int?,
     onExit: () -> Unit,
 ) {
@@ -1863,14 +1933,19 @@ internal fun PolicyFocusStudyScreen(
         }
     }
     BackHandler { confirmExit = true }
-    val ring = focusRingCountdown(round)
+    val ring = focusRingCountdown(round, rewardBlocked = studyRewardBlockedReason != null)
+    val phoneCompact = ProductTraits.isPhone && !phoneIsTablet()
+    val topTitle = phoneTopChromeTop(base = 40.dp, gap = 4.dp)
+    val topExit = phoneTopChromeTop(base = 34.dp, gap = 4.dp)
+    val side = if (phoneCompact) 20.dp else 56.dp
+    val bottomHint = maxOf(34.dp, phoneBottomSafeInset() + 12.dp)
     Box(Modifier.fillMaxSize()) {
         PolicyPreparingBackdrop(childWallpaper, childActive = true)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f)))
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 56.dp, top = 40.dp),
+                .padding(start = side, top = topTitle),
         ) {
             BasicText(
                 stringResource(R.string.policy_focus_study_title),
@@ -1884,7 +1959,7 @@ internal fun PolicyFocusStudyScreen(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(end = 56.dp, top = 34.dp),
+                .padding(end = side, top = topExit),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LockButton(
@@ -1929,7 +2004,7 @@ internal fun PolicyFocusStudyScreen(
             }
             Spacer(Modifier.height(14.dp))
             BasicText(
-                studyRoundProgressText(round),
+                studyRoundProgressText(round, studyRewardBlockedReason),
                 style = Type.Body.copy(
                     fontSize = 14.sp,
                     color = Palette.SecondaryLabel,
@@ -1937,6 +2012,22 @@ internal fun PolicyFocusStudyScreen(
                     shadow = FocusTextShadow,
                 ),
                 modifier = Modifier.widthIn(max = 640.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            BasicText(
+                if (studyQuotaRemainingMinutes == null) {
+                    stringResource(R.string.policy_focus_study_quota_unlimited)
+                } else {
+                    stringResource(
+                        R.string.policy_focus_study_quota_remaining,
+                        studyQuotaRemainingMinutes,
+                    )
+                },
+                style = Type.Caption.copy(
+                    fontSize = 13.sp,
+                    color = Palette.SecondaryLabel,
+                    shadow = FocusTextShadow,
+                ),
             )
             Spacer(Modifier.height(24.dp))
             LockButton(
@@ -1962,7 +2053,7 @@ internal fun PolicyFocusStudyScreen(
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 34.dp)
+                .padding(bottom = bottomHint)
                 .widthIn(max = 700.dp),
         )
     }
@@ -1980,8 +2071,16 @@ internal fun PolicyFocusStudyScreen(
 @Composable
 internal fun PolicyStudyFocusIntroScreen(
     studyApp: AppEntry,
-    studyMinutes: Int,
-    rewardMinutes: Int,
+    /**
+     * The clock the started round will actually show: the reward countdown when the daily
+     * study quota can reach the reward threshold, otherwise the round allowance itself
+     * (2026-12-20). It must match [focusRingCountdown] on the running focus desktop.
+     */
+    clockSeconds: Long,
+    /** True when [clockSeconds] counts down to the reward instead of the round's end. */
+    rewardCountdown: Boolean,
+    /** Already-formatted footer: the reward promise, or why this round pays none. */
+    footerText: String,
     childWallpaper: PolicyChildWallpaper?,
     onStart: () -> Int?,
     onExit: () -> Unit,
@@ -2004,13 +2103,18 @@ internal fun PolicyStudyFocusIntroScreen(
         runCatching { startFocus.requestFocus() }
     }
     BackHandler { onExit() }
+    val phoneCompact = ProductTraits.isPhone && !phoneIsTablet()
+    val topTitle = phoneTopChromeTop(base = 40.dp, gap = 4.dp)
+    val topExit = phoneTopChromeTop(base = 34.dp, gap = 4.dp)
+    val side = if (phoneCompact) 20.dp else 56.dp
+    val bottomHint = maxOf(34.dp, phoneBottomSafeInset() + 12.dp)
     Box(Modifier.fillMaxSize()) {
         PolicyPreparingBackdrop(childWallpaper, childActive = true)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f)))
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 56.dp, top = 40.dp),
+                .padding(start = side, top = topTitle),
         ) {
             BasicText(
                 stringResource(R.string.policy_focus_study_title),
@@ -2024,7 +2128,7 @@ internal fun PolicyStudyFocusIntroScreen(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(end = 56.dp, top = 34.dp),
+                .padding(end = side, top = topExit),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LockButton(
@@ -2041,7 +2145,7 @@ internal fun PolicyStudyFocusIntroScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BasicText(
-                studyClockText(studyMinutes * 60L),
+                studyClockText(clockSeconds),
                 style = Type.Clock.copy(
                     fontSize = 58.sp,
                     fontWeight = FontWeight.W600,
@@ -2051,7 +2155,13 @@ internal fun PolicyStudyFocusIntroScreen(
             )
             Spacer(Modifier.height(6.dp))
             BasicText(
-                stringResource(R.string.policy_focus_study_reward_countdown_label),
+                stringResource(
+                    if (rewardCountdown) {
+                        R.string.policy_focus_study_reward_countdown_label
+                    } else {
+                        R.string.policy_focus_study_session_countdown_label
+                    },
+                ),
                 style = Type.Caption.copy(
                     fontSize = 13.sp,
                     color = Palette.SecondaryLabel,
@@ -2060,12 +2170,7 @@ internal fun PolicyStudyFocusIntroScreen(
             )
             Spacer(Modifier.height(16.dp))
             BasicText(
-                stringResource(
-                    R.string.policy_lock_study_earn_footer,
-                    studyApp.label,
-                    studyMinutes,
-                    rewardMinutes,
-                ),
+                footerText,
                 style = Type.Headline.copy(
                     fontSize = 17.sp,
                     color = Palette.Label,
@@ -2097,7 +2202,7 @@ internal fun PolicyStudyFocusIntroScreen(
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 34.dp)
+                .padding(bottom = bottomHint)
                 .widthIn(max = 700.dp),
         )
     }
@@ -2178,7 +2283,6 @@ private fun FocusExitPrompt(
                         onClick = onConfirm,
                         width = actionWidth,
                         focusRequester = confirmFocus,
-                        accent = true,
                         height = 48.dp,
                         labelStyle = Type.Headline.copy(fontSize = actionFont),
                         compactPill = false,
@@ -2222,7 +2326,6 @@ private fun FocusExitPrompt(
                         label = stringResource(R.string.policy_focus_study_exit_confirm),
                         onClick = onConfirm,
                         width = 168.dp,
-                        accent = true,
                         focusRequester = confirmFocus,
                         onKey = linearDpadFocus(previous = cancelFocus, next = cancelFocus),
                     )

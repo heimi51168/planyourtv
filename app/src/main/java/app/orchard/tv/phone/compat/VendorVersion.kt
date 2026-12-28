@@ -1,15 +1,17 @@
 package app.orchard.tv.phone.compat
 
 /**
- * A ROM family and its major version parsed from a build string.
+ * A ROM family and its major/minor version parsed from a build string.
  *
  * [UNKNOWN] is a legal value. The catalog never guesses a version or falls back to "the closest
- * known one": an unrecognised build simply has no version, and the vendor's base routes are used.
+ * known one" for a single route condition: an unrecognised build simply has no version here.
+ * Profile selection uses [PhoneOsVersion] and the catalog's explicit nearest-version rule.
  */
 data class VendorVersion(
     val family: String?,
     val major: Int?,
     val raw: String,
+    val minor: Int? = null,
 ) {
     val isKnown: Boolean get() = family != null
 
@@ -31,7 +33,7 @@ data class VendorVersion(
         )
 
         private val PATTERN = Regex(
-            "\\b(MIUI|HyperOS|ColorOS|OxygenOS|OriginOS|Funtouch|MagicOS|EMUI|HarmonyOS|One UI|ZUI)\\s*(\\d+(?:\\.\\d+)*)?",
+            "(?<![A-Za-z0-9])(MIUI|HyperOS|ColorOS|OxygenOS|OriginOS|Funtouch|MagicOS|EMUI|HarmonyOS|One UI|ZUI)[\\s_-]*(\\d+(?:\\.\\d+)*)?",
             RegexOption.IGNORE_CASE,
         )
 
@@ -40,10 +42,10 @@ data class VendorVersion(
             if (text.isEmpty()) return UNKNOWN
             val match = PATTERN.find(text) ?: return VendorVersion(null, null, text)
             val family = FAMILIES[match.groupValues[1].lowercase()] ?: return VendorVersion(null, null, text)
-            val major = match.groupValues[2]
-                .substringBefore('.')
-                .toIntOrNull()
-            return VendorVersion(family, major, text)
+            val numbers = match.groupValues[2].split('.').mapNotNull { it.toIntOrNull() }
+            val major = numbers.getOrNull(0)
+            val minor = numbers.getOrNull(1)
+            return VendorVersion(family, major, text, minor)
         }
     }
 }

@@ -2,6 +2,7 @@ package app.orchard.tv.policy.web
 
 import android.content.Context
 import app.orchard.tv.guard.HomeGuardService
+import app.orchard.tv.policy.media.BingWallpaperStore
 import app.orchard.tv.policy.media.DictationSaveResult
 import app.orchard.tv.policy.media.OfficialAudioCatalog
 import app.orchard.tv.policy.media.OfficialAudioDownloader
@@ -133,6 +134,16 @@ object TvParentCenterActions {
         }
         OfficialMediaCatalog.requestRefresh(context.applicationContext, force = true)
         return ParentCenterActions.ok("MEDIA_REFRESHING")
+    }
+
+    /**
+     * Explicit refresh of the Bing daily source. The parent mode owns the network call; the
+     * child mirror only normalises what the parent downloaded. The page polls the snapshot's
+     * `bing.refreshing` flag until the mirror is published.
+     */
+    fun refreshBing(context: Context): Outcome {
+        BingWallpaperStore.refresh(context.applicationContext)
+        return ParentCenterActions.ok("MEDIA_BING_REFRESHING")
     }
 
     fun downloadMedia(context: Context, body: JSONObject): Outcome {

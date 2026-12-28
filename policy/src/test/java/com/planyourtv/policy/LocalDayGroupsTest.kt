@@ -202,9 +202,9 @@ class LocalDayGroupsTest {
     }
 
     @Test
-    fun anInvalidUnlimitedListIsRejected() {
+    fun unlimitedAllSentinelIsValidButWhitespaceIsRejected() {
         assertEquals(
-            LocalRulesError.INVALID_UNLIMITED_PACKAGES,
+            LocalRulesError.NONE,
             rules().copy(unlimitedPackages = setOf(ALL_VALID_APP)).validationError(),
         )
         assertEquals(

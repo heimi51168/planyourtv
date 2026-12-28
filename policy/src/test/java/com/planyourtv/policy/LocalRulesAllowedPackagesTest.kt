@@ -97,6 +97,34 @@ class LocalRulesAllowedPackagesTest {
     }
 
     @Test
+    fun makerChildEnvironmentsAreNeverACategory() {
+        val rules = LocalRules(
+            allowedPackages = setOf("com.example.tv", "com.oplus.studycenter"),
+            studyPackages = setOf("com.example.study", "com.hihonor.edulauncher"),
+            unlimitedPackages = setOf("com.example.always", "com.vivo.childrenmode"),
+        )
+        assertEquals(setOf("com.example.study"), rules.effectiveStudyPackages)
+        assertEquals(setOf("com.example.always"), rules.effectiveUnlimitedPackages)
+        assertEquals(setOf("com.example.tv"), rules.effectiveAllowedPackages)
+        assertFalse("com.oplus.studycenter" in rules.sessionVisiblePackages(emptySet()))
+        assertFalse("com.vivo.childrenmode" in rules.sessionVisiblePackages(emptySet()))
+        // Every stored category is stripped by normalization, so a later web/cloud save cannot
+        // carry a child environment back into any list.
+        val normalized = rules.normalized()
+        assertEquals(setOf("com.example.study"), normalized.studyPackages)
+        assertEquals(setOf("com.example.always"), normalized.unlimitedPackages)
+        assertEquals(setOf("com.example.tv"), normalized.allowedPackages)
+    }
+
+    @Test
+    fun allAppsExpansionStillDropsMakerChildEnvironments() {
+        val rules = LocalRules(allowedPackages = setOf(ALL_VALID_APP))
+        val installed = setOf("com.example.tv", "com.xiaomi.kidspace")
+        assertEquals(setOf("com.example.tv"), rules.effectiveTimedPackages(installed))
+        assertEquals(setOf("com.example.tv"), rules.sessionVisiblePackages(installed))
+    }
+
+    @Test
     fun blankOrUnsafePackageNamesAreInvalid() {
         assertEquals(
             LocalRulesError.INVALID_ALLOWED_PACKAGES,
@@ -111,5 +139,44 @@ class LocalRulesAllowedPackagesTest {
             LocalRules(allowedPackages = setOf("x".repeat(LocalRules.MAX_PACKAGE_NAME_LENGTH + 1)))
                 .validationError(),
         )
+    }
+
+    @Test
+    fun parentDefaultsUseTheUnlimitedAllSentinelAndExpandPerRole() {
+        val parent = LocalRules.defaultsFor(MemberRole.PARENT)
+        assertTrue(parent.allowsAllUnlimitedApps)
+        assertTrue(parent.effectiveAllowedPackages.isEmpty())
+        assertTrue(parent.effectiveStudyPackages.isEmpty())
+        assertEquals(setOf(ALL_VALID_APP), parent.unlimitedPackages)
+        assertEquals(LocalRulesError.NONE, parent.validationError())
+
+        val child = LocalRules.defaultsFor(MemberRole.CHILD)
+        assertFalse(child.allowsAllUnlimitedApps)
+        assertEquals(setOf(ALL_VALID_APP), child.effectiveAllowedPackages)
+        assertEquals(emptySet<String>(), child.unlimitedPackages)
+
+        // Normalization collapses stale siblings and clears entertainment when unlimited-all wins.
+        val normalized = parent.copy(
+            allowedPackages = setOf("com.example.tv"),
+            unlimitedPackages = setOf(ALL_VALID_APP, "com.example.extra"),
+        ).normalized()
+        assertEquals(setOf(ALL_VALID_APP), normalized.unlimitedPackages)
+        assertTrue(normalized.allowedPackages.isEmpty())
+        assertTrue(LocalRuleSets.from(normalized).rules().allowsAllUnlimitedApps)
+
+        val installed = setOf("com.example.tv", "com.example.extra", "com.example.study", "com.xiaomi.kidspace")
+        val withStudy = parent.copy(studyPackages = setOf("com.example.study"), studyEarnEnabled = true)
+        assertEquals(setOf("com.example.tv", "com.example.extra"), withStudy.effectiveUnlimitedPackages(installed))
+        assertTrue(withStudy.effectiveTimedPackages(installed).isEmpty())
+        assertFalse(parent.hasManualTimedApps(installed))
+        // Study-to-earn remains timed even when every other app is unlimited.
+        assertTrue(withStudy.hasManualTimedApps(installed))
+        assertEquals(
+            setOf("com.example.tv", "com.example.extra", "com.example.study"),
+            withStudy.sessionVisiblePackages(installed),
+        )
+        // An app in the explicit unlimited set still loses to study.
+        val overlapping = parent.copy(studyPackages = setOf("com.example.tv"))
+        assertEquals(setOf("com.example.extra", "com.example.study"), overlapping.effectiveUnlimitedPackages(installed))
     }
 }

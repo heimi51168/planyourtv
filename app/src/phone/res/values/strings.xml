@@ -6,6 +6,10 @@
   Add a key here only when the screen is reachable on a touch phone.
 -->
 <resources>
+    <!-- Phone-only accessibility description: the phone build reads the current window to detect
+         the ROM launch-confirmation dialog and the recent-tasks overview. TV builds keep the
+         src/main string that promises no screen-content reading. -->
+    <string name="guard_description">Keeps PlanYourTV as your home screen and turns a keyboard\'s Escape into Back in other apps. While child mode is on it may read the current window to recognise the system launch-confirmation dialog and the recent-tasks screen.</string>
     <!-- The phone build's applicationId; must match the authenticator/sync-adapter XML. -->
     <string name="revival_account_type" translatable="false">com.planyourtv.phone</string>
     <string name="policy_setup_body">Choose a 6-digit device admin password for this device. It belongs to the device, not to a family member. Default local rules apply until you change them.</string>
@@ -55,4 +59,7 @@
     <string name="cc_update_storage_permission">This phone needs storage access to save the update. Allow the file permission request, then choose Download and Install again.</string>
     <string name="cc_update_failed_blocked">This phone does not let apps install other apps. Allow installs for PlanYourTV in system settings, then try again.</string>
     <string name="cc_update_failed_signature">The PlanYourTV on this phone is signed differently from the official one, so it cannot be updated over.</string>
+    <!-- On phones device owner grants both uninstall protection and closing blocked apps. -->
+    <string name="super_control_title">Uninstall protection &amp; closing apps</string>
+    <string name="super_control_row_title">Uninstall protection &amp; closing apps</string>
 </resources>

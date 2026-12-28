@@ -1,0 +1,58 @@
+<resources>
+    <string name="ownerbridge_channel_name">Налаштування власника пристрою</string>
+    <string name="ownerbridge_title">Налаштування власника пристрою</string>
+    <string name="ownerbridge_stop">Зупинити</string>
+    <string name="ownerbridge_waiting_shizuku">Очікування Shizuku. Запустіть Shizuku на комп’ютері через adb.</string>
+    <string name="ownerbridge_waiting_accounts">Очікування видалення облікових записів (на пристрої: %1$d). Налаштування продовжиться автоматично.</string>
+    <string name="ownerbridge_waiting_accounts_unknown">Очікування видалення облікових записів. Налаштування продовжиться автоматично.</string>
+    <string name="ownerbridge_waiting_users">Очікування видалення додаткових користувачів (користувачів: %1$d).</string>
+    <string name="ownerbridge_waiting_users_unknown">Очікування видалення додаткових користувачів.</string>
+    <string name="ownerbridge_owner_conflict">Інший застосунок уже є власником пристрою або профілю.</string>
+    <string name="ownerbridge_attempting">Налаштування власника пристрою…</string>
+    <string name="ownerbridge_device_owner">Власник пристрою активний. Захист від видалення ввімкнено.</string>
+    <string name="ownerbridge_profile_owner">Власник профілю активний. Захист від видалення ввімкнено.</string>
+    <string name="ownerbridge_failed">Не вдалося налаштувати власника пристрою. Перевірте журнал і повторіть спробу.</string>
+    <string name="ownerbridge_timeout">Налаштування зупинено після тривалого очікування. Запустіть його знову, коли будете готові.</string>
+    <string name="ownerbridge_stopped">Налаштування зупинено.</string>
+    <string name="ownerbridge_common_title">Дозволи Shizuku</string>
+    <string name="ownerbridge_common_running">Надання загальних дозволів…</string>
+
+    <string name="ownerbridge_log_started">Автоматичне налаштування власника запущено</string>
+    <string name="ownerbridge_log_accounts">Знайдено облікових записів: %1$d: %2$s</string>
+    <string name="ownerbridge_log_own_removed">Видалено %1$d службових облікових записів застосунку</string>
+    <string name="ownerbridge_log_own_remove_failed">Не вдалося видалити службовий обліковий запис застосунку: %1$s</string>
+    <string name="ownerbridge_log_read_failed">Не вдалося прочитати %1$s</string>
+    <string name="ownerbridge_log_parse_failed">Не вдалося розібрати вивід %1$s</string>
+    <string name="ownerbridge_log_owner_conflict_detail">Уже є інший власник: %1$s</string>
+    <string name="ownerbridge_log_attempt_do">Виконується dpm set-device-owner (%1$s)</string>
+    <string name="ownerbridge_log_attempt_po">Виконується dpm set-profile-owner (%1$s)</string>
+    <string name="ownerbridge_log_owner_attempts_failed">Не вдалося налаштувати ні власника пристрою, ні власника профілю</string>
+    <string name="ownerbridge_log_device_owner_attempt_failed">Не вдалося налаштувати власника пристрою</string>
+    <string name="ownerbridge_log_clear_legacy_role">Виявлено попереднього власника профілю або адміністратора пристрою (%1$s); виконується очищення</string>
+    <string name="ownerbridge_log_clear_legacy_role_failed">Не вдалося очистити попереднього власника профілю або адміністратора пристрою: %1$s</string>
+    <string name="ownerbridge_log_command">%1$s код повернення %2$d: %3$s</string>
+    <string name="ownerbridge_log_no_output">(немає виводу)</string>
+
+    <string name="ownerbridge_log_common_not_ready">Shizuku не готовий; загальні дозволи не надано</string>
+    <string name="ownerbridge_log_common_manifest_failed">Не вдалося прочитати оголошені дозволи застосунку; загальні дозволи не надано</string>
+    <string name="ownerbridge_log_common_done">Загальні дозволи: успішно %1$d, помилок %2$d</string>
+    <string name="ownerbridge_log_common_failed">%1$s: помилка — %2$s</string>
+    <string name="ownerbridge_log_common_optional">Система відхилила додаткові пункти: %1$s</string>
+    <string name="ownerbridge_log_route_manual">%1$s: потрібне ручне налаштування (%2$s): %3$s</string>
+
+    <string name="ownerbridge_log_static_ip_applied">IP-адресу в локальній мережі закріплено: %1$s</string>
+    <string name="ownerbridge_log_static_ip_skipped">Wi-Fi не підключено; IP-адресу в локальній мережі не закріплено</string>
+    <string name="ownerbridge_log_static_ip_unsupported">Ця версія Android не підтримує закріплення IP-адреси в локальній мережі; пропущено</string>
+    <string name="ownerbridge_log_static_ip_failed">Не вдалося закріпити IP-адресу в локальній мережі; спробуйте пізніше</string>
+
+    <string name="ownerbridge_removing_app">Видалення застосунку, якому належить блокуючий обліковий запис…</string>
+    <string name="ownerbridge_log_account_guidance">Якщо системні налаштування не показують цей обліковий запис, видаліть відповідний застосунок на сторінці вище.</string>
+    <string name="ownerbridge_log_remove_app">Видалення %1$s (%2$s)</string>
+    <string name="ownerbridge_log_remove_success">Застосунок %1$s видалено; перевіряємо облікові записи знову.</string>
+    <string name="ownerbridge_log_remove_failed">Не вдалося видалити %1$s; перегляньте вивід команди або повторіть спробу.</string>
+    <string name="ownerbridge_log_remove_refused">Видалення %1$s відхилено: його немає в поточному списку блокуючих записів.</string>
+    <string name="ownerbridge_log_restore_app">Відновлення %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_success">Відновлено %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_failed">Не вдалося відновити %1$s (%2$s)</string>
+    <string name="ownerbridge_log_restore_unavailable">Вбудований помічник ADB не запущено; раніше видалені застосунки не вдалося відновити</string>
+</resources>

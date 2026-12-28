@@ -185,6 +185,13 @@ object LocalPolicyRuntime {
      */
     private var studyRound: LocalStudyRound? = null
     private var studyRoundSavedTick = 0L
+    /**
+     * Epoch of the last focus round that ended because the daily study quota ran out. The lock
+     * screen turns it into a one-shot prompt and acknowledges it through
+     * [clearStudyQuotaEndedNotice]. Memory-only: UiState is never persisted, so a restart cannot
+     * replay the notice.
+     */
+    private var studyQuotaEndedAtEpochMs = 0L
 
     /** Grant records already confirmed, stopped or canceled here; a poll must not re-arm them. */
     private val settledGrantRecords = LinkedHashSet<Int>()
@@ -2120,6 +2127,31 @@ object LocalPolicyRuntime {
     }
 
     /**
+     * Forced cleanup for an automatic switch that cannot wait for [canSwitchSubject] (the
+     * switch exemption window ended while a parent account is active). Ends the running session
+     * and study round as parent stops, clears a force lock and a temporary override, then
+     * checkpoints the outgoing subject. The caller still moves the active pointer and calls
+     * [reloadActiveSubject].
+     */
+    @Synchronized
+    fun prepareForcedSubjectSwitch(): Boolean {
+        if (!initialized) return false
+        endSessionForSwitch()
+        cancelStudyRound("FORCED_SWITCH", bringHome = false)
+        clearForceLockForModeSwitch(ForceLockEndReason.MODE_SWITCH)
+        pendingRemoteStart = null
+        if (guardStatus != GuardStatus.ENFORCING || parentOverrideUntil != 0L || studyMode) {
+            guardStatus = GuardStatus.ENFORCING
+            parentOverrideUntil = 0L
+            studyMode = false
+            saveGuardState(GuardStatus.ENFORCING, override = null, study = null)
+            LocalPolicyStore.saveParentOverrideActive(false)
+        }
+        checkpointRuntime(durable = true, forceSync = true)
+        return true
+    }
+
+    /**
      * Replaces the in-memory subject after the active pointer moved. The switch is only allowed
      * while idle, so this reloads the ledger, rules and activation from the newly active subject
      * and never resumes a leftover session. A non-default member without a subject document
@@ -2378,6 +2410,17 @@ object LocalPolicyRuntime {
     }
 
     /**
+     * Consumes the one-shot "study quota ended the round" notice after the lock screen showed it.
+     * Without this a composable that leaves and re-enters composition would replay the prompt.
+     */
+    @Synchronized
+    fun clearStudyQuotaEndedNotice() {
+        if (studyQuotaEndedAtEpochMs == 0L) return
+        studyQuotaEndedAtEpochMs = 0L
+        publish()
+    }
+
+    /**
      * Child-confirmed resume from the focus desktop. Time spent paused must not let a round cross
      * a closing available window or a quota that was already used up. The reward uses the same
      * available window and is checked when its one attempt fires. A running round is already
@@ -2523,6 +2566,16 @@ object LocalPolicyRuntime {
     private fun completeStudyRound(round: LocalStudyRound) {
         emitStudyFocus(round, StudyFocusAction.END, endReason = "COMPLETED")
         clearStudyRoundState()
+        // The daily study quota is its own budget now: when it (not the window) ended the round,
+        // the lock screen explains it with a one-shot prompt. Reward-success paths clear the
+        // round without completing, so they never set this.
+        val quotaMinute = rules?.normalized()
+            ?.studyDailyLimitFor(LocalDate.now().dayOfWeek.value)
+        if (quotaMinute != null &&
+            studyUsedSeconds(dayKey) >= quotaMinute.toLong() * 60L
+        ) {
+            studyQuotaEndedAtEpochMs = System.currentTimeMillis()
+        }
         // Completed study time is real usage: it arms the same rest interval an entertainment
         // session would, so neither the next study round nor an entertainment start can follow
         // immediately.
@@ -4678,6 +4731,34 @@ object LocalPolicyRuntime {
     }
 
     /**
+     * The study-reward verdict underneath the active round. The live plan marks its own route
+     * BUSY while the round runs, which would mask a quota or count refusal; the focus desktop
+     * needs that underlying answer so it never promises a reward the one attempt cannot pay
+     * (2026-12-20). Window and resting states are excluded: the round is cancelled in both
+     * cases, so the reward promise is not the surface that explains them.
+     */
+    private fun studyRewardBlockedReasonFor(
+        now: LocalDateTime,
+        fruit: FruitFacts,
+    ): UnlockRouteReason? {
+        val configured = rules?.normalized()?.takeIf { it.isUsable } ?: return null
+        val decision = UnlockRoutePlanner.plan(
+            rules = withHostedFruitSwitch(configured),
+            usage = normalizedRouteUsage(),
+            usedSeconds = usedSeconds,
+            date = dayKey,
+            dayOfWeek = now.dayOfWeek.value,
+            secondOfDay = secondOfDay(now),
+            facts = UnlockRouteFacts(resting = false, busy = false),
+            fruit = fruit,
+        ).studyReward
+        if (decision.available) return null
+        return decision.reason.takeIf {
+            it != UnlockRouteReason.OUTSIDE_WINDOW && it != UnlockRouteReason.RESTING
+        }
+    }
+
+    /**
      * The hosted fruit route is driven by the orchard's live verdict, not by a LOCAL switch that
      * a cloud snapshot deliberately does not carry. The local daily counter is bypassed because
      * the backend already enforces its own daily count; [FruitFacts.hostedRemaining] supplies
@@ -5187,15 +5268,18 @@ object LocalPolicyRuntime {
                 )
             },
             noTimedApps = configured != null && configured.isUsable && !configured.hasTimedApps(),
+            allAppsUnlimited = configured?.allowsAllUnlimitedApps == true,
             // Study mode and entertainment both publish a concrete APPS scope. A SCREEN scope
             // would let a study app launch during entertainment (and anything launch in study).
             accessMode = if (configured != null) AccessMode.APPS else AccessMode.SCREEN,
             allowedPackages = when {
                 studyMode -> configured?.effectiveStudyPackages.orEmpty() + entertainmentUnlimited
-                pending != null -> pending.allowedPackages + entertainmentUnlimited
+                pending != null -> excludeSystemModes(pending.allowedPackages) +
+                    entertainmentUnlimited
                 // The parent timer's scope is fixed at start (entertainment + unlimited +
                 // enabled study-reward apps); a later rule edit must not widen it.
-                current != null && current.plan.outsidePlan -> current.plan.allowedPackages
+                current != null && current.plan.outsidePlan ->
+                    excludeSystemModes(current.plan.allowedPackages)
                 // A hosted manual segment is one concrete grant. The base rule may allow more
                 // apps, so falling through would widen the grant after the child confirms.
                 // Unbound local sessions keep the live base scope below.
@@ -5204,7 +5288,7 @@ object LocalPolicyRuntime {
                     current.plan.activation == PolicyActivation.MANUAL &&
                     current.plan.accessMode == AccessMode.APPS &&
                     current.plan.allowedPackages.isNotEmpty() ->
-                    current.plan.allowedPackages + entertainmentUnlimited
+                    excludeSystemModes(current.plan.allowedPackages) + entertainmentUnlimited
                 // A local session shows every authorized app: entertainment, unlimited and
                 // (when the study switch is on) study apps. Idle keeps the narrower base scope
                 // so the lock-screen gateway and the quiz target list stay unchanged.
@@ -5237,6 +5321,8 @@ object LocalPolicyRuntime {
                 ?.let { (it * 60L - studyUsed).coerceAtLeast(0L) }
                 ?: 0L,
             studyLimitUnlimited = configured != null && studyLimit == null,
+            studyQuotaEndedAtEpochMs = studyQuotaEndedAtEpochMs,
+            studyRewardBlockedReason = studyRewardBlockedReasonFor(nowDateTime, fruitFacts),
             currentDayGroupLabel = configured?.let {
                 dayGroupLabel(it, nowDateTime.dayOfWeek.value)
             }.orEmpty(),
@@ -5419,6 +5505,7 @@ object LocalPolicyRuntime {
         studyMode = false
         studyRound = null
         studyRoundSavedTick = 0L
+        studyQuotaEndedAtEpochMs = 0L
         platformUnlimitedPackages = emptySet()
         LockLaunchPermit.clearRoundPackage()
         installedPackages = emptySet()
@@ -5560,8 +5647,9 @@ object LocalPolicyRuntime {
      */
     @Synchronized
     fun setPlatformUnlimitedPackages(packages: Set<String>) {
-        if (platformUnlimitedPackages == packages) return
-        platformUnlimitedPackages = packages
+        val accepted = packages - com.planyourtv.policy.ExclusiveSystemModes.packages
+        if (platformUnlimitedPackages == accepted) return
+        platformUnlimitedPackages = accepted
         if (initialized) publish()
     }
 
@@ -5570,33 +5658,51 @@ object LocalPolicyRuntime {
      * and unlimited lists. A package in more than one category follows study > unlimited >
      * entertainment.
      */
-    private fun LocalRules.timedPackages(): Set<String> =
-        if (allowsAllEntertainmentApps) {
-            installedPackages - studyPackages - unlimitedPackages - platformUnlimitedPackages
-        } else {
-            allowedPackages - studyPackages - unlimitedPackages - platformUnlimitedPackages
-        }
+    private fun LocalRules.timedPackages(): Set<String> {
+        if (allowsAllUnlimitedApps) return emptySet()
+        return excludeSystemModes(
+            if (allowsAllEntertainmentApps) {
+                installedPackages - effectiveStudyPackages - effectiveUnlimitedPackages -
+                    platformUnlimitedPackages
+            } else {
+                allowedPackages - effectiveStudyPackages - effectiveUnlimitedPackages -
+                    platformUnlimitedPackages
+            },
+        )
+    }
 
     /** True when at least one entertainment app can start; study/unlimited-only does not count. */
-    private fun LocalRules.hasTimedApps(): Boolean =
-        if (allowsAllEntertainmentApps) {
-            installedPackages.any {
-                it !in studyPackages && it !in unlimitedPackages && it !in platformUnlimitedPackages
-            }
-        } else {
-            (allowedPackages - studyPackages - unlimitedPackages - platformUnlimitedPackages)
-                .isNotEmpty()
-        }
+    private fun LocalRules.hasTimedApps(): Boolean {
+        if (allowsAllUnlimitedApps) return false
+        return excludeSystemModes(
+            if (allowsAllEntertainmentApps) {
+                installedPackages - effectiveStudyPackages - effectiveUnlimitedPackages -
+                    platformUnlimitedPackages
+            } else {
+                allowedPackages - effectiveStudyPackages - effectiveUnlimitedPackages -
+                    platformUnlimitedPackages
+            },
+        ).isNotEmpty()
+    }
 
     /**
      * PHONE-SEAM: shell-level exemptions are unioned in at read time so the stored rules stay
-     * untouched and the TV flavors (empty set) behave exactly as before.
+     * untouched and the TV flavors (empty set) behave exactly as before. The all-unlimited
+     * sentinel expands against the installed launchable apps (study wins).
      */
     private fun LocalRules.effectiveUnlimitedWithPlatform(): Set<String> =
-        effectiveUnlimitedPackages + platformUnlimitedPackages
+        if (allowsAllUnlimitedApps) {
+            excludeSystemModes(installedPackages - effectiveStudyPackages)
+        } else {
+            excludeSystemModes(effectiveUnlimitedPackages + platformUnlimitedPackages)
+        }
 
     private fun LocalRules.sessionVisibleWithPlatform(installedApps: Set<String>): Set<String> =
-        sessionVisiblePackages(installedApps) + platformUnlimitedPackages
+        excludeSystemModes(sessionVisiblePackages(installedApps) + platformUnlimitedPackages)
+
+    /** Maker child environments never count as a category, whatever list carried them. */
+    private fun excludeSystemModes(packages: Set<String>): Set<String> =
+        packages - com.planyourtv.policy.ExclusiveSystemModes.packages
 
     /**
      * Listens for package installs, uninstalls and updates while the engine runs. The all-apps

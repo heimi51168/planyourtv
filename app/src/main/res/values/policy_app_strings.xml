@@ -248,6 +248,8 @@
     <string name="policy_hosted_manual_title">Arrange it on the phone</string>
     <string name="policy_hosted_manual_body">New entertainment time is sent from the phone. Study mode and parent unlock still work here.</string>
     <string name="policy_no_timed_apps_title">No entertainment apps</string>
+    <string name="policy_all_apps_unlimited_title">All apps are unlimited</string>
+    <string name="policy_all_apps_unlimited_body">This account can use every app directly, with no time limit.</string>
     <string name="policy_no_timed_apps_body">Choose entertainment apps in Parental controls → Local configuration.</string>
     <string name="policy_action_rejected">It cannot start right now. Try again later.</string>
     <string name="policy_no_unlock_route">No unlock option. Ask a parent to enable one.</string>
@@ -314,6 +316,16 @@
     <string name="policy_route_count_zero">No tries today</string>
     <string name="policy_route_count_exhausted">Today’s tries are used up</string>
     <string name="policy_route_quota_exhausted">Today’s entertainment time is used up</string>
+    <string name="policy_prompt_entertainment_used_up">Today’s entertainment time is used up. Come back tomorrow.</string>
+    <string name="policy_prompt_study_used_up">Today’s study time is used up. Come back tomorrow.</string>
+
+    <string name="policy_prompt_entertainment_quota_used">Entertainment quota today: %1$d min (used up).</string>
+    <string name="policy_prompt_study_quota_used">Study quota today: %1$d min (used up).</string>
+    <string name="policy_prompt_entertainment_guide_local">To change it: open the PlanYourTV Parent app → User settings → Entertainment time plan → Time plan → Entertainment quota.</string>
+    <string name="policy_prompt_study_guide_local">To change it: open the PlanYourTV Parent app → User settings → Entertainment time plan → Time plan → Study quota.</string>
+    <string name="policy_prompt_entertainment_guide_remote">To change it: open the Youxiaobei app on a phone → Screen guard → %1$s → Study and entertainment settings → Schedule → Daily entertainment quota.</string>
+    <string name="policy_prompt_study_guide_remote">To change it: open the Youxiaobei app on a phone → Screen guard → %1$s → Study and entertainment settings → Schedule → Daily study quota.</string>
+    <string name="policy_prompt_guide_this_device">this TV</string>
     <string name="policy_route_study_not_configured">Ask a parent to add a study app</string>
     <string name="policy_route_quiz_hint">Based on your quiz result</string>
     <string name="policy_route_available_minutes">%1$d min available this time</string>
@@ -359,7 +371,8 @@
     <string name="policy_focus_study_reward_progress">Studied %1$d of %2$d min · %3$d min entertainment follows.</string>
     <string name="policy_focus_study_reward_missed">The reward was unavailable this time. Studying continues and is still counted.</string>
     <string name="policy_focus_study_reward_unreachable">This available time is too short for a reward. Studying continues and is still counted.</string>
-    <string name="policy_focus_study_reward_countdown_label">Time to reward</string>
+
+    <string name="policy_focus_study_reward_quota_used_up">Today’s entertainment time is used up. This study session earns no reward; study time is still counted.</string>    <string name="policy_focus_study_reward_countdown_label">Time to reward</string>
     <string name="policy_focus_study_session_countdown_label">Study time left</string>
     <string name="policy_focus_study_exit">Exit focus mode</string>
     <string name="policy_focus_study_leave">Exit</string>
@@ -368,7 +381,9 @@
     <string name="policy_focus_study_exit_confirm">Exit anyway</string>
     <string name="policy_focus_study_hint">Leaving the study app pauses the timer. Press Continue studying to resume; screen off also pauses.</string>
     <string name="policy_focus_study_intro_hint">Start focus opens the study app. Leaving it pauses the timer.</string>
-    <string name="policy_focus_study_daily_limit">Not enough screen time left today</string>
+    <string name="policy_focus_study_daily_limit">Study time for today is used up</string>
+    <string name="policy_focus_study_quota_remaining">Study quota left today: %1$d min</string>
+    <string name="policy_focus_study_quota_unlimited">Study quota today: unlimited</string>
     <string name="policy_focus_study_window_short">Too close to the end of allowed time to finish this trade</string>
     <string name="policy_lock_quiz_local_footer">Entertainment app · AI quiz. Correct answers earn time.</string>
     <string name="policy_lock_quiz_remote_footer">Entertainment app · Parent quiz. Correct answers earn time.</string>
@@ -424,12 +439,15 @@
     <string name="policy_subject_web_hint">Edit the name and photo in the Web parent center.</string>
     <string name="policy_subject_garden_hint">This member comes from the Garden app. Edit the name and photo under Family members there.</string>
     <string name="policy_subject_single_hint">There is one member on this TV. Add children from the phone parent center; the TV only runs the current member\'s settings.</string>
+    <string name="policy_subject_switch_parent_free">Parent account: switching does not ask for a password</string>
+    <string name="policy_member_role_child">Child</string>
+    <string name="policy_member_role_parent">Parent</string>
     <string name="policy_subject_switch_title">Switch member</string>
     <string name="policy_subject_switch_pin_title">Enter %1$s\'s user password</string>
     <string name="policy_subject_current">In use</string>
-    <string name="policy_subject_switch_global_on">Switching asks for the user password</string>
+    <string name="policy_subject_switch_global_on">A child switching to another account asks for that user\'s password</string>
     <string name="policy_subject_switch_global_off">Switching does not ask for a password</string>
-    <string name="policy_subject_switch_global_exempt">Switching asks for the user password · free %1$s–%2$s</string>
+    <string name="policy_subject_switch_global_exempt">A child switching accounts asks for the user password · free %1$s–%2$s</string>
     <string name="policy_subject_switching">Switching…</string>
     <string name="policy_subject_switch_busy">Finish the timer or quiz before switching.</string>
     <string name="policy_subject_switch_cloud">Member switching is unavailable while this TV is bound to the cloud.</string>
@@ -485,6 +503,9 @@
     <string name="policy_switch_need_network">Connect to the internet to end the cloud session first.</string>
     <string name="policy_switch_failed">Switch failed. The current mode is unchanged.</string>
     <string name="policy_switch_bound_cloud_only">This TV is bound to a family, so quizzes can only use cloud mode. Unbind the family before switching to local mode.</string>
+    <string name="policy_bound_disable_title">Cannot turn off child mode</string>
+    <string name="policy_switch_off_bound_remote">Remote management is bound. Unbind it on your phone before turning off child mode.</string>
+    <string name="policy_bound_disable_ok">Got it</string>
     <string name="cc_parent_control">Parent Center</string>
     <string name="cc_kidswall_title">Kids-mode wallpaper</string>
     <string name="cc_kidswall_hint">Scan with a phone on the same Wi-Fi to set this child\'s wallpaper.</string>
@@ -613,4 +634,10 @@
     <string name="policy_quiz_dictation_sound_off">Sound off</string>
     <string name="policy_quiz_dictation_sound_on_desc">English dictation key sounds are on</string>
     <string name="policy_quiz_dictation_sound_off_desc">English dictation key sounds are off</string>
+    <string name="policy_phone_pin_title">Parent password</string>
+    <string name="policy_phone_pin_generic_subtitle">Enter the 6-digit password</string>
+    <string name="policy_phone_pin_exit_subtitle">Enter the 6-digit password to temporarily exit child mode</string>
+    <string name="policy_phone_pin_parent_subtitle">Enter the 6-digit password to open Parent Center</string>
+    <string name="policy_phone_use_recovery">Use recovery code</string>
+    <string name="policy_phone_pin_subject_subtitle">Enter this member\'s 6-digit password</string>
 </resources>

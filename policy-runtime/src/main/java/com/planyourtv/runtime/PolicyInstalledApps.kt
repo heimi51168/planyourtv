@@ -6,6 +6,7 @@ import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
+import com.planyourtv.policy.ExclusiveSystemModes
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,6 +61,10 @@ object PolicyInstalledApps {
         val apps = ArrayList<PolicyInstalledApp>(found.size)
         for ((pkg, info) in found) {
             if (pkg == context.packageName || pkg in stockHomes) continue
+            // Maker child environments (kids mode / study space / education center) are never
+            // offered by a picker and never join the all-apps scope: entering one leaves this
+            // guard behind. See ExclusiveSystemModes.
+            if (ExclusiveSystemModes.isExclusive(pkg)) continue
             if (pm.getLaunchIntentForPackage(pkg) == null &&
                 pm.getLeanbackLaunchIntentForPackage(pkg) == null
             ) continue

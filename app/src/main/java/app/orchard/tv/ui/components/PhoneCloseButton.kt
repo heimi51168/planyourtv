@@ -2,8 +2,6 @@ package app.orchard.tv.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -14,10 +12,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.R
+import app.orchard.tv.ui.phone.PhonePressable
 import app.orchard.tv.ui.theme.Palette
 
 /**
@@ -38,14 +35,16 @@ fun PhoneCloseButton(
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.policy_parent_close)
-    Box(
+    PhonePressable(
+        onClick = onClick,
+        enabled = enabled,
+        onClickLabel = label,
+        contentDescription = label,
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (enabled) 0.14f else 0.06f))
-            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+            .background(Color.White.copy(alpha = if (enabled) 0.14f else 0.06f)),
     ) {
         Canvas(Modifier.size(15.dp)) {
             val stroke = 1.8.dp.toPx()

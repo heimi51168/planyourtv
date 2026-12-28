@@ -75,7 +75,7 @@ class ReadAloudTipsTest {
         // Words and phrases keep a sentence-level phonetic for tips. MEDIUM
         // phrases and HARD sentences carry per-word phonetics instead; their
         // sentence-level phonetic stays empty, so no tips are expected.
-        assertEquals(401, blank)
+        assertEquals(138, blank)
         assertEquals(975, scored)
     }
 }

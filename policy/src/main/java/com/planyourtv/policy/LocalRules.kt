@@ -178,24 +178,46 @@ data class LocalRules(
         get() = ALL_VALID_APP in allowedPackages
 
     /**
+     * True when the unlimited list is the explicit all-apps sentinel. Every installed launchable
+     * app (except study apps, which win over unlimited) is then unlimited; the sentinel stays in
+     * storage so newly installed apps are covered without rewriting the rule document.
+     */
+    val allowsAllUnlimitedApps: Boolean
+        get() = ALL_VALID_APP in unlimitedPackages
+
+    /**
      * Canonical entertainment scope. Empty is preserved: it is a valid explicit "no
      * entertainment apps" scope, not a request to allow everything. Study and unlimited apps are
-     * removed even if an unnormalized caller left them in this list.
+     * removed even if an unnormalized caller left them in this list. All-unlimited supersedes
+     * entertainment, so it is always empty in that case.
      */
     val effectiveAllowedPackages: Set<String>
-        get() = if (allowsAllEntertainmentApps) {
-            setOf(ALL_VALID_APP)
-        } else {
-            allowedPackages - studyPackages - effectiveUnlimitedPackages
+        get() = when {
+            allowsAllUnlimitedApps -> emptySet()
+            allowsAllEntertainmentApps -> setOf(ALL_VALID_APP)
+            else -> allowedPackages - studyPackages - effectiveUnlimitedPackages -
+                ExclusiveSystemModes.packages
         }
 
     /** Study apps are explicit; empty means study mode is unavailable. */
     val effectiveStudyPackages: Set<String>
-        get() = studyPackages
+        get() = studyPackages - ExclusiveSystemModes.packages
 
     /** Unlimited apps lose to study when the same package appears in both lists. */
     val effectiveUnlimitedPackages: Set<String>
-        get() = unlimitedPackages - studyPackages
+        get() = unlimitedPackages - effectiveStudyPackages - ExclusiveSystemModes.packages
+
+    /**
+     * Unlimited scope resolved against the installed launchable apps. A normal explicit list is
+     * returned as-is; the all-apps sentinel expands to every installed app that is not a study
+     * app (study > unlimited precedence).
+     */
+    fun effectiveUnlimitedPackages(installedApps: Set<String>): Set<String> =
+        if (allowsAllUnlimitedApps) {
+            (installedApps - effectiveStudyPackages) - ExclusiveSystemModes.packages
+        } else {
+            effectiveUnlimitedPackages
+        }
 
     /** Redeemable study apps. V45 makes every selected study app participate. */
     val effectiveStudyEarnPackages: Set<String>
@@ -204,10 +226,16 @@ data class LocalRules(
     /**
      * Entertainment scope with study and unlimited packages removed. When the entertainment
      * scope is "all apps", the sentinel stays in the result and callers must expand it against
-     * the installed app list before deciding whether the scope is really empty.
+     * the installed app list before deciding whether the scope is really empty. All-unlimited
+     * leaves no timed entertainment scope at all.
      */
     val effectiveTimedPackages: Set<String>
-        get() = effectiveAllowedPackages - studyPackages - unlimitedPackages
+        get() = if (allowsAllUnlimitedApps) {
+            emptySet()
+        } else {
+            effectiveAllowedPackages - effectiveStudyPackages - effectiveUnlimitedPackages -
+                ExclusiveSystemModes.packages
+        }
 
     /**
      * Local-session entertainment scope. All-apps expands against the installed launchers;
@@ -229,9 +257,9 @@ data class LocalRules(
      * installed app. Quiz, study reward, direct start and both manual timers share this scope.
      */
     fun sessionVisiblePackages(installedApps: Set<String>): Set<String> =
-        manualEntertainmentPackages(installedApps) +
-            effectiveUnlimitedPackages +
-            manualStudyRewardPackages()
+        (manualEntertainmentPackages(installedApps) +
+            effectiveUnlimitedPackages(installedApps) +
+            manualStudyRewardPackages()) - ExclusiveSystemModes.packages
 
     /** V45 parent Web timer name for [sessionVisiblePackages]; same union, kept for the contract. */
     fun manualVisiblePackages(installedApps: Set<String>): Set<String> =
@@ -249,7 +277,7 @@ data class LocalRules(
     fun manualTimerScope(installedApps: Set<String>): ManualTimerScope = ManualTimerScope(
         entertainmentCount = manualEntertainmentPackages(installedApps).size,
         entertainmentAll = allowsAllEntertainmentApps,
-        unlimitedCount = effectiveUnlimitedPackages.size,
+        unlimitedCount = effectiveUnlimitedPackages(installedApps).size,
         studyRewardCount = manualStudyRewardPackages().size,
         // The sheet only needs the third chip when the switch is on and there is something to
         // launch; an empty study list would otherwise show a meaningless "0 apps".
@@ -261,12 +289,14 @@ data class LocalRules(
      * over entertainment even if a stale client put the same package in multiple lists.
      */
     fun effectiveTimedPackages(installedApps: Set<String>): Set<String> {
+        if (allowsAllUnlimitedApps) return emptySet()
         val entertainment = if (allowsAllEntertainmentApps) {
             installedApps
         } else {
             allowedPackages
         }
-        return entertainment - studyPackages - unlimitedPackages
+        return entertainment - effectiveStudyPackages - effectiveUnlimitedPackages -
+            ExclusiveSystemModes.packages
     }
 
     /** An explicit list is app-scoped; an empty schema 3 list is still an explicit scope. */
@@ -341,18 +371,27 @@ data class LocalRules(
             .map { it.normalized() }
             .filter { it.days.isNotEmpty() }
             .sortedBy { it.firstDay }
-        val canonicalStudy = studyPackages
-        val canonicalUnlimited = unlimitedPackages - canonicalStudy
-        val canonicalAllowed = if (ALL_VALID_APP in allowedPackages) {
+        // Maker child environments never belong to any category, whatever an old document or a
+        // stale page wrote. Stripping here keeps every stored, cloud-merged and web-saved rule
+        // set consistent without a separate migration.
+        val canonicalStudy = studyPackages - ExclusiveSystemModes.packages
+        val canonicalUnlimited = if (ALL_VALID_APP in unlimitedPackages) {
             setOf(ALL_VALID_APP)
         } else {
-            allowedPackages - canonicalStudy - canonicalUnlimited
+            unlimitedPackages - canonicalStudy - ExclusiveSystemModes.packages
+        }
+        val canonicalAllowed = when {
+            ALL_VALID_APP in unlimitedPackages -> emptySet()
+            ALL_VALID_APP in allowedPackages -> setOf(ALL_VALID_APP)
+            else -> allowedPackages - canonicalStudy - canonicalUnlimited -
+                ExclusiveSystemModes.packages
         }
         // V45 removed the per-app switches: every selected study app participates. Keep the
         // legacy field for the Web/cloud contract, but never let old subsets split the scope.
         val canonicalStudyEarn = canonicalStudy
         return if (schemaVersion == CURRENT_SCHEMA_VERSION &&
             canonicalGroups == dayGroups &&
+            canonicalStudy == studyPackages &&
             canonicalAllowed == allowedPackages &&
             canonicalUnlimited == unlimitedPackages &&
             canonicalStudyEarn == studyEarnPackages
@@ -362,6 +401,7 @@ data class LocalRules(
             copy(
                 schemaVersion = CURRENT_SCHEMA_VERSION,
                 dayGroups = canonicalGroups,
+                studyPackages = canonicalStudy,
                 allowedPackages = canonicalAllowed,
                 unlimitedPackages = canonicalUnlimited,
                 studyEarnPackages = canonicalStudyEarn,
@@ -427,9 +467,9 @@ data class LocalRules(
         ) {
             return LocalRulesError.INVALID_STUDY_PACKAGES
         }
-        if (ALL_VALID_APP in unlimitedPackages ||
-            unlimitedPackages.size > MAX_ALLOWED_PACKAGES ||
-            unlimitedPackages.any(::isInvalidPackage)
+        val explicitUnlimited = effectiveUnlimitedPackages - ALL_VALID_APP
+        if (explicitUnlimited.size > MAX_ALLOWED_PACKAGES ||
+            explicitUnlimited.any(::isInvalidPackage)
         ) {
             return LocalRulesError.INVALID_UNLIMITED_PACKAGES
         }
@@ -564,6 +604,20 @@ data class LocalRules(
 
         /** Defaults for manual mode. The parent starts each segment. */
         val DEFAULTS = LocalRules()
+
+        /**
+         * First-use rules for a newly added member. A child keeps the historical defaults
+         * (entertainment = all, study/unlimited empty); a parent gets every app unlimited and
+         * the other lists empty.
+         */
+        fun defaultsFor(role: MemberRole): LocalRules = when (role) {
+            MemberRole.PARENT -> DEFAULTS.copy(
+                allowedPackages = emptySet(),
+                studyPackages = emptySet(),
+                unlimitedPackages = setOf(ALL_VALID_APP),
+            )
+            else -> DEFAULTS
+        }
     }
 }
 

@@ -11,7 +11,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +78,7 @@ import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.components.dismissOnTap
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.home.AppTile
+import app.orchard.tv.ui.phone.PhonePressable
 import app.orchard.tv.ui.theme.Motion
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -218,11 +219,47 @@ private fun matchesApp(app: AppEntry, needle: String): Boolean =
 
 /**
  * PHONE-SEAM: how far a bottom-anchored phone surface (the search box and its field) sits above
- * the window's bottom edge: clear of the navigation bar band with the same air on both desktops.
+ * the window's bottom edge: clear of the navigation bar band with the same air on both desktops,
+ * and above the soft keyboard while it is up. The phone window draws edge to edge (decor-fits
+ * off), so Android no longer resizes the window for the IME; the search overlay must lift
+ * itself by the IME inset or the field stays at the bottom edge under the keyboard.
  */
 @Composable
-internal fun phoneSearchBarBottom(): Dp =
-    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + LockDockSearchBarGap
+internal fun phoneSearchBarBottom(): Dp {
+    val density = LocalDensity.current
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    return with(density) { phoneSearchBarBottom(navBottom.toDp(), imeBottom.toDp()) }
+}
+
+/** The same seat as a pure rule, so the IME lift is testable without a Compose host. */
+internal fun phoneSearchBarBottom(navBottom: Dp, imeBottom: Dp): Dp =
+    maxOf(navBottom, imeBottom) + LockDockSearchBarGap
+
+/**
+ * PHONE-SEAM: clips content above a fixed bottom inset that changes when the search box shows.
+ * The pad drawer uses this so its grid never paints under the fixed dock or the search box that
+ * slides in above it; the phone's own shelf keeps [searchBarContentClip].
+ */
+@Composable
+internal fun Modifier.fixedBottomContentClip(
+    visible: Boolean,
+    hiddenInset: Dp,
+    shownInset: Dp,
+): Modifier {
+    val density = LocalDensity.current
+    val hiddenPx = with(density) { hiddenInset.toPx() }
+    val shownPx = with(density) { shownInset.toPx() }
+    val inset by animateFloatAsState(
+        targetValue = if (visible) shownPx else hiddenPx,
+        animationSpec = tween(if (visible) 240 else 170, easing = Motion.EaseOut),
+        label = "fixed-bottom-clip",
+    )
+    return Modifier.drawWithContent {
+        if (inset > 0f) clipRect(bottom = size.height - inset) { this@drawWithContent.drawContent() }
+        else drawContent()
+    }
+}
 
 /**
  * PHONE-SEAM: the desktop's bottom edge while the search box is out. The box owns a seat at the
@@ -290,22 +327,28 @@ internal fun AppSearchPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    PhonePressable(
+        onClick = onClick,
+        role = Role.Button,
         modifier = modifier
             .height(LockDockSearchPillHeight)
-            .phoneSearchGlass(corner = LockDockSearchPillHeight / 2)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .phoneSearchGlass(corner = LockDockSearchPillHeight / 2),
     ) {
-        SearchGlyph(18.dp, SearchGlyphInk)
-        Spacer(Modifier.width(10.dp))
-        BasicText(
-            text = stringResource(R.string.policy_desktop_search_hint),
-            style = Type.Headline.copy(color = SearchHintInk),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier
+                .height(LockDockSearchPillHeight)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchGlyph(18.dp, SearchGlyphInk)
+            Spacer(Modifier.width(10.dp))
+            BasicText(
+                text = stringResource(R.string.policy_desktop_search_hint),
+                style = Type.Headline.copy(color = SearchHintInk),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -328,6 +371,8 @@ internal fun <T> AppSearchOverlay(
     search: (String) -> List<AppSearchHit<T>>,
     onDismiss: () -> Unit,
     onLaunch: (AppSearchHit<T>) -> Unit,
+    /** PHONE-SEAM: non-null seats the field at the top of the screen (负一屏) with hits below. */
+    fieldTop: Dp? = null,
 ) {
     var query by remember { mutableStateOf("") }
     val hits = remember(search, query) { search(query) }
@@ -355,48 +400,88 @@ internal fun <T> AppSearchOverlay(
                 .background(Color.Black.copy(alpha = 0.55f))
                 .dismissOnTap(onDismiss),
         )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(start = fieldStart, bottom = fieldBottom),
-            // The field keeps the seat the closed box had; everything it finds stacks above it.
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            when {
-                query.isBlank() -> Unit
-                hits.isEmpty() -> BasicText(
-                    text = emptyLabel,
-                    style = Type.Body.copy(
-                        color = Palette.SecondaryLabel,
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = Modifier.width(fieldWidth).padding(bottom = 24.dp),
+        if (fieldTop == null) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = fieldStart, bottom = fieldBottom),
+                // The field keeps the seat the closed box had; everything it finds stacks above it.
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                when {
+                    query.isBlank() -> Unit
+                    hits.isEmpty() -> BasicText(
+                        text = emptyLabel,
+                        style = Type.Body.copy(
+                            color = Palette.SecondaryLabel,
+                            textAlign = TextAlign.Center,
+                        ),
+                        modifier = Modifier.width(fieldWidth).padding(bottom = 24.dp),
+                    )
+                    else -> LazyVerticalGrid(
+                        // PHONE-SEAM: sized to its rows, not to the whole space above the field. A
+                        // full-height grid would swallow taps on the blank space above the last
+                        // row; with the grid ending at its content, every tap off the field and
+                        // the tiles is a scrim tap and closes the search. Many hits still fill and
+                        // scroll as before.
+                        columns = GridCells.Fixed(4),
+                        modifier = Modifier.width(fieldWidth).weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(columnGap),
+                    ) {
+                        items(hits) { hit ->
+                            SearchResultTile(hit = hit, icon = icon, onLaunch = onLaunch)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    focusRequester = focusRequester,
+                    keyboard = keyboard,
+                    onDismiss = onDismiss,
+                    modifier = Modifier.width(fieldWidth),
                 )
-                else -> LazyVerticalGrid(
-                    // PHONE-SEAM: sized to its rows, not to the whole space above the field. A
-                    // full-height grid would swallow taps on the blank space above the last
-                    // row; with the grid ending at its content, every tap off the field and
-                    // the tiles is a scrim tap and closes the search. Many hits still fill and
-                    // scroll as before.
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier.width(fieldWidth).weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(columnGap),
-                ) {
-                    items(hits) { hit ->
-                        SearchResultTile(hit = hit, icon = icon, onLaunch = onLaunch)
+            }
+        } else {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = fieldStart, top = fieldTop),
+                verticalArrangement = Arrangement.Top,
+            ) {
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    focusRequester = focusRequester,
+                    keyboard = keyboard,
+                    onDismiss = onDismiss,
+                    modifier = Modifier.width(fieldWidth),
+                )
+                Spacer(Modifier.height(12.dp))
+                when {
+                    query.isBlank() -> Unit
+                    hits.isEmpty() -> BasicText(
+                        text = emptyLabel,
+                        style = Type.Body.copy(
+                            color = Palette.SecondaryLabel,
+                            textAlign = TextAlign.Center,
+                        ),
+                        modifier = Modifier.width(fieldWidth).padding(top = 24.dp),
+                    )
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        modifier = Modifier.width(fieldWidth).weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(columnGap),
+                    ) {
+                        items(hits) { hit ->
+                            SearchResultTile(hit = hit, icon = icon, onLaunch = onLaunch)
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            SearchField(
-                query = query,
-                onQueryChange = { query = it },
-                focusRequester = focusRequester,
-                keyboard = keyboard,
-                onDismiss = onDismiss,
-                modifier = Modifier.width(fieldWidth),
-            )
         }
     }
 }
@@ -410,6 +495,7 @@ internal fun LockDesktopSearchOverlay(
     fieldWidth: Dp,
     onDismiss: () -> Unit,
     onLaunch: (LockDockSearchHit) -> Unit,
+    fieldTop: Dp? = null,
 ) {
     val search = remember(items) {
         { query: String ->
@@ -423,6 +509,7 @@ internal fun LockDesktopSearchOverlay(
         search = search,
         onDismiss = onDismiss,
         onLaunch = { hit -> onLaunch(hit.value) },
+        fieldTop = fieldTop,
     )
 }
 
@@ -484,16 +571,15 @@ private fun SearchField(
             },
         )
         Spacer(Modifier.width(6.dp))
-        Box(
-            Modifier
+        PhonePressable(
+            onClick = { if (hasQuery) onQueryChange("") else onDismiss() },
+            role = Role.Button,
+            contentDescription = actionLabel,
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(SearchActionFill)
-                .clickable(role = Role.Button) {
-                    if (hasQuery) onQueryChange("") else onDismiss()
-                }
-                .semantics { contentDescription = actionLabel },
-            contentAlignment = Alignment.Center,
+                .background(SearchActionFill),
         ) {
             CrossGlyph(if (hasQuery) 10.dp else 13.dp, SearchActionInk)
         }
@@ -511,35 +597,42 @@ private fun <T> SearchResultTile(
     icon: Dp,
     onLaunch: (AppSearchHit<T>) -> Unit,
 ) {
-    Column(
+    PhonePressable(
+        onClick = {
+            Sounds.select()
+            onLaunch(hit)
+        },
+        enabled = hit.enabled,
+        role = Role.Button,
+        contentDescription = hit.app.label,
+        contentAlignment = Alignment.TopCenter,
         modifier = Modifier
             .fillMaxWidth()
             .height(icon + PhoneLayout.nameRoom)
-            .clickable(enabled = hit.enabled) {
-                Sounds.select()
-                onLaunch(hit)
-            }
-            .semantics { contentDescription = hit.app.label }
             .graphicsLayer {
                 alpha = if (hit.enabled) 1f else 0.35f
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             },
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.clearAndSetSemantics { }) {
-            AppTile(
-                app = hit.app,
-                width = icon,
-                height = icon,
-                focusRequester = remember { FocusRequester() },
-                enabled = false,
-                moving = false,
-                onFocused = {},
-                onClick = {},
-                onLongPress = {},
-                showName = true,
-                nameAlways = true,
-            )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.clearAndSetSemantics { }) {
+                AppTile(
+                    app = hit.app,
+                    width = icon,
+                    height = icon,
+                    focusRequester = remember { FocusRequester() },
+                    enabled = false,
+                    moving = false,
+                    onFocused = {},
+                    onClick = {},
+                    onLongPress = {},
+                    showName = true,
+                    nameAlways = true,
+                )
+            }
         }
     }
 }

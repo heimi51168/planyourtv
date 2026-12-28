@@ -251,6 +251,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     }
     var showPhoneDisableConfirm by remember { mutableStateOf(false) }
     var phoneBindConsentPending by remember { mutableStateOf(false) }
+    var showBoundDisableDialog by remember { mutableStateOf(false) }
 
     fun localRequester(key: String): FocusRequester =
         localFocus.getOrPut(key) { FocusRequester() }
@@ -492,6 +493,11 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     actionError = R.string.policy_switch_bound_cloud_only
                     focusNow(ParentFocusTarget.Switch)
                 }
+                SwitchResult.ChildModeLockedWhileBound -> {
+                    actionError = R.string.policy_switch_off_bound_remote
+                    showBoundDisableDialog = true
+                    focusNow(ParentFocusTarget.Switch)
+                }
             }
         }
     }
@@ -536,6 +542,14 @@ fun PolicyParentCenter(onClose: () -> Unit) {
 
     fun requestDisable() {
         if (switching) return
+        // A device bound to remote management cannot turn child mode off locally: the remote
+        // family would keep guarding a device whose state it can no longer see. Only a
+        // confirmed remote unbind closes child mode.
+        if (bound) {
+            actionError = R.string.policy_switch_off_bound_remote
+            showBoundDisableDialog = true
+            return
+        }
         // Only ask when this center has no verified PIN yet; a parent who just unlocked or
         // passed the gate can turn protection off directly. The upload warning only applies
         // when the legacy handoff path is enabled.
@@ -557,6 +571,18 @@ fun PolicyParentCenter(onClose: () -> Unit) {
             return
         }
         switchTo(PolicyMode.NONE, authPin)
+    }
+
+    fun toggleChildMode() {
+        when {
+            !childOn -> enableChild()
+            bound -> showBoundDisableDialog = true
+            armed == ArmedAction.Disable -> {
+                cancelArmed()
+                requestDisable()
+            }
+            else -> armDisable()
+        }
     }
 
     // WAIT_CONFIG retry: report a failed fetch instead of leaving the screen unchanged, so a
@@ -940,7 +966,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
     // composes it. A live read routes that press to the router, which buffers it for the prompt.
     fun anyDialogVisible(): Boolean =
         showInitialPin || showSpeechConsent || showCloudConsent || verifyRequest != null ||
-            showPhoneDisableConfirm
+            showPhoneDisableConfirm || showBoundDisableDialog
     val dialogOpen = anyDialogVisible()
 
     // Drop leftovers (and a stale handler) once every prompt is gone.
@@ -1196,16 +1222,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         if (switching) return
         Sounds.select()
         when (val target = focusedTarget) {
-            ParentFocusTarget.Switch -> {
-                if (!childOn) {
-                    enableChild()
-                } else if (armed == ArmedAction.Disable) {
-                    cancelArmed()
-                    requestDisable()
-                } else {
-                    armDisable()
-                }
-            }
+            ParentFocusTarget.Switch -> toggleChildMode()
             ParentFocusTarget.Remote -> enterRemotePane()
             ParentFocusTarget.MigrationRetry -> requestHandoff()
             ParentFocusTarget.WaitConfigRetry -> retryRemoteConfig()
@@ -1219,7 +1236,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
         // PHONE-SEAM: the light phone prompts (disable confirm, remote-management notice and its
         // legal document) own their own BackHandler; let the key reach the activity dispatcher
         // instead of swallowing it here.
-        if (ProductTraits.isPhone && (showPhoneDisableConfirm || showCloudConsent)) return false
+        if (ProductTraits.isPhone && (showPhoneDisableConfirm || showBoundDisableDialog || showCloudConsent)) return false
         if (anyDialogVisible()) {
             // A modal prompt owns the remote. Consume everything here so a press can never fall
             // through to the controls behind the scrim, even on the frame the prompt appears.
@@ -1494,16 +1511,7 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                     focusRequester = railSwitchFocus,
                     armed = armed == ArmedAction.Disable,
                     highlighted = focusedTarget == ParentFocusTarget.Switch,
-                    onClick = {
-                        if (!childOn) {
-                            enableChild()
-                        } else if (armed == ArmedAction.Disable) {
-                            cancelArmed()
-                            requestDisable()
-                        } else {
-                            armDisable()
-                        }
-                    },
+                    onClick = { toggleChildMode() },
                     onUp = railUp(ParentFocusTarget.Switch),
                     onDown = railDown(ParentFocusTarget.Switch),
                     onRight = { enterPaneFromSwitch() },
@@ -1657,7 +1665,11 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                 onSelect = { phonePane = it },
                 onToggleChild = {
                     if (childOn) {
-                        showPhoneDisableConfirm = true
+                        if (bound) {
+                            showBoundDisableDialog = true
+                        } else {
+                            showPhoneDisableConfirm = true
+                        }
                     } else {
                         enableChild()
                     }
@@ -1862,6 +1874,16 @@ fun PolicyParentCenter(onClose: () -> Unit) {
                 },
                 onDismiss = { showPhoneDisableConfirm = false },
             )
+        }
+        if (showBoundDisableDialog) {
+            if (ProductTraits.isPhone) {
+                PhoneBoundDisableDialog(onDismiss = { showBoundDisableDialog = false })
+            } else {
+                PolicyBoundDisableDialog(
+                    keyRouter = dialogKeyRouter,
+                    onDismiss = { showBoundDisableDialog = false },
+                )
+            }
         }
     }
 }

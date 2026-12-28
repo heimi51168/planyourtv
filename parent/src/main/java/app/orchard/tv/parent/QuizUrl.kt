@@ -133,6 +133,21 @@ internal object QuizUrl {
             effectivePort(first) == effectivePort(second)
     }
 
+    /**
+     * True when both addresses name the same document, i.e. only the fragment may differ.
+     * WebView treats loading such an address as a same-document navigation: the old page keeps
+     * its state and its scripts never boot again, so the shell must force a fresh document
+     * instead of merely calling `loadUrl` when re-scanning the page already shown.
+     */
+    fun sameDocument(a: String, b: String): Boolean {
+        if (!sameOrigin(a, b)) return false
+        val first = runCatching { URI(a) }.getOrNull() ?: return false
+        val second = runCatching { URI(b) }.getOrNull() ?: return false
+        val firstPath = first.rawPath.orEmpty().ifEmpty { "/" }
+        val secondPath = second.rawPath.orEmpty().ifEmpty { "/" }
+        return firstPath == secondPath && first.rawQuery.orEmpty() == second.rawQuery.orEmpty()
+    }
+
     /** Builds a token-guarded API address below [pageUrl]'s TV, e.g. `api/tv-info`. */
     fun apiUrl(pageUrl: String, tail: String): String? {
         val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return null

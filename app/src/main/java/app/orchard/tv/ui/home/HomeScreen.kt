@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -51,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import app.orchard.tv.ui.components.frozenDisplay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -91,14 +95,27 @@ import app.orchard.tv.Overlay
 import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
 import app.orchard.tv.policy.PolicyModeCoordinator
+import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
 import app.orchard.tv.guard.KidsWatch
+import app.orchard.tv.guard.PhoneHomeShow
+import app.orchard.tv.guard.PhoneQuickPanel
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.PhoneLayout
+import app.orchard.tv.ui.PhonePadDockSpec
+import app.orchard.tv.ui.PhonePadDrawerSpec
+import app.orchard.tv.ui.phoneTopChromeTop
+import app.orchard.tv.ui.phone.phoneTopPullToPanel
 import app.orchard.tv.ui.phoneClockScale
+import app.orchard.tv.ui.phoneFavoritesRegion
+import app.orchard.tv.ui.phoneIsTablet
+import app.orchard.tv.phone.compat.QsTileGuard
 import app.orchard.tv.ui.control.ControlCenter
+import app.orchard.tv.ui.control.GuardStatusTvScreen
 import app.orchard.tv.ui.phoneShortLandscape
+import app.orchard.tv.ui.phonePillSpec
+import app.orchard.tv.ui.phoneShelfClockTop
 import app.orchard.tv.ui.phoneWindowSize
 import app.orchard.tv.ui.wallpaper.SheetCovers
 import app.orchard.tv.ui.owner.SuperControlSheet
@@ -115,6 +132,8 @@ import app.orchard.tv.ui.policy.lockdesktop.AppSearchBar
 import app.orchard.tv.ui.policy.lockdesktop.AppSearchHit
 import app.orchard.tv.ui.policy.lockdesktop.AppSearchOverlay
 import app.orchard.tv.ui.policy.lockdesktop.LockDockSearchBarClearance
+import app.orchard.tv.ui.policy.lockdesktop.LockDockSearchPillHeight
+import app.orchard.tv.ui.policy.lockdesktop.fixedBottomContentClip
 import app.orchard.tv.ui.policy.lockdesktop.phoneSearchBarBottom
 import app.orchard.tv.ui.policy.lockdesktop.searchBarContentClip
 import app.orchard.tv.ui.policy.lockdesktop.searchHomeApps
@@ -235,22 +254,37 @@ internal fun restTileWidth(screenW: Dp, screenH: Dp, columns: Int): Dp {
  */
 @Composable
 internal fun homeGridColumns(): Int =
-    if (ProductTraits.isPhone) PhoneLayout.homeColumns(phoneWindowSize().first)
-    else AerialSettings.homeColumns
+    if (ProductTraits.isPhone) {
+        val (width, height) = phoneWindowSize()
+        PhoneLayout.drawerColumns(width, height)
+    } else AerialSettings.homeColumns
 
 /** Grid geometry for the screen at hand. On a 1080p TV this is a 960×540 dp canvas. */
-private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Boolean, plateNames: Boolean, peek: Boolean, plate: Boolean, largeClock: Boolean, clockRight: Boolean) {
+private class GridMetrics(
+    screenW: Dp,
+    screenH: Dp,
+    val columns: Int,
+    oneRow: Boolean,
+    plateNames: Boolean,
+    peek: Boolean,
+    plate: Boolean,
+    largeClock: Boolean,
+    clockRight: Boolean,
+    /** PHONE-SEAM: the compact centered pad drawer geometry; null on phones and TV. */
+    private val padDrawer: PhonePadDrawerSpec? = null,
+) {
     // PHONE-SEAM: phones place the grid by the system window, not the 960dp TV canvas, and use
     // fixed square icons with a name under each one.
     val margin = if (ProductTraits.isPhone) PhoneLayout.gridMargin(screenW) else GridMargin
-    val gap = gridGap(columns, screenW, screenH)
-    val tileW = restTileWidth(screenW, screenH, columns)
+    val gap = if (padDrawer != null) padDrawer.pitchX - padDrawer.tile else gridGap(columns, screenW, screenH)
+    val tileW = if (padDrawer != null) padDrawer.tile else restTileWidth(screenW, screenH, columns)
     val tileH = if (ProductTraits.isPhone) tileW else tileW * 9f / 16f
 
-    /** The plate's distance from the bottom edge; tight under a short landscape phone's dock. */
-    private val plateMarginBottom =
-        if (ProductTraits.isPhone) PhoneLayout.dockMarginBottom(screenW, screenH) else PlateMarginBottom
-    val pitchX = tileW + gap
+    /** The TV plate's distance from the bottom edge; the phone shell draws no plate. */
+    private val plateMarginBottom = PlateMarginBottom
+    val pitchX = if (padDrawer != null) padDrawer.pitchX else tileW + gap
+    /** Left edge of the drawer grid: the compact pad grid centers between margins; phone/TV keep margin. */
+    val gridX0 = padDrawer?.x0 ?: margin
     val pitchY = if (ProductTraits.isPhone) PhoneLayout.rowPitch(tileH, screenW) else tileH + 50.dp
 
     /**
@@ -294,6 +328,9 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
      * well showed the second row nearly three times as far (issue #540).
      */
     val topRowY = when {
+        // PHONE-SEAM: the phone shell has no glass plate; Home and the child lock desktop share
+        // PhoneLayout.dockRowTop so both show the dock row at the same place.
+        ProductTraits.isPhone -> PhoneLayout.dockRowTop(screenW, screenH, tileH)
         !oneRow -> maxOf(twoRowFit, twoRowFloor)
         peek -> screenH - pitchY - 12.dp - firstGap
         // Nothing peeks under the row, so it goes as low as it fits: the plate as far from the
@@ -335,7 +372,7 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
             row == 1 && onTop && shelfRows > 1 -> topRowY + shelfSecond
             else -> topRowY + pitchY * row + if (row > 0 && onTop) firstGap else 0.dp
         }
-        return Pair(margin + pitchX * (index % columns), y)
+        return Pair(gridX0 + pitchX * (index % columns), y)
     }
 
     /**
@@ -343,7 +380,11 @@ private class GridMetrics(screenW: Dp, screenH: Dp, val columns: Int, oneRow: Bo
      * screen edge; a phone adds [LockDockSearchBarClearance] so the bottom search box that
      * slides in at that point never sits over the row's name.
      */
-    private val bottomRoom = if (ProductTraits.isPhone) 36.dp + LockDockSearchBarClearance else 36.dp
+    private val bottomRoom = when {
+        padDrawer != null -> tileH + 52.dp
+        ProductTraits.isPhone -> 36.dp + LockDockSearchBarClearance
+        else -> 36.dp
+    }
 
     fun scrollFor(row: Int, rows: Int): Dp {
         if (row <= 0) return 0.dp
@@ -394,6 +435,16 @@ fun HomeScreen(
     val apps = vm.apps
     val overlay = vm.overlay
     val moving = vm.movingKey
+    // PHONE-SEAM: report pages / sheets above the desktop (Control Center, folder, menu, move
+    // mode) so Home closes them and returns to the desktop page it was on instead of the clock
+    // page (PhoneHomeShow / MainActivity read this).
+    val shellOverlayOpen = overlay != Overlay.None || moving != null
+    SideEffect {
+        if (ProductTraits.isPhone) PolicyProduct.setShellOverlayOpen(shellOverlayOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (ProductTraits.isPhone) PolicyProduct.setShellOverlayOpen(false) }
+    }
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
     val now by rememberNow()
@@ -401,6 +452,15 @@ fun HomeScreen(
 
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun requester(key: String) = requesters.getOrPut(key) { FocusRequester() }
+    // PHONE-SEAM: the favorites shelf draws its own tile for an app that also lives in the grid,
+    // so it keeps its own requester map (a FocusRequester belongs to one node).
+    val favoriteRequesters = remember { HashMap<String, FocusRequester>() }
+    fun favoriteRequester(key: String) = favoriteRequesters.getOrPut(key) { FocusRequester() }
+    // PHONE-SEAM: the pad's fixed dock has its own focus nodes (a tile it shows is not in the
+    // drawer grid, so it never shares a requester with another node).
+    val dockRequesters = remember { HashMap<String, FocusRequester>() }
+    fun dockRequester(key: String) = dockRequesters.getOrPut(key) { FocusRequester() }
+    val padDragRequester = remember { FocusRequester() }
     val pillRequester = remember { FocusRequester() }
     val appContext = LocalContext.current
     val firmwareInputPanel = remember {
@@ -419,11 +479,34 @@ fun HomeScreen(
     // PHONE-SEAM: the shared app search over Home. While it is open the grid takes no taps and
     // no drags, and the bottom search box becomes the field.
     var searchOpen by remember { mutableStateOf(false) }
+    // PHONE-SEAM: the current page of the horizontal pager (0 负一屏, 1 首页, 2+ 应用页).
+    var pagedPage by remember { mutableStateOf(1) }
     val focusedIndex = apps.indexOfFirst { it.key == focusedKey }
     val columns = homeGridColumns()
     // PHONE-SEAM: one read for the branches below that only the phone shell takes.
     val isPhone = ProductTraits.isPhone
-    val focusedRow = if (pillFocused || focusedIndex < 0) 0 else focusedIndex / columns
+    // PHONE-SEAM: the status pill's seat, read once for both the pill row and the clock below it.
+    val pillTablet = phoneIsTablet()
+    val pillTop = phoneTopChromeTop(
+        base = if (PhoneLayout.isPhone || pillTablet) 34.dp else 28.dp,
+        gap = if (pillTablet) 10.dp else if (PhoneLayout.isPhone) 8.dp else 4.dp,
+    )
+    // The top pull belongs to child mode only (not parent home or a temporary exit).
+    val policyState by PolicyModeCoordinator.state.collectAsState()
+    val phoneChildMode = QsTileGuard.childModeActiveOrNull(policyState) == true
+    // PHONE-SEAM: on the pad the fixed dock is not part of the drawer rows; focused rows are
+    // counted from the first drawer tile so the scroll/saver fences agree with the layout.
+    val topPadDockCount = if (isPhone && pillTablet) {
+        vm.dockKeys.count { key -> apps.any { it.key == key } }
+    } else 0
+    val focusedRow = when {
+        pillFocused || focusedIndex < 0 -> 0
+        isPhone && pillTablet -> {
+            if (focusedIndex < topPadDockCount) 0
+            else (focusedIndex - topPadDockCount) / columns
+        }
+        else -> focusedIndex / columns
+    }
     // Kids mode's lock covers Home: nothing under it takes focus.
     val kidsLock = if (Restricted.active) Restricted.lock else null
     val gridEnabled = overlay == Overlay.None && kidsLock == null && !searchOpen
@@ -491,16 +574,17 @@ fun HomeScreen(
         if (stillSaver != null) {
             saverPush.snapTo(0f)
             saverImage = withContext(Dispatchers.Default) {
-                Wallpapers.picture(stillSaver, Wallpapers.screenW, Wallpapers.screenH)?.asImageBitmap()
+                Wallpapers.picture(stillSaver, Wallpapers.screenW, Wallpapers.screenH)?.frozenDisplay()?.asImageBitmap()
             } ?: return@LaunchedEffect
             coroutineScope {
-                val pushing = if (reduced) null else launch { drawIn(saverPush) }
+                val pushing = if (reduced || AerialSettings.lite) null else launch { drawIn(saverPush) }
                 launch { saverReveal.animateTo(1f, tween(1800, easing = Motion.EaseInOut)) }
-                // Covered by the next photo: nothing of it shows, so it stops drawing.
+                // Covered by the next photo: nothing of it shows, so it stops drawing and drops the bitmap.
                 snapshotFlow { stillCarry?.covered == true }.first { it }
                 pushing?.cancel()
                 saverReveal.snapTo(0f)
                 saverPush.snapTo(0f)
+                saverImage = null
             }
         } else if (saverImage != null) {
             // Back to Home: the picture settles back as the shading returns.
@@ -512,6 +596,21 @@ fun HomeScreen(
         }
     }
     val carrying = filmSaver || stillSaver != null
+    // When a full-screen opaque screensaver covers Home (after its fade-in, or once PhotoSaver's
+    // second slide covers Home's carried photo), Home skips drawing completely to prevent 100%
+    // occluded overdraw on every screensaver frame.
+    var saverOpaque by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.screensaverVisible, carrying, stillCarry?.covered) {
+        saverOpaque = when {
+            !vm.screensaverVisible -> false
+            stillCarry != null -> stillCarry.covered
+            carrying -> false
+            else -> {
+                delay(1_100)
+                true
+            }
+        }
+    }
     val toSaver = remember { Animatable(0f) }
     LaunchedEffect(carrying) {
         when {
@@ -607,9 +706,31 @@ fun HomeScreen(
         else if (AerialSettings.backStartsScreensaver) onStartScreensaver()
     }
 
+    // PHONE-SEAM: the accessibility top strip asks for the guard panel while another app is in
+    // front; when the shell comes back to Home (an active session), open Control Center instead
+    // of dropping the request that the lock desktop would consume.
+    val guardPanelRequest by PolicyProduct.guardPanelRequests.collectAsState()
+    LaunchedEffect(guardPanelRequest) {
+        if (guardPanelRequest == 0) return@LaunchedEffect
+        PolicyProduct.consumeGuardPanelRequest()
+        vm.overlay = Overlay.ControlCenter()
+    }
+
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            // PHONE-SEAM: a downward swipe from the top area opens the child-mode quick panel
+            // overlay under the finger; the system shade is disabled in child mode. Only child
+            // mode owns this pull: a temporary exit or parent mode leaves the top edge to the
+            // system. The status pill and the guard panel request below still open Control Center.
+            .phoneTopPullToPanel(
+                enabled = isPhone && phoneChildMode && overlay == Overlay.None && moving == null &&
+                    kidsLock == null && !searchOpen && !vm.screensaverVisible,
+                onStart = { PhoneQuickPanel.beginPull() },
+                onDrag = { dy -> PhoneQuickPanel.dragPull(dy) },
+                onEnd = { dy, velocity -> PhoneQuickPanel.endPull(dy, velocity) },
+                onCancel = { PhoneQuickPanel.cancelPull() },
+            )
             .onPreviewKeyEvent { e ->
                 // The remote takes the grid back from the finger: scroll follows focus again.
                 // Back leaves it to BackHandler, which needs to know the grid was dragged
@@ -636,6 +757,8 @@ fun HomeScreen(
                 when (e.nativeKeyEvent.keyCode) {
                     NativeKeyEvent.KEYCODE_MENU -> {
                         if (kidsLock != null) return@onPreviewKeyEvent true
+                        // The status page owns its keys; Menu must not swap it for Control Center.
+                        if (overlay is Overlay.StatusCheck) return@onPreviewKeyEvent true
                         // On an app tile, Menu opens that app's menu (AppTile): remotes whose held
                         // OK never reads as held had no other way to it (issue #28). Control
                         // Center stays one press up, on the status pill, where Menu still opens it.
@@ -679,47 +802,119 @@ fun HomeScreen(
                 }
             },
     ) {
-        val rows = (apps.size + columns - 1) / columns
-        // With a single row of apps the two-row layout would leave the bottom of the screen empty.
-        // PHONE-SEAM: the phone launcher always shows one dock row; the rest live in the grid.
-        val oneRow = ProductTraits.isPhone || AerialSettings.oneRowHome || rows <= 1
-        // In two rows the second is on screen already: down to it stays on the shelf, under the
-        // same picture and plate, and only the row after it goes into the grid (issue #633: the
-        // grid's frosted picture flashed up on the way to an app in the second row).
-        val inGrid = focusedRow >= if (oneRow) 1 else 2
-        // With every name shown, or on a child desktop where the focused app must be named on the
-        // plate, the top row's names go on the glass plate, which grows to hold them.
-        // PHONE-SEAM: the phone home always names its apps under the icons, so the plate under
-        // the first row always grows to hold those names.
-        val plateNames = AerialSettings.homePlate &&
-            (isPhone || AerialSettings.showAllNames || policyFocusNames)
-        // PHONE-SEAM: no next-row peek on the phone; the hidden row stays at alpha 0 under the dock.
-        val peek = AerialSettings.peekNextRow && !ProductTraits.isPhone
-        val hasPlate = AerialSettings.homePlate
-        val largeClock = AerialSettings.largeClock
-        val clockRightNow = AerialSettings.clockRight
-        // PHONE-SEAM: a phone launcher keeps its grid above the system navigation bar — the
-        // 3-button keys are always visible, and gesture navigation only takes its thin strip —
-        // while the wallpaper keeps the whole window. The TV hides its bars, so its inset is
-        // zero and every position below is exactly what it was.
         val navBottom = if (ProductTraits.isPhone) {
             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         } else 0.dp
-        // Captured as locals: the item lambdas below sit in a lazy-grid scope, which hides the
-        // BoxWithConstraints implicit receiver that maxWidth/maxHeight come from.
         val screenW = maxWidth
         val screenH = maxHeight
-        val metrics = remember(screenW, screenH, navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow) {
-            GridMetrics(screenW, screenH - navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow)
+        // PHONE-SEAM: the tablet's compact six-column drawer and fixed compact dock. Null on
+        // phones and TV, keeping their old grid geometry untouched.
+        val padDrawerSpec = remember(screenW, screenH, navBottom) {
+            if (ProductTraits.isPhone) PhoneLayout.padDrawerSpec(screenW, screenH - navBottom) else null
         }
+        val padDockSpec = remember(screenW, screenH, navBottom) {
+            if (ProductTraits.isPhone) {
+                PhoneLayout.padDockSpec(screenW, screenH - navBottom, minOf(screenW, screenH))
+            } else null
+        }
+        // PHONE-SEAM: the pad drawer / fixed-dock mode (only the tablet shell; phone and TV keep
+        // their old geometry and code paths).
+        val padMode = padDockSpec != null && !Restricted.active
+        val padDockKeys = if (padMode) vm.dockKeys else emptyList()
+        val padDockCount = if (padMode) padDockKeys.count { key -> apps.any { it.key == key } } else 0
+        val padFocusedRow = focusedRow
+        val rows = if (padMode) {
+            ((apps.size - padDockCount + columns - 1) / columns).coerceAtLeast(1)
+        } else (apps.size + columns - 1) / columns
+        // With a single row of apps the two-row layout would leave the bottom of the screen empty.
+        // PHONE-SEAM: the phone launcher always shows one dock row; the rest live in the grid.
+        val oneRow = ProductTraits.isPhone || AerialSettings.oneRowHome || rows <= 1
+        // PHONE-SEAM: paged Home geometry (phone / tablet). The search box on 负一屏 and the
+        // overlay field share this seat; the app pages and fixed dock cover every visible app
+        // once, with no duplicates. Kept before [inGrid] so the phone paged shell never follows
+        // the TV grid's focus scroll (which would frost the wallpaper when a tile is focused).
+        val pagedContentTop = pillTop + phonePillSpec(pillTablet).height + 12.dp
+        val pagedSpec = if (isPhone) {
+            remember(screenW, screenH, navBottom, pagedContentTop) {
+                PhoneLayout.homePageSpec(screenW, screenH - navBottom, pagedContentTop)
+            }
+        } else null
+        val pagedHome = isPhone && pagedSpec != null
+        // In two rows the second is on screen already: down to it stays on the shelf, under the
+        // same picture and plate, and only the row after it goes into the grid (issue #633: the
+        // grid's frosted picture flashed up on the way to an app in the second row).
+        val inGrid = !pagedHome && padFocusedRow >= if (oneRow) 1 else 2
+        // With every name shown, or on a child desktop where the focused app must be named on the
+        // plate, the top row's names go on the glass plate, which grows to hold them.
+        // PHONE-SEAM: the phone shell draws no glass plate (its names sit under the icons on the
+        // wallpaper, matching the phone launcher), so the plate-only name room does not apply.
+        val plateNames = AerialSettings.homePlate && !isPhone &&
+            (AerialSettings.showAllNames || policyFocusNames)
+        // PHONE-SEAM: no next-row peek on the phone; the hidden row stays at alpha 0 under the dock.
+        val peek = AerialSettings.peekNextRow && !ProductTraits.isPhone
+        val hasPlate = AerialSettings.homePlate && !isPhone
+        val largeClock = AerialSettings.largeClock
+        val clockRightNow = AerialSettings.clockRight
+        val metrics = remember(screenW, screenH, navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow, padDrawerSpec) {
+            GridMetrics(screenW, screenH - navBottom, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow, padDrawerSpec)
+        }
+        // PHONE-SEAM: the drawer grid ends above the fixed dock (or above the search box that
+        // slides in over the dock), measured from the window bottom.
+        val padClipHidden = if (padDockSpec != null) screenH - (padDockSpec.boxTop - 16.dp) else 0.dp
+        val padClipShown = if (padDockSpec != null) {
+            screenH - (padDockSpec.boxTop - 12.dp - LockDockSearchPillHeight - 8.dp)
+        } else 0.dp
+        // PHONE-SEAM: the pad search box slides in above the fixed dock (the phone keeps its
+        // bottom seat). Both the box and its opened field use the same seat and drawer width.
+        val phoneSearchBottom = phoneSearchBarBottom()
+        val padSearchStart = if (padMode) padDrawerSpec?.x0 ?: metrics.margin else metrics.margin
+        val padSearchWidth = if (padMode) {
+            minOf(HomeSearchMaxWidth, padDrawerSpec?.rowWidth ?: (screenW - metrics.margin * 2))
+        } else minOf(HomeSearchMaxWidth, screenW - metrics.margin * 2)
+        val padSearchBottom = if (padMode && padDockSpec != null) {
+            maxOf(screenH - (padDockSpec.boxTop - 12.dp), phoneSearchBottom)
+        } else phoneSearchBottom
+        // PHONE-SEAM: the larger phone / tablet pill pushes the shelf clock (and the weather line
+        // under it) down; TV keeps the 80 dp clock top exactly.
+        val clockTop = if (isPhone) {
+            phoneShelfClockTop(metrics.clockY, pillTop, phonePillSpec(pillTablet).height)
+        } else {
+            metrics.clockY
+        }
+        val clockScale = phoneClockScale()
+        // PHONE-SEAM: the "常用应用" block under the shelf clock. The apps after the dock row
+        // fill it while the shelf is home; the grid below is unchanged. Child policy Home (the
+        // active session) uses the same block; only legacy restricted (Kids / Elders) mode, TV
+        // and short landscape phones go without one.
+        // PHONE-SEAM: the pad drawer has its own six-column grid and independent fixed dock;
+        // Home's favorites block stays on its legacy column count / geometry (5 portrait, 6
+        // landscape) so it is unchanged by the drawer work.
+        val favoritesColumns = if (padMode) PhoneLayout.favoritesColumns(screenW, screenH) else columns
+        val favoritesRegion = phoneFavoritesRegion(
+            isPhone = isPhone && !Restricted.active,
+            windowWidth = screenW,
+            usableHeight = screenH - navBottom,
+            columns = favoritesColumns,
+            tablet = pillTablet,
+            landscape = screenW > screenH,
+            shortLandscape = phoneShortLandscape(),
+            clockTop = clockTop,
+            clockScale = clockScale,
+        )
         val collapsePx = with(density) { metrics.collapse.toPx() }
+        val pagedSearchStart = pagedSpec?.x0 ?: metrics.margin
+        val pagedSearchWidth = minOf(HomeSearchMaxWidth, screenW - pagedSearchStart * 2)
 
         // Into the grid as from one row: the first row whole at the top. Two rows go in a row
         // further down, from the second shelf row to the third, so they scroll a row less; scrolled
         // for the focused row itself, they opened on the first row cut in half under the pill.
-        val target = with(density) { metrics.scrollFor(if (inGrid) focusedRow - (metrics.shelfRows - 1) else 0, rows).toPx() }
+        // The paged phone shell never scrolls this TV grid: the wallpaper stays sharp and the
+        // focused tile never drives [scroll] into the frosted grid glass.
+        val target = if (pagedHome) 0f else with(density) {
+            metrics.scrollFor(if (inGrid) padFocusedRow - (metrics.shelfRows - 1) else 0, rows).toPx()
+        }
         val lift by animateFloatAsState(
-            with(density) { if (focusedRow > 0 && !inGrid) metrics.shelfLift.toPx() else 0f },
+            with(density) { if (!pagedHome && padFocusedRow > 0 && !inGrid) metrics.shelfLift.toPx() else 0f },
             if (reduced) snap() else spring(dampingRatio = 1f, stiffness = 280f), label = "shelf-lift",
         )
         val maxScroll = with(density) { metrics.scrollFor(rows - 1, rows).toPx() }.coerceAtLeast(0f)
@@ -760,6 +955,10 @@ fun HomeScreen(
             !searchOpen
         var dragKey by remember { mutableStateOf<String?>(null) }
         var dragFrom by remember { mutableStateOf(-1) }
+        // PHONE-SEAM: whether the current drag was picked up from the favorites shelf. Kept
+        // until the drag gesture ends (the settle animation still belongs to the shelf) so the
+        // grid tile does not draw a second copy.
+        var dragFromFavorites by remember { mutableStateOf(false) }
         var dragBounds by remember { mutableStateOf<Rect?>(null) }
         var dragLive by remember { mutableStateOf(false) }
         // Plain state, not an Animatable: the finger's deltas and the edge scroll's
@@ -793,15 +992,171 @@ fun HomeScreen(
         // PHONE-SEAM: the focus requester of the root ghost a folder drag draws.
         val ghostRequester = remember { FocusRequester() }
         val haptic = LocalHapticFeedback.current
+        // PHONE-SEAM: the favorites overlay is shown while the shelf is home (scroll at most half
+        // the shelf collapse, the same fence as pastShelf) or while one of its icons is being
+        // dragged. The drop mapping follows [favoriteShelfShown]: once the grid has scrolled in
+        // past half the collapse, the ordinary grid slots are the drop targets again. State
+        // objects, because the drag callbacks read them after the gesture starts.
+        val favoriteShelfShown = remember(favoritesRegion, collapsePx) {
+            derivedStateOf { favoritesRegion != null && scroll.value <= collapsePx / 2f }
+        }
+        val favoriteDragActive = remember(favoritesRegion) {
+            derivedStateOf { favoritesRegion != null && dragKey != null && dragFromFavorites }
+        }
+        LaunchedEffect(dragKey) { if (dragKey == null) dragFromFavorites = false }
+        val favoriteStart = if (padMode) maxOf(favoritesColumns, padDockCount) else columns
+        val favoriteCount = if (padMode && favoritesRegion != null) {
+            minOf(favoritesRegion.count, (appCount - favoriteStart).coerceAtLeast(0))
+        } else 0
+        val favoriteEnd = if (padMode) favoriteStart + favoriteCount else
+            if (isPhone && favoritesRegion != null) columns + favoritesRegion.count else columns
+        val favoriteKeys = if (padMode) {
+            (favoriteStart until favoriteEnd).mapTo(HashSet()) { apps.getOrNull(it)?.key ?: "" }
+        } else emptySet()
+        // PHONE-SEAM: the top-left of a favorite-slot apps index (favoriteStart until favoriteEnd)
+        // in content coordinates, or null for any other index.
+        fun favoriteSlotAt(index: Int): Offset? {
+            val region = favoritesRegion ?: return null
+            val start = if (padMode) favoriteStart else columns
+            val end = if (padMode) favoriteEnd else appCount
+            if (index < start || index >= end) return null
+            val (x, y) = region.slot(index - start) ?: return null
+            return with(density) { Offset(x.toPx(), y.toPx()) }
+        }
+        // PHONE-SEAM: a dock slot on the pad lives in fixed window coordinates; drag positions
+        // are stored in content coordinates (screen + scroll + shelf lift), so convert by adding
+        // the current scroll and lift, exactly as the grid layer does in reverse.
+        fun padDockSlotAt(index: Int): Offset {
+            val spec = padDockSpec ?: return Offset.Zero
+            val count = padDockCount.coerceAtLeast(1)
+            val (x, y) = spec.slotTopLeft(index.coerceIn(0, count - 1), count)
+            return with(density) {
+                Offset(x.toPx(), y.toPx() + scroll.value + lift)
+            }
+        }
         fun slotAt(index: Int): Offset {
             val at = index.coerceIn(0, (appCount - 1).coerceAtLeast(0))
+            if (padMode) {
+                if (at < padDockCount && padDockSpec != null) return padDockSlotAt(at)
+                if (favoritesRegion != null && favoriteShelfShown.value) {
+                    favoriteSlotAt(at)?.let { return it }
+                }
+                val local = (at - padDockCount).coerceAtLeast(0)
+                val (x, y) = metrics.slot(local, onTop = !inGrid)
+                return with(density) { Offset(x.toPx(), y.toPx()) }
+            }
+            if (isPhone && favoritesRegion != null && favoriteShelfShown.value) {
+                favoriteSlotAt(at)?.let { return it }
+            }
             val (x, y) = metrics.slot(at, onTop = !inGrid)
             return with(density) { Offset(x.toPx(), y.toPx()) }
+        }
+        /** PHONE-SEAM: the pad's nearest drop target among the fixed dock and the visible items. */
+        fun padNearestIndex(point: Offset, shelfOnly: Boolean): Int {
+            val spec = padDockSpec ?: return -1
+            val region = favoritesRegion
+            var best = -1
+            var bestDist = Float.MAX_VALUE
+            val tilePx = with(density) { spec.tile.toPx() }
+            val half = tilePx / 2f
+            val dockLift = scroll.value + lift
+            fun consider(index: Int, cx: Float, cy: Float) {
+                val dx = cx - point.x
+                val dy = cy - point.y
+                val d = dx * dx + dy * dy
+                if (d < bestDist) {
+                    bestDist = d
+                    best = index
+                }
+            }
+            val liftPx = lift
+            val pointScreenY = point.y - scroll.value - liftPx
+            val inDockBand = spec.isOnBand(
+                with(density) { pointScreenY.toDp() },
+            )
+            if (inDockBand && padDockCount > 0) {
+                val x0 = with(density) { spec.groupX0(padDockCount).toPx() }
+                val pitch = with(density) { spec.pitchX.toPx() }
+                val y = with(density) { spec.top.toPx() } + dockLift + half
+                for (i in 0 until padDockCount) consider(i, x0 + pitch * i + half, y)
+            }
+            val onShelf = region != null && (shelfOnly || favoriteShelfShown.value)
+            if (onShelf && region != null) {
+                val favTilePx = with(density) { region.tile.toPx() }
+                val favHalf = favTilePx / 2f
+                for (s in 0 until favoriteCount) {
+                    val (fx, fy) = region.slot(s) ?: continue
+                    consider(
+                        favoriteStart + s,
+                        with(density) { fx.toPx() } + favHalf,
+                        with(density) { fy.toPx() } + favHalf,
+                    )
+                }
+                return best
+            }
+            if (inDockBand) return best
+            for (g in padDockCount until appCount) {
+                val local = g - padDockCount
+                val (x, y) = metrics.slot(local, onTop = !inGrid)
+                consider(g, with(density) { x.toPx() } + half, with(density) { y.toPx() } + half)
+            }
+            return best
+        }
+        // PHONE-SEAM: the shelf drop index nearest to [point] (content px): the dock row plus the
+        // favorites block while it is shown, otherwise the full grid.
+        fun shelfNearestSlot(point: Offset): Int {
+            val region = favoritesRegion ?: return -1
+            if (padMode) return padNearestIndex(point, shelfOnly = true)
+            return with(density) {
+                region.nearestIndex(point.x.toDp().value, point.y.toDp().value, appCount)
+            }
+        }
+        /** PHONE-SEAM: nearest drop target for the pad drawer/dock or the old phone grid. */
+        fun nearestHomeSlot(point: Offset): Int =
+            if (padMode) padNearestIndex(point, shelfOnly = false)
+            else metrics.nearestSlot(point, appCount, !inGrid, density)
+        // PHONE-SEAM: the drop target under [point] while the favorites shelf is home.
+        fun shelfDropNear(point: Offset): Int? =
+            if (isPhone && favoritesRegion != null && favoriteShelfShown.value) shelfNearestSlot(point) else null
+        fun startPhonePick(app: AppEntry, index: Int, bounds: Rect?, grab: Offset, fromFavorites: Boolean) {
+            if (dragKey != null) return
+            dragBounds = bounds
+            dragKey = app.key
+            dragFrom = index
+            dragFromFavorites = fromFavorites
+            dragGrab = grab
+            dragLive = true
+            // PHONE-SEAM: a drag on the favorites shelf has no grid focus change of its own; the
+            // focus-follow scroll must stay where the finger left it instead of snapping to a
+            // previously focused grid row (which would jump to the bottom search box).
+            dragScrolled = fromFavorites || (padMode && index < padDockCount)
+            mergeHover = -1
+            val start = slotAt(index)
+            dragPos = start
+            PhoneMoveLog.i(
+                "home pick key=${app.key} index=$index slot=$start " +
+                    "grab=$grab tile=${metrics.tileW}x${metrics.tileH} " +
+                    "cellH=${metrics.tileH + PhoneLayout.nameRoom} cols=$columns " +
+                    "rows=${(appCount + columns - 1) / columns} " +
+                    "screen=${screenW}x${screenH} nav=$navBottom " +
+                    "topRowY=${metrics.topRowY} restY=${metrics.restY} " +
+                    "pitchY=${metrics.pitchY} scroll=${scroll.value} " +
+                    "maxScroll=$maxScroll lift=$lift oneRow=$oneRow inGrid=$inGrid " +
+                    "fav=$fromFavorites",
+            )
         }
         // PHONE-SEAM: the finger in the slots' content coordinates: the lifted icon's top-left
         // plus the point it was grabbed by. The shelf lift (and the scroll) move the finger and
         // every slot together, so they cancel out of the comparisons below.
         fun fingerNow(): Offset = dragPos + dragGrab
+        /** PHONE-SEAM: whether the pad finger sits in the fixed dock band (window coordinates). */
+        fun padFingerInDockBand(): Boolean {
+            val spec = padDockSpec ?: return false
+            val finger = fingerNow()
+            val screenY = finger.y - scroll.value - lift
+            return screenY >= with(density) { spec.bandTop.toPx() } &&
+                screenY <= with(density) { spec.bandBottom.toPx() }
+        }
         // PHONE-SEAM: whether a drag from inside the folder has left its card, in window
         // coordinates: the popup reports window bounds, while the drag lives in the grid's
         // content coordinates, where the shelf lift and the scroll move both planes together.
@@ -816,11 +1171,12 @@ fun HomeScreen(
         // The popup and the release read the one-way value: once out, the card stays hidden and
         // the Home tiles behind its old place are ordinary drop targets.
         val folderAway = derivedStateOf { folderDragOut.value || folderLeft }
-        // The slot under the finger: the nearest slot centre, where a drop lands.
-        val dragTo = remember(metrics, inGrid, appCount, density) {
+        // The slot under the finger: the nearest slot centre, where a drop lands. While the
+        // favorites shelf is home, its dock row and favorites block are the candidate slots.
+        val dragTo = remember(metrics, inGrid, appCount, density, favoritesRegion, isPhone, padMode, padDockSpec, padDockCount, favoriteStart, favoriteEnd) {
             derivedStateOf {
                 if (dragKey == null || dragFrom !in 0 until appCount) -1
-                else metrics.nearestSlot(fingerNow(), appCount, !inGrid, density)
+                else shelfDropNear(fingerNow()) ?: nearestHomeSlot(fingerNow())
             }
         }
         // PHONE-SEAM: the tile a release would fold into, or -1. A fold needs the lifted icon to
@@ -845,8 +1201,11 @@ fun HomeScreen(
                 return -1
             }
             val centre = Offset(dragPos.x + tileWpx / 2f, dragPos.y + tileHpx / 2f)
-            val to = metrics.nearestSlot(centre, appCount, !inGrid, density)
+            val onShelf = isPhone && favoritesRegion != null && favoriteShelfShown.value
+            val to = if (onShelf) shelfNearestSlot(centre) else nearestHomeSlot(centre)
             if (to !in apps.indices) return -1
+            // PHONE-SEAM: the favorites shelf folds exactly like the drawer grid (2026-12-25):
+            // a drop on another app or an existing folder forms/joins a folder.
             // A drag within Home never folds a tile into its own slot; an app out of a folder
             // may land on any Home tile except the folder it came from, which is a return.
             if (folder == null && to == from) return -1
@@ -856,12 +1215,39 @@ fun HomeScreen(
             )
             return if (overlap >= fraction) to else -1
         }
+        fun movePhonePick(key: String, delta: Offset) {
+            if (dragKey == key) {
+                dragPos += delta
+                PhoneMoveLog.throttled("home-move-$key", 200) {
+                    "home move key=$key delta=$delta pos=$dragPos " +
+                        "finger=${fingerNow()} scroll=${scroll.value} " +
+                        "to=${dragTo.value} " +
+                        "merge=${folderTargetAt()} lift=$lift"
+                }
+            } else {
+                PhoneMoveLog.throttled("home-miss-$key", 500) {
+                    "home move ignored key=$key dragKey=$dragKey"
+                }
+            }
+        }
         // PHONE-SEAM: whether the finger lines up, vertically, with any row of tiles (icons and
         // their names). An icon held over the rows is aiming at the grid — to fold into a tile or
         // to swap with one — so the edge scroll leaves the grid alone there; the finger has to be
         // in an open gap (above the first row, below the last one, or between rows) to scroll it.
         fun fingerOnARow(finger: Offset): Boolean {
             val slop = with(density) { PhoneLayout.mergeSlop.toPx() }
+            if (padMode) {
+                val drawerCount = (appCount - padDockCount).coerceAtLeast(0)
+                val rows = (drawerCount + columns - 1) / columns
+                for (row in 0 until rows) {
+                    val local = row * columns
+                    if (local >= drawerCount) break
+                    val (x, yDp) = metrics.slot(local, onTop = !inGrid)
+                    val y = with(density) { yDp.toPx() }
+                    if (finger.y >= y - slop && finger.y <= y + cellHpx + slop) return true
+                }
+                return false
+            }
             val rows = (appCount + columns - 1) / columns
             for (row in 0 until rows) {
                 val y = slotAt(row * columns).y
@@ -887,7 +1273,7 @@ fun HomeScreen(
             if (mergeTarget !in apps.indices) return@LaunchedEffect
             delay(180)
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            Sounds.select()
+            if (!ProductTraits.isPhone) Sounds.select()
         }
         // PHONE-SEAM: position decides a Home fold. Aiming the drawn icon onto a tile arms it at
         // once: every other tile has held its slot for the whole drag, so the target is exactly
@@ -923,7 +1309,7 @@ fun HomeScreen(
                 // the grid moving (the merge feedback itself is unchanged).
                 if (SystemClock.uptimeMillis() - lastEdgeScrollAtMs[0] >= 250L) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    Sounds.select()
+                    if (!ProductTraits.isPhone) Sounds.select()
                 }
             }
             snapshotFlow { dragPos }.collect { pos ->
@@ -1008,8 +1394,12 @@ fun HomeScreen(
                 mergeHover = -1
                 if (from >= 0) dragPos = slotAt(from)
                 if (!Restricted.active && !vm.noteHomeLocked()) {
-                    focusAfterOverlay = key
-                    indexAfterOverlay = from.coerceAtLeast(0)
+                    // A favorite's grid tile is hidden below the shelf, so closing its menu must
+                    // not hand focus there (that would scroll the shelf away); focus stays where it was.
+                    if (!dragFromFavorites) {
+                        focusAfterOverlay = key
+                        indexAfterOverlay = from.coerceAtLeast(0)
+                    }
                     vm.overlay = Overlay.AppMenu(key, dragBounds ?: Rect.Zero)
                 }
                 return
@@ -1056,10 +1446,64 @@ fun HomeScreen(
             )
             // The grid takes its new order at once; the icon settles into its slot from under
             // the finger, so it never snaps back to where the drag started.
+            val shelfDrop = isPhone && favoritesRegion != null && favoriteShelfShown.value
             dragFrom = -1
-            if (target >= 0 && target != from) vm.dropMove(key, target)
+            var settleAt: Offset? = null
+            if (padMode) {
+                val spec = padDockSpec!!
+                val fromDock = from in 0 until padDockCount
+                val inBand = padFingerInDockBand()
+                val dockFull = padDockCount >= spec.maxSlots
+                if (fromDock) {
+                    if (inBand) {
+                        if (to in 0 until padDockCount && to != from) {
+                            vm.dockMove(key, apps[to].key)
+                            settleAt = slotAt(to)
+                        } else {
+                            settleAt = slotAt(from)
+                        }
+                    } else if (to >= padDockCount && to != from) {
+                        vm.dockRemoveTo(key, apps[to].key)
+                        settleAt = slotAt(to)
+                    } else if (to < 0) {
+                        vm.dockRemoveToEnd(key)
+                        val local = (appCount - padDockCount).coerceAtLeast(0)
+                        val (x, y) = metrics.slot(local, onTop = false)
+                        settleAt = with(density) { Offset(x.toPx(), y.toPx()) }
+                    } else {
+                        settleAt = slotAt(from)
+                    }
+                } else if (inBand) {
+                    if (!dockFull) {
+                        val newCount = (padDockCount + 1).coerceAtMost(spec.maxSlots)
+                        val (sx, sy) = spec.slotTopLeft(newCount - 1, newCount)
+                        settleAt = with(density) {
+                            Offset(sx.toPx(), sy.toPx() + scroll.value + lift)
+                        }
+                        vm.dockAppend(key)
+                    } else if (to in 0 until padDockCount && apps[to].key != key) {
+                        vm.dockSwap(key, apps[to].key)
+                        settleAt = slotAt(to)
+                    } else {
+                        settleAt = slotAt(from)
+                    }
+                } else if (to >= 0 && to != from) {
+                    vm.dropMove(key, to)
+                    settleAt = slotAt(to)
+                }
+            } else {
+                if (target >= 0 && target != from) vm.dropMove(key, target)
+                settleAt = slotAt(target)
+            }
+            // A favorite that stayed in the favorites block keeps settling through its overlay
+            // tile; one dropped on the dock or in the grid row hands the settle to its real tile.
+            val favRange = if (padMode) favoriteStart until favoriteEnd else columns until favoriteEnd
+            if (dragFromFavorites && !(shelfDrop && target in favRange)) {
+                dragFromFavorites = false
+            }
+            if (padMode && dragFromFavorites) dragFromFavorites = false
             val start = dragPos
-            val settle = slotAt(target)
+            val settle = settleAt ?: slotAt(target)
             scope.launch {
                 animate(
                     0f,
@@ -1190,9 +1634,49 @@ fun HomeScreen(
                 return
             }
             // Open Home: the app takes the slot under the lifted icon.
-            val to = metrics.nearestSlot(finger, appCount, !inGrid, density)
+            val to = shelfDropNear(finger) ?: nearestHomeSlot(finger)
             PhoneMoveLog.i("home folder drop pkg=$key to=$to")
             if (to !in apps.indices || apps[to].key == FOLDER_KEY_PREFIX + folder) {
+                returnFolderDrag(key)
+                return
+            }
+            if (padMode && (to < padDockCount || padFingerInDockBand())) {
+                // PHONE-SEAM: carrying an app out of a folder onto the pad's fixed dock adds it
+                // there; a full dock swaps it with the target dock tile instead.
+                val spec = padDockSpec!!
+                val dockFull = padDockCount >= spec.maxSlots
+                val targetItem = apps.getOrNull(to)
+                val targetKey = targetItem?.key
+                val canSwap = dockFull && to in 0 until padDockCount && targetKey != null &&
+                    targetKey != FOLDER_KEY_PREFIX + folder
+                if (!dockFull || canSwap) {
+                    val start = dragPos
+                    val newCount = (padDockCount + 1).coerceAtMost(spec.maxSlots)
+                    val settle = if (!dockFull) {
+                        val (sx, sy) = spec.slotTopLeft(newCount - 1, newCount)
+                        with(density) { Offset(sx.toPx(), sy.toPx() + scroll.value + lift) }
+                    } else slotAt(to)
+                    scope.launch {
+                        animate(
+                            0f, 1f,
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                        ) { f, _ ->
+                            dragPos = Offset(
+                                start.x + (settle.x - start.x) * f,
+                                start.y + (settle.y - start.y) * f,
+                            )
+                        }
+                        mergeHover = -1
+                        dragKey = null
+                        dragGhost = null
+                        if (!dockFull) vm.dockFromFolder(key)
+                        else vm.dockSwapFromFolder(key, targetKey!!)
+                        vm.overlay = Overlay.None
+                        delay(220)
+                        if (dragKey == null) dragFolder = null
+                    }
+                    return
+                }
                 returnFolderDrag(key)
                 return
             }
@@ -1211,7 +1695,8 @@ fun HomeScreen(
                 mergeHover = -1
                 dragKey = null
                 dragGhost = null
-                vm.dropOutOfFolder(key, to)
+                if (padMode) vm.dropOutOfFolderTo(key, apps[to].key)
+                else vm.dropOutOfFolder(key, to)
                 vm.overlay = Overlay.None
                 delay(220)
                 if (dragKey == null) dragFolder = null
@@ -1221,6 +1706,10 @@ fun HomeScreen(
         // scroll (only the edge scroll may move it), so the grid does not glide out from under
         // the icon mid-drag and bias where it lands.
         LaunchedEffect(target, dragged, dragLive) {
+            if (pagedHome) {
+                scroll.snapTo(0f)
+                return@LaunchedEffect
+            }
             if (dragged || dragLive) return@LaunchedEffect
             // PHONE-SEAM: a picked-up icon's edge scroll left the grid somewhere on release.
             // Retargeting to the focused row here sprang it back (usually to the bottom row the
@@ -1333,7 +1822,10 @@ fun HomeScreen(
         // The folder open, or under its app's menu.
         val openFolder = (overlay as? Overlay.Folder)?.id ?: (overlay as? Overlay.AppMenu)?.inFolder
         val folderOpen = overlay is Overlay.HiddenApps || openFolder != null
-        val ccOpen = overlay is Overlay.ControlCenter
+        // PHONE-SEAM: the phone Control Center is now a small top-right popup; the TV stand-in
+        // picture (which hides Home while its whole-screen panel is up) would leave only the
+        // wallpaper behind it on a phone, so keep Home drawn and drop the extra veil there.
+        val ccOpen = overlay is Overlay.ControlCenter && !isPhone
         var sheetIn by remember { mutableStateOf(false) }
         var sheetWarm by remember { mutableStateOf(false) }
         // Folders open on Home frosted, as on tvOS; Control Center keeps Home sharp, dimmed.
@@ -1358,6 +1850,11 @@ fun HomeScreen(
         // issue #466: the reporter rebuilt the same steps in a small app and got the same 16 frames).
         val homeLayer = rememberGraphicsLayer()
         var homeShot by remember { mutableStateOf<ImageBitmap?>(null) }
+        // PHONE-SEAM: true while the phone paged desktop draws its full-screen blurred long-press
+        // snapshot. The snapshot already contains this top-right pill (blurred), so the live pill
+        // is hidden for as long as the snapshot covers the screen (and returns as soon as the
+        // drag starts, because the snapshot is removed in that same recomposition).
+        var phoneBlurSnapshotShown by remember { mutableStateOf(false) }
         LaunchedEffect(ccOpen) {
             homeShot = null
             if (!ccOpen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return@LaunchedEffect
@@ -1439,7 +1936,7 @@ fun HomeScreen(
                 .draggable(
                     dragState,
                     Orientation.Vertical,
-                    enabled = gridEnabled && rows > 1,
+                    enabled = gridEnabled && rows > 1 && pagedSpec == null,
                     onDragStopped = { velocity ->
                         if (!reduced) scroll.animateDecay(-velocity, decay)
                     },
@@ -1451,9 +1948,9 @@ fun HomeScreen(
                     )
                 }
                 .graphicsLayer {
-                    // Under the frost once it is whole, Home is not drawn at all: on MFTR0 the
-                    // picture, plate and tiles cost the GPU as much again as the panel over them.
-                    alpha = if (backdropFrost > 0.999f || homeShot != null) 0f else 1f
+                    // Under the frost or an opaque screensaver, Home is not drawn at all: on MFTR0
+                    // drawing the occluded backdrop, plate and tiles underneath PhotoSaver doubled GPU cost.
+                    alpha = if (backdropFrost > 0.999f || homeShot != null || saverOpaque) 0f else 1f
                 }
                 // Recorded while Control Center is open, for the picture that stands in for Home.
                 .drawWithContent {
@@ -1470,7 +1967,7 @@ fun HomeScreen(
             // there are, which sit at its left: sized to three apps it read as a stray panel (#284).
             // In two rows it holds both: under the top row alone, the second sat beside it on the
             // bare wallpaper, as if left off the shelf.
-            val plate = if (apps.isEmpty() || !AerialSettings.homePlate) null else with(density) {
+            val plate = if (apps.isEmpty() || !AerialSettings.homePlate || isPhone) null else with(density) {
                 val second = if (metrics.shelfRows > 1) metrics.shelfSecond else 0.dp
                 Rect(
                     (metrics.margin - PlatePadH).toPx(),
@@ -1528,6 +2025,7 @@ fun HomeScreen(
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and
             // tiles fade out under the veil; Home looked gone behind the panel (issue #823), so they stay.
+            if (!isPhone) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1536,14 +2034,16 @@ fun HomeScreen(
                     // window, so it must stay outside the scroll offset: applied after it, the
                     // cut travelled up with the rows and hid the whole grid whenever the search
                     // box was out (owner report, 2026-12-09).
-                    .then(if (isPhone) Modifier.searchBarContentClip(searchBarShown) else Modifier)
+                    .then(
+                        when {
+                            padMode -> Modifier.fixedBottomContentClip(searchBarShown, padClipHidden, padClipShown)
+                            isPhone -> Modifier.searchBarContentClip(searchBarShown)
+                            else -> Modifier
+                        },
+                    )
                     .offset { IntOffset(0, -scroll.value.roundToInt()) },
             ) {
                 val clockRight = AerialSettings.clockRight
-                // PHONE-SEAM: a short landscape phone has no room for the reference clock above
-                // its one-row dock, and a portrait phone's clock left the member face hugging the
-                // screen edge. Both read the shared phone scale; TV / tablets keep the reference.
-                val clockScale = phoneClockScale()
                 // The large clock stands over the top row; the small one is the time and weather in
                 // one line, top left or beside the pill, so the wallpaper keeps the screen.
                 if (AerialSettings.largeClock) {
@@ -1569,19 +2069,23 @@ fun HomeScreen(
                         animationSpec = if (reduced) snap() else tween(320, easing = Motion.EaseOut),
                         label = "home-subject-anchor",
                     )
+                    val phoneAvatar = remember(clockScale, density.fontScale) {
+                        phoneClockAvatarGeometry(clockScale, density.fontScale)
+                    }
                     ShelfClock(
                         now = now,
                         alignEnd = clockRight,
                         scale = clockScale,
+                        phoneTimeStyle = ProductTraits.isPhone,
                         modifier = Modifier
                             .diagLayer("clock")
                             .align(if (clockRight) Alignment.TopEnd else Alignment.TopStart)
                             .padding(horizontal = metrics.margin)
-                            .padding(top = metrics.clockY)
+                            .padding(top = clockTop)
                             // No offscreen buffer while it fades: it would be the clock's capBox, and the
                             // Chinese, the icon and the shadows above and below it were cut off (#727).
                             .graphicsLayer {
-                                alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
+                                alpha = if (stillCarry?.covered == true) 0f else 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             },
                         toSaver = { clockToSaver.value },
@@ -1589,12 +2093,12 @@ fun HomeScreen(
                         away = carrying,
                     )
                     PolicyHomeSubjectBadge(
-                        diameter = HomeSubjectLargeAvatar,
+                        diameter = if (ProductTraits.isPhone) phoneAvatar.diameter else HomeSubjectLargeAvatar,
                         modifier = Modifier
                             .align(if (clockRight) Alignment.TopEnd else Alignment.TopStart)
                             .padding(
                                 start = if (clockRight) 0.dp else metrics.margin + faceAnchor,
-                                top = metrics.clockY + HomeSubjectLargeTopInset,
+                                top = clockTop + if (ProductTraits.isPhone) phoneAvatar.topInset else HomeSubjectLargeTopInset,
                                 end = if (clockRight) metrics.margin + faceAnchor else 0.dp,
                             )
                             .graphicsLayer {
@@ -1605,10 +2109,13 @@ fun HomeScreen(
                 } else if (!clockRight) {
                     Row(
                         modifier = Modifier
-                            .padding(start = metrics.margin, top = 28.dp)
+                            .padding(
+                                start = metrics.margin,
+                                top = phoneTopChromeTop(base = 28.dp, gap = 4.dp),
+                            )
                             .height(34.dp)
                             .graphicsLayer {
-                                alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
+                                alpha = if (stillCarry?.covered == true) 0f else 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             },
                         verticalAlignment = Alignment.CenterVertically,
@@ -1649,14 +2156,18 @@ fun HomeScreen(
                     dragFrom >= 0 -> dragFrom
                     else -> apps.indexOfFirst { it.key == dragKey }
                 }
-                if (holeIndex in apps.indices) {
-                    val (hx, hy) = metrics.slot(holeIndex, onTop = !inGrid)
-                    val holePx = with(density) { IntOffset(hx.roundToPx(), hy.roundToPx()) }
+                if (holeIndex in apps.indices && !(padMode && holeIndex < padDockCount)) {
+                    val holeOffset = slotAt(holeIndex)
+                    val holePx = IntOffset(holeOffset.x.roundToInt(), holeOffset.y.roundToInt())
                     val hole = animateIntOffsetAsState(
                         holePx,
                         spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
                         label = "hole",
                     )
+                    val holeOnShelf = isPhone && favoritesRegion != null &&
+                        favoriteShelfShown.value &&
+                        (if (padMode) apps.getOrNull(holeIndex)?.key in favoriteKeys
+                        else holeIndex in columns until favoriteEnd)
                     val holeRadius = minOf(metrics.tileW, metrics.tileH) * PhoneLayout.iconCornerFraction
                     Box(
                         Modifier
@@ -1665,29 +2176,44 @@ fun HomeScreen(
                             .smoothBackground(Color.White.copy(alpha = 0.12f), holeRadius)
                             .smoothBorder(1.5.dp, Color.White.copy(alpha = 0.65f), holeRadius)
                             .then(
-                                if (holeIndex >= hiddenFrom) Modifier.graphicsLayer {
+                                if (holeOnShelf) Modifier
+                                else if (holeIndex >= hiddenFrom) Modifier.graphicsLayer {
                                     alpha = (scroll.value / collapsePx * 2.5f).coerceIn(0f, 1f)
                                     compositingStrategy = CompositingStrategy.ModulateAlpha
                                 } else Modifier,
                             ),
                     )
                 }
-                apps.forEachIndexed { index, app ->
+                val favoriteDrag = favoriteDragActive.value
+                val gridFirst = if (padMode) padDockCount else 0
+                for (index in gridFirst until appCount) {
+                    val app = apps[index]
                     key(app.key) {
-                        val dragging = dragKey == app.key
+                        val padSourceDrag = padMode && dragKey == app.key
+                        val draggedFromFavorites = dragKey == app.key && dragFromFavorites
+                        val dragging = dragKey == app.key && !dragFromFavorites
+                        val drawIndex = if (padMode) index - padDockCount else index
                         // PHONE-SEAM: a Home drag carries the lifted icon alone — every other
                         // tile holds its slot until the release, so the tile the finger aims at
                         // never slides away (owner report, 2026-12-06). The order changes in
                         // endPhoneDrag; these slot springs animate the grid into its new places
-                        // only after the drop.
-                        val (x, y) = metrics.slot(index, onTop = !inGrid)
+                        // only after the drop. The pad draws every carried icon in the root
+                        // overlay so it can cross above the fixed dock.
+                        val (x, y) = metrics.slot(drawIndex, onTop = !inGrid)
                         val slotPx = with(density) { IntOffset(x.roundToPx(), y.roundToPx()) }
                         val slot = animateIntOffsetAsState(
                             slotPx,
                             spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
                             label = "slot",
                         )
-                        val saverFade = { ((toSaver.value - 0.05f * (index % columns)) / 0.6f).coerceIn(0f, 1f) }
+                        val col = drawIndex % columns
+                        val saverFade = remember(col) { { ((toSaver.value - 0.05f * col) / 0.6f).coerceIn(0f, 1f) } }
+                        // PHONE-SEAM: the grid rows drawn by the favorites block fade in only
+                        // after the shelf is past half its collapse, so the overlay and the grid
+                        // never show two copies of the same app at once.
+                        val sliceTile = if (padMode) app.key in favoriteKeys
+                        else isPhone && favoritesRegion != null && index in columns until favoriteEnd
+                        val hiddenFromLocal = if (padMode) drawIndex else index
                         AppTile(
                             app = app,
                             width = metrics.tileW,
@@ -1737,7 +2263,7 @@ fun HomeScreen(
                                 // follows the finger; every other tile stays on its slot.
                                 .zIndex(if (dragging) 1f else 0f)
                                 .offset {
-                                    if (dragging) {
+                                    if (dragging && !padMode) {
                                         IntOffset(
                                             dragPos.x.roundToInt(),
                                             dragPos.y.roundToInt() - lift.roundToInt(),
@@ -1755,67 +2281,53 @@ fun HomeScreen(
                                     // The fade follows the row the tile shows in, not its stored
                                     // place: a drop can move it across the fold. The lifted
                                     // icon never fades, or it would vanish under the finger.
-                                    if (!dragging && index >= hiddenFrom) Modifier.graphicsLayer {
-                                        alpha = (scroll.value / collapsePx * 2.5f).coerceIn(0f, 1f)
-                                        // No offscreen buffer: it would clip the focus frame to the tile.
-                                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                                    } else Modifier,
+                                    when {
+                                        padSourceDrag -> Modifier.graphicsLayer {
+                                            alpha = 0f
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        dragging -> Modifier
+                                        // An app carried by the favorites overlay stays hidden in
+                                        // the grid until its drop settles.
+                                        draggedFromFavorites -> Modifier.graphicsLayer {
+                                            alpha = 0f
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        sliceTile -> Modifier.graphicsLayer {
+                                            alpha = ((scroll.value / collapsePx - 0.5f) / 0.25f)
+                                                .coerceIn(0f, 1f)
+                                            // No offscreen buffer: it would clip the focus frame to the tile.
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        hiddenFromLocal >= hiddenFrom -> Modifier.graphicsLayer {
+                                            alpha = (scroll.value / collapsePx * 2.5f).coerceIn(0f, 1f)
+                                            // No offscreen buffer: it would clip the focus frame to the tile.
+                                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                                        }
+                                        else -> Modifier
+                                    },
                                 ),
-                            rowEnd = index % columns == columns - 1 || index == apps.lastIndex,
+                            rowEnd = drawIndex % columns == columns - 1 || index == apps.lastIndex,
                             // On the glass plate only with every name shown, or on a child desktop
                             // that asks for the focused name there; the plate has grown by
                             // PlateNameRoom, so the name sits on its glass instead of on the row below.
-                            // The picked-up icon goes without its name, as on the iPad, so it does
-                            // not print over the name of the tile it is being rested on.
-                            showName = !dragging && (isPhone || policyFocusNames || plate == null ||
-                                index >= columns * metrics.shelfRows || plateNames),
+                            // PHONE-SEAM: the phone keeps every name on while a tile is picked up
+                            // (owner report 2026-12-25); the dock row stays icons-only.
+                            showName = if (padMode) true else (isPhone || policyFocusNames || plate == null ||
+                                index >= columns * metrics.shelfRows || plateNames) &&
+                                !(isPhone && index < columns),
                             nameOnPlate = plate != null && index < columns * metrics.shelfRows,
-                            // PHONE-SEAM: an iPad-style home names every app, focused or not.
+                            // PHONE-SEAM: an iPad-style home names every non-dock app, focused or not.
                             nameAlways = isPhone,
-                            lifted = dragging,
+                            lifted = dragging && !padMode,
                             // PHONE-SEAM: the tile under a held icon pops, saying a drop here
                             // makes a folder rather than swapping places.
                             mergeTarget = mergeHover == index,
                             onDragStart = if (canDragTiles) {
-                                { b, grab ->
-                                    if (dragKey == null) {
-                                        dragBounds = b
-                                        dragKey = app.key
-                                        dragFrom = index
-                                        dragGrab = grab
-                                        dragLive = true
-                                        dragScrolled = false
-                                        mergeHover = -1
-                                        dragPos = slotAt(index)
-                                        PhoneMoveLog.i(
-                                            "home pick key=${app.key} index=$index slot=${slotAt(index)} " +
-                                                "grab=$grab tile=${metrics.tileW}x${metrics.tileH} " +
-                                                "cellH=${metrics.tileH + PhoneLayout.nameRoom} cols=$columns " +
-                                                "rows=${(appCount + columns - 1) / columns} " +
-                                                "screen=${screenW}x${screenH} nav=$navBottom " +
-                                                "topRowY=${metrics.topRowY} restY=${metrics.restY} " +
-                                                "pitchY=${metrics.pitchY} scroll=${scroll.value} " +
-                                                "maxScroll=$maxScroll lift=$lift oneRow=$oneRow inGrid=$inGrid",
-                                        )
-                                    }
-                                }
+                                { b, grab -> startPhonePick(app, index, b, grab, fromFavorites = false) }
                             } else null,
                             onDrag = if (canDragTiles) {
-                                { delta ->
-                                    if (dragKey == app.key) {
-                                        dragPos += delta
-                                        PhoneMoveLog.throttled("home-move-${app.key}", 200) {
-                                            "home move key=${app.key} delta=$delta pos=$dragPos " +
-                                                "finger=${fingerNow()} scroll=${scroll.value} " +
-                                                "to=${dragTo.value} " +
-                                                "merge=${folderTargetAt()} lift=$lift"
-                                        }
-                                    } else {
-                                        PhoneMoveLog.throttled("home-miss-${app.key}", 500) {
-                                            "home move ignored key=${app.key} dragKey=$dragKey"
-                                        }
-                                    }
-                                }
+                                { delta -> movePhonePick(app.key, delta) }
                             } else null,
                             onDragEnd = if (canDragTiles) {
                                 { moved -> endPhoneDrag(app.key, moved) }
@@ -1824,8 +2336,289 @@ fun HomeScreen(
                         )
                     }
                 }
+                // PHONE-SEAM: the "常用应用" block drawn over the shelf clock's lower half on a
+                // phone / tablet. It is the Home order right after the dock row: the overlay
+                // tiles are the same apps at the block's slots, so a drop reorders the Home
+                // order through the existing drag state. Drawn while the shelf is home (`scroll`
+                // at most half the collapse); past that the grid rows take over.
+                val region = favoritesRegion
+                val shelfShown = favoriteShelfShown.value || favoriteDrag
+                if (isPhone && region != null && shelfShown) {
+                    val favStart = if (padMode) favoriteStart else columns
+                    val favTotal = if (padMode) favoriteCount
+                    else minOf(region.count, (appCount - columns).coerceAtLeast(0))
+                    for (slot in 0 until favTotal) {
+                        val index = favStart + slot
+                        val app = apps.getOrNull(index) ?: continue
+                        key("fav:" + app.key) {
+                            // Only a drag picked up from the shelf draws through this overlay
+                            // tile; a drag picked up from the grid is carried by its grid tile,
+                            // and this copy stays hidden until the settle lands here. The pad
+                            // draws every carried icon in the root overlay instead.
+                            val padSourceDrag = padMode && dragKey == app.key
+                            val draggingFromShelf = dragFromFavorites && dragKey == app.key
+                            val gridDragCarries = !dragFromFavorites && dragKey == app.key
+                            // slot < region.count by the take() above; the null branch of slot()
+                            // only guards out-of-range callers.
+                            val (fx, fy) = region.slot(slot)!!
+                            val favPx = with(density) { IntOffset(fx.roundToPx(), fy.roundToPx()) }
+                            val favSlot = animateIntOffsetAsState(
+                                favPx,
+                                spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                                label = "fav-slot",
+                            )
+                            val col = region.columnOf(slot)
+                            val saverFade = remember(col) { { ((toSaver.value - 0.05f * col) / 0.6f).coerceIn(0f, 1f) } }
+                            AppTile(
+                                app = app,
+                                width = region.tile,
+                                height = region.tile,
+                                focusRequester = favoriteRequester(app.key),
+                                enabled = gridEnabled,
+                                moving = moving == app.key,
+                                opacity = {
+                                    when {
+                                        padSourceDrag -> 0f
+                                        gridDragCarries -> 0f
+                                        draggingFromShelf -> 1f
+                                        else -> 1f - saverFade()
+                                    }
+                                },
+                                // Touch only: a phone has no focus navigation, and taking focus
+                                // here would move focusedKey into the hidden grid rows and scroll
+                                // the shelf away. The tile opens its app, menu and folder as the
+                                // grid tile does.
+                                onFocused = {},
+                                onClick = { bounds ->
+                                    val mover = moving
+                                    if (mover == null) {
+                                        val folder = app.folder
+                                        if (folder == null) onLaunch(app, bounds)
+                                        else vm.overlay = Overlay.Folder(folder.id)
+                                    } else if (mover == app.key) vm.endMove()
+                                    else vm.moveBy(index - apps.indexOfFirst { it.key == mover })
+                                },
+                                onLongPress = { bounds ->
+                                    if (moving == null && !Restricted.active && !vm.noteHomeLocked()) {
+                                        vm.overlay = Overlay.AppMenu(app.key, bounds ?: Rect.Zero)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .diagLayer("favorites")
+                                    .zIndex(if (draggingFromShelf && !padMode) 1f else 0f)
+                                    .offset {
+                                        if (draggingFromShelf && !padMode) {
+                                            IntOffset(
+                                                dragPos.x.roundToInt(),
+                                                dragPos.y.roundToInt() - lift.roundToInt(),
+                                            )
+                                        } else {
+                                            favSlot.value - IntOffset(0, lift.roundToInt())
+                                        }
+                                    }
+                                    .offset { IntOffset(0, (saverFade() * 18.dp.toPx()).roundToInt()) }
+                                    .graphicsLayer {
+                                        alpha = when {
+                                            padSourceDrag -> 0f
+                                            stillCarry?.covered == true -> 0f
+                                            gridDragCarries -> 0f
+                                            draggingFromShelf -> 1f
+                                            else -> (1f - scroll.value / collapsePx * 2f).coerceIn(0f, 1f)
+                                        }
+                                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                                    },
+                                rowEnd = region.rowEnd(slot, index == apps.lastIndex),
+                                // PHONE-SEAM: names stay visible while a favorite is carried or
+                                // hovered for a folder fold (same as the drawer grid).
+                                showName = true,
+                                nameOnPlate = false,
+                                nameAlways = true,
+                                lifted = draggingFromShelf && !padMode,
+                                mergeTarget = mergeHover == index,
+                                onDragStart = if (canDragTiles) {
+                                    { b, grab -> startPhonePick(app, index, b, grab, fromFavorites = true) }
+                                } else null,
+                                onDrag = if (canDragTiles) {
+                                    { delta -> movePhonePick(app.key, delta) }
+                                } else null,
+                                onDragEnd = if (canDragTiles) {
+                                    { moved -> endPhoneDrag(app.key, moved) }
+                                } else null,
+                                onDragCancel = if (canDragTiles) { { cancelPhoneDrag(app.key) } } else null,
+                            )
+                        }
+                    }
+                }
             }
         }
+
+        // PHONE-SEAM: the pad's fixed dock: an independent compact row centered above the
+        // navigation bar, unchanged by the drawer's scroll and the same in both orientations.
+        // The drawer grid excludes these keys, so no tile appears twice while the grid is open.
+        // Hidden in the paged phone / pad shell: PhonePagedDesktop draws the one dock, so the
+        // old dock does not leave residual icons at its fixed positions when the paged dock opens
+        // an insertion gap (120 pad reported 2026-12-26).
+        if (!pagedHome && padMode && padDockSpec != null && padDockCount > 0) {
+            val spec = padDockSpec
+            for (index in 0 until padDockCount) {
+                val app = apps[index]
+                key("dock:" + app.key) {
+                    val (dx, dy) = spec.slotTopLeft(index, padDockCount)
+                    val dragging = dragKey == app.key
+                    AppTile(
+                        app = app,
+                        width = spec.tile,
+                        height = spec.tile,
+                        focusRequester = dockRequester(app.key),
+                        enabled = gridEnabled,
+                        moving = moving == app.key,
+                        opacity = { if (padMode && dragKey == app.key) 0f else 1f },
+                        onFocused = {},
+                        onClick = { bounds ->
+                            val mover = moving
+                            if (mover == null) {
+                                val folder = app.folder
+                                if (folder == null) onLaunch(app, bounds)
+                                else {
+                                    focusAfterOverlay = app.key
+                                    indexAfterOverlay = index
+                                    vm.overlay = Overlay.Folder(folder.id)
+                                }
+                            } else if (mover == app.key) vm.endMove()
+                            else {
+                                vm.moveBy(index - apps.indexOfFirst { it.key == mover })
+                                runCatching { dockRequester(mover).requestFocus() }
+                            }
+                        },
+                        onLongPress = { bounds ->
+                            if (moving == null && !Restricted.active && !vm.noteHomeLocked()) {
+                                focusAfterOverlay = app.key
+                                indexAfterOverlay = index
+                                vm.overlay = Overlay.AppMenu(app.key, bounds ?: Rect.Zero)
+                            }
+                        },
+                        modifier = Modifier
+                            .diagLayer("dock")
+                            .zIndex(if (dragging) 2f else 1f)
+                            .offset {
+                                with(density) {
+                                    IntOffset(dx.roundToPx(), dy.roundToPx())
+                                }
+                            },
+                        showName = false,
+                        nameOnPlate = false,
+                        nameAlways = false,
+                        lifted = false,
+                        mergeTarget = mergeHover == index,
+                        rowEnd = index == padDockCount - 1,
+                        onDragStart = if (canDragTiles) {
+                            { b, grab -> startPhonePick(app, index, b, grab, fromFavorites = false) }
+                        } else null,
+                        onDrag = if (canDragTiles) {
+                            { delta -> movePhonePick(app.key, delta) }
+                        } else null,
+                        onDragEnd = if (canDragTiles) {
+                            { moved -> endPhoneDrag(app.key, moved) }
+                        } else null,
+                        onDragCancel = if (canDragTiles) { { cancelPhoneDrag(app.key) } } else null,
+                    )
+                }
+            }
+        }
+
+        // PHONE-SEAM: the pad drag is drawn once at the root so a tile picked up from the dock
+        // or the drawer crosses above the fixed dock and the grid clip. Phone drags keep their
+        // tile in the scroll layer as before.
+        if (!pagedHome && padMode && dragKey != null && dragFolder == null) {
+            val dragged = apps.firstOrNull { it.key == dragKey }
+            if (dragged != null) {
+                AppTile(
+                    app = dragged,
+                    width = metrics.tileW,
+                    height = metrics.tileH,
+                    focusRequester = padDragRequester,
+                    enabled = false,
+                    moving = false,
+                    onFocused = {},
+                    onClick = {},
+                    onLongPress = {},
+                    modifier = Modifier
+                        .zIndex(3f)
+                        .offset {
+                            IntOffset(
+                                dragPos.x.roundToInt(),
+                                (dragPos.y - scroll.value - lift).roundToInt(),
+                            )
+                        },
+                    showName = true,
+                    nameOnPlate = false,
+                    nameAlways = true,
+                    lifted = true,
+                    mergeTarget = false,
+                )
+            }
+        }
+            }
+        if (isPhone && pagedSpec != null) {
+                LaunchedEffect(
+                    policyActive, overlay, openFolder, folderOpen, frostHome, ccOpen,
+                    homeShot != null, Wallpapers.selectedId,
+                ) {
+                    Log.i(
+                        "PhoneBlur",
+                        "HomeScreen paged policy=$policyActive overlay=$overlay openFolder=$openFolder " +
+                            "folderOpen=$folderOpen frostHome=$frostHome ccOpen=$ccOpen " +
+                            "homeShot=${homeShot != null} wallpaper=${Wallpapers.selectedId}",
+                    )
+                }
+                PhonePagedHome(
+                    apps = apps,
+                    dockKeys = vm.dockKeys,
+                    cells = vm.cells,
+                    folderApps = vm.folderApps,
+                    spec = pagedSpec,
+                    padDockSpec = padDockSpec,
+                    usableHeight = screenH - navBottom,
+                    margin = metrics.margin,
+                    now = now,
+                    clockTop = clockTop,
+                    clockScale = clockScale,
+                    clockRight = AerialSettings.clockRight,
+                    searchTop = pagedContentTop,
+                    contentTop = pagedContentTop,
+                    searchStart = pagedSearchStart,
+                    searchWidth = pagedSearchWidth,
+                    windowWidth = screenW,
+                    interactive = gridEnabled || (openFolder != null && canDragTiles),
+                    searchEnabled = gridEnabled && searchable,
+                    toSaver = { clockToSaver.value },
+                    saving = vm.screensaverVisible,
+                    away = carrying,
+                    stillCarried = stillCarry?.covered == true,
+                    focusRequester = ::favoriteRequester,
+                    onFocused = { app ->
+                        focusedKey = app.key
+                        pillFocused = false
+                    },
+                    onSearchClick = { searchOpen = true },
+                    onLaunch = { app, bounds -> onLaunch(app, bounds) },
+                    onAppInfo = { app -> onAppInfo(app.key) },
+                    onUninstall = { app -> onUninstall(app.key) },
+                    openFolderId = openFolder,
+                    onOpenFolder = { id ->
+                        vm.overlay = if (id != null) Overlay.Folder(id) else Overlay.None
+                    },
+                    onOp = { op -> applyPhoneDesktopOp(vm, op) },
+                    onPageChanged = { pagedPage = it },
+                    onGridGeometry = { home, block -> vm.updateGridGeometry(home, block) },
+                    holdMenuEnabled = !AerialSettings.homeLocked,
+                    // PHONE-SEAM: wallpaper still / film poster drawn under the blurred snapshot
+                    // so an uncaptured SurfaceView film hole is filled instead of black.
+                    blurBackdropBase = if (policyActive) policyWallpaper?.image
+                        else Wallpapers.backdrop ?: ambientApp?.art?.backdrop,
+                    onBlurSnapshotShown = { phoneBlurSnapshotShown = it },
+                )
+            }
 
         homeShot?.let { shot -> Canvas(Modifier.fillMaxSize()) { drawImage(shot) } }
         PanelBackdrop(Wallpapers.frosted.takeIf { Wallpapers.backdrop != null }, { backdropFrost }, { backdropVeil })
@@ -1833,11 +2626,24 @@ fun HomeScreen(
         // The pill holds only the network and Control Center. The time joins it once the clock
         // above the top row has scrolled away, so the screen never shows the time twice. The small
         // clock on the right puts the time and weather just left of the pill.
+        // PHONE-SEAM: the pill's outer edge sits one horizontal padding inside the grid margin,
+        // so the gear lines up with the clock's left edge; TV keeps its 14 dp offset.
         Row(
             Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 28.dp, end = metrics.margin - 14.dp)
-                .graphicsLayer { alpha = if (overlay is Overlay.ControlCenter) 0f else 1f },
+                .padding(
+                    top = pillTop,
+                    end = if (isPhone) {
+                        metrics.margin - phonePillSpec(pillTablet).horizontalPadding
+                    } else {
+                        metrics.margin - 14.dp
+                    },
+                )
+                // PHONE-SEAM: hide the live pill while the phone's blurred long-press snapshot
+                // (which already shows this pill, blurred) stands in for the desktop.
+                .graphicsLayer {
+                    alpha = if (overlay is Overlay.ControlCenter || phoneBlurSnapshotShown) 0f else 1f
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!AerialSettings.largeClock && AerialSettings.clockRight) {
@@ -1866,7 +2672,7 @@ fun HomeScreen(
             StatusPill(
                 now = now,
                 network = vm.network,
-                showTime = if (dragged) pastShelf else inGrid,
+                showTime = if (isPhone) pagedPage != 1 else if (dragged) pastShelf else inGrid,
                 enabled = gridEnabled && moving == null,
                 focusRequester = pillRequester,
                 modifier = Modifier
@@ -1948,7 +2754,14 @@ fun HomeScreen(
             onDismiss = vm::closeSuperControl,
         )
 
-        if (isPhone) {
+        if (overlay is Overlay.StatusCheck) {
+            GuardStatusTvScreen(
+                vm = vm,
+                onBack = { vm.overlay = Overlay.None },
+            )
+        }
+
+        if (isPhone && pagedSpec == null) {
             // PHONE-SEAM: on the phone a folder opens as a card over Home (as the iPad opens one,
             // and as AOSP Launcher3's PopupContainer floats over the workspace), so an app can be
             // carried out of it and dropped anywhere on the grid behind. The TV keeps FolderView's
@@ -1976,7 +2789,9 @@ fun HomeScreen(
                         dragGhost = app
                         dragGrab = grab
                         dragLive = true
-                        dragScrolled = false
+                        // PHONE-SEAM: a folder carried out onto the favorites shelf keeps the
+                        // shelf where it is on release (no focus-follow jump to the drawer).
+                        dragScrolled = isPhone && favoritesRegion != null && favoriteShelfShown.value
                         mergeHover = -1
                         folderLeft = false
                         // The popup reports window bounds; the drag lives in the grid's content
@@ -2014,7 +2829,7 @@ fun HomeScreen(
                 // it would drop every MOVE and the UP with it.
                 onDismiss = { if (dragKey == null) vm.overlay = Overlay.None },
             )
-        } else {
+        } else if (!isPhone) {
             FolderView(
                 name = openFolder?.let { id -> apps.firstOrNull { it.folder?.id == id }?.label },
                 apps = openFolder?.let { vm.folderApps[it] }.orEmpty(),
@@ -2066,14 +2881,14 @@ fun HomeScreen(
         // its air and the box is where the thumb already is; the kids lock, an overlay, a menu,
         // a carried tile or the search itself hides it, and a short landscape window keeps the
         // reference layout. Only the phone shell composes it.
-        if (isPhone) {
+        if (isPhone && pagedSpec == null) {
             AppSearchBar(
                 visible = searchBarShown,
                 onClick = { searchOpen = true },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = metrics.margin, bottom = phoneSearchBarBottom())
-                    .width(minOf(HomeSearchMaxWidth, screenW - metrics.margin * 2)),
+                    .padding(start = padSearchStart, bottom = padSearchBottom)
+                    .width(padSearchWidth),
             )
         }
 
@@ -2246,19 +3061,27 @@ fun HomeScreen(
                 }
             }
             AppSearchOverlay(
-                fieldStart = metrics.margin,
-                fieldBottom = phoneSearchBarBottom(),
-                fieldWidth = minOf(HomeSearchMaxWidth, screenW - metrics.margin * 2),
+                fieldStart = if (pagedSpec != null) pagedSearchStart else padSearchStart,
+                fieldBottom = padSearchBottom,
+                fieldWidth = if (pagedSpec != null) pagedSearchWidth else padSearchWidth,
+                fieldTop = if (pagedSpec != null) pagedContentTop else null,
                 search = searchHome,
                 onDismiss = { searchOpen = false },
                 onLaunch = { hit ->
                     searchOpen = false
+                    PhoneHomeShow.noteLaunchPage(hit.value.packageName, pagedPage)
                     onLaunch(hit.value, null)
                 },
             )
         }
 
-        NoticeBanner(vm.notice, Modifier.align(Alignment.TopCenter).padding(top = 24.dp), vm.noticeGlyph)
+        NoticeBanner(
+            vm.notice,
+            Modifier.align(Alignment.TopCenter).padding(
+                top = phoneTopChromeTop(base = 24.dp, gap = 0.dp),
+            ),
+            vm.noticeGlyph,
+        )
 
         Screensaver(visible = vm.screensaverVisible, apps = apps, now = now, skips = vm.screensaverSkips, carry = when {
                 filmSaver -> if (Wallpapers.isVideo()) SaverCarry.Video(homeVideo) else SaverCarry.Film(liveFilm)

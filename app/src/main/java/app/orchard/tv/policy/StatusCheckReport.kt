@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import app.orchard.tv.BuildConfig
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.guard.GuardHealth
+import app.orchard.tv.owner.OwnerBridgeStatus
 import app.orchard.tv.owner.OwnerStatus
 import app.orchard.tv.policy.web.ParentDeviceStatus
 import org.json.JSONObject
@@ -33,6 +34,8 @@ object StatusCheckReport {
     fun build(context: Context): JSONObject {
         val health = GuardHealth.read(context)
         val phone = ProductTraits.isPhone
+        val owner = OwnerStatus.read(context)
+        val bridge = OwnerBridgeStatus.read(context)
         val items = JSONObject().apply {
             put("homeDefault", health.homeDefault ?: JSONObject.NULL)
             put("homeReady", health.homeReady)
@@ -59,7 +62,16 @@ object StatusCheckReport {
                 put("navigation", JSONObject.NULL)
                 put("microphone", JSONObject.NULL)
             }
-            put("ownerLevel", OwnerStatus.level(context).name)
+            put("ownerLevel", owner.level.name)
+            put("uninstallBlocked", owner.uninstallBlocked)
+            // Owner bridge (phone / guard only). A standard TV build has no values here;
+            // JSON null tells the remote page the item does not apply instead of guessing.
+            put("shizukuAvailable", bridge.shizukuAvailable ?: JSONObject.NULL)
+            put("ownerRetryPhase", bridge.phase?.name ?: JSONObject.NULL)
+            put("ownerRetryAccounts", bridge.accounts ?: JSONObject.NULL)
+            put("ownerRetryUsers", bridge.users ?: JSONObject.NULL)
+            put("ownerRetryUninstallBlocked", bridge.uninstallBlocked ?: JSONObject.NULL)
+            put("ownerRetryAt", bridge.updatedAt ?: JSONObject.NULL)
         }
         val diagnostics = runCatching { buildDiagnostics(context) }
             .onFailure { Log.e(TAG, "device diagnostics snapshot failed", it) }

@@ -1053,7 +1053,7 @@ object Updates {
 
     /** Whether [apk] is signed like this copy. If the archive's signers cannot be read, the installer decides. */
     @Suppress("DEPRECATION")
-    private fun sameSigner(context: Context, apk: PackageInfo): Boolean {
+    internal fun sameSigner(context: Context, apk: PackageInfo): Boolean {
         val pm = context.packageManager
         fun signers(info: PackageInfo?): Set<String>? {
             val sigs = if (Build.VERSION.SDK_INT >= 28) info?.signingInfo?.apkContentsSigners else info?.signatures

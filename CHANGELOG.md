@@ -3,6 +3,74 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.34.000] - 2026-12-28
+
+Rebased on Aerial 2.34 with a rebuilt phone/tablet desktop UI, child/parent role switching so a
+parent can watch TV from a parent account, data-driven phone vendor adaptation, and a TV
+permission warning triangle. Version code `195000`. The optional parent app updates to
+`1.2.9` / `15`.
+
+### Verified on real devices
+
+Installed and checked on 13 phones/tablets across 7 major brands plus the HK1RBOX-X50 TV box,
+covering Android 10–16: HUAWEI ELS-AN00 and HUAWEI BTK-W00 tablet; HONOR CLK-AN00, AGM3-W09HN
+tablet and NDL-W09 tablet; OPPO PJT110 and OPD2301 tablet; OnePlus LE2110; vivo V2162A and
+V2309A; Xiaomi 23046RP50C tablet and Redmi K60 Ultra; Lenovo TB350FU tablet; HK1RBOX-X50 TV box.
+OS coverage includes HarmonyOS 4.2, MagicOS 4.0/8.0/10, ColorOS 14/16, OriginOS 4/6, HyperOS 3,
+ZUI 16 and Android 14 TV. Anti-uninstall was not tested on Redmi K60 Ultra.
+
+### Added
+
+- **Child and parent roles.** Local families now give every member a child or parent role. A
+  parent can switch to any member without a password; a child still needs the target member's
+  password or an exempt time window. When an exempt window ends on a parent account, sessions,
+  study rounds and force locks end and the desktop returns to the first child account. Remote and
+  hosted mode applies the same rules to 大果农 (parent) and 小果农 (child) members. A parent account
+  runs all installed apps without time limits and gets system settings, personalization and
+  version/update entries in the phone Control Center.
+- **Phone/tablet desktop UI rebuild.** The phone and tablet desktop becomes a horizontal paged
+  launcher with a left search page, a clock and common-apps page, app pages, a fixed dock and a
+  dot page indicator; the child lock desktop uses the same paged layout. Pages support drag
+  sorting, folders, cross-page moves and up to five pages, with long-press blur, spring
+  displacement, adaptive phone/tablet grids and refreshed return-to-home transitions.
+- **Phone Control Center and top status.** The control center is a standalone light page with
+  five round quick buttons (network, mobile data, Bluetooth, screen lock, torch), a top status
+  capsule with network, battery and guard state, a top-edge pull gesture and a cross-app kids
+  mode status strip with wallpaper-glass quick tiles. Both parent/override and kids control
+  centers include a version and update page.
+- **Data-driven phone vendor adaptation.** Measured vendor profiles cover autostart, permission
+  and background-popup guides, navigation modes, manual brightness, recent tasks, voice
+  assistant disabling and static LAN IP handling across Xiaomi/HyperOS, OPPO/ColorOS, OnePlus,
+  vivo/OriginOS, Honor MagicOS, Huawei HarmonyOS/EMUI and Lenovo ZUI devices. The phone guard
+  counts Device Owner for uninstall protection, blocks media playback from unauthorized apps,
+  shows a permission warning triangle and supports built-in Shizuku auto-provisioning.
+- **Phone wallpapers and personalization.** Phone lock wallpapers use Bing's daily 9:16 portrait
+  image; kids wallpaper resources put Bing daily wallpaper first and use it by default; the
+  personalization page previews at the screen ratio and keeps the video-wallpaper sound switch.
+- **TV permission warning triangle.** The TV status pill shows an orange warning triangle at the
+  far left when a required permission or closed debugging is missing; Device Owner is not
+  required on TV.
+- **Parent app 1.2.9.** The optional parent app refreshes on repeated QR scans of the same page
+  and shows the TV model in its title; Parent Web shows avatars and titles immediately from
+  session data, displays the device model, and supports member role selection and hints.
+
+### Changed
+
+- **Aerial 2.34 base.** Merges Aerial 2.34 launcher, wallpaper/screensaver, TV device-adaptation
+  and control-center improvements while keeping PlanYourTV kids mode, parental controls, Parent
+  Center and automatic updates.
+- **Phone/tablet build.** Phone and tablet layouts follow the new paged desktop and touch model;
+  lock-screen waiting states hide desktop apps consistently with the phone UI. The phone/tablet
+  APK ships ARM 32/64-bit (`armeabi-v7a` / `arm64-v8a`) so the embedded Shizuku payload stays
+  within the 20 MiB APK budget.
+
+### Fixed
+
+- Fixed phone return-to-home transition flicker, memory leaks and large-bitmap recycling,
+  search-field obstruction by the soft keyboard, the password dialog close button, recent-tasks
+  black screens and floating-window issues on some ROMs, and manual brightness being restored
+  after screen off/on on Honor and Huawei devices.
+
 ## [2.22.009] - 2026-12-19
 
 Phone/tablet guard setup gains measured vendor guides for autostart and background popups

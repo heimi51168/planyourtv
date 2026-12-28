@@ -1,13 +1,19 @@
 package app.orchard.tv.phone.nav
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
 import app.orchard.tv.R
+import app.orchard.tv.phone.compat.NavigationSettingValue
+import app.orchard.tv.phone.compat.PhoneOsVersion
+import app.orchard.tv.phone.compat.SettingsRoute
+import app.orchard.tv.phone.compat.ShellCommand
+import app.orchard.tv.phone.compat.VendorCatalog
 import app.orchard.tv.phone.compat.VendorDevice
-import app.orchard.tv.phone.compat.VendorVersion
+import app.orchard.tv.phone.compat.VendorNavigation
+import app.orchard.tv.phone.compat.VendorProbe
+import app.orchard.tv.phone.setup.ShellRunner
 
 /** The system navigation the phone or tablet is actually using. */
 enum class NavigationMode {
@@ -26,7 +32,8 @@ enum class NavigationMode {
  * The result of one read of the system navigation setting.
  *
  * [source] and [raw] are kept for the diagnostic log and the status row; the UI only decides from
- * [mode]. Reading never changes a setting: the install script is the only writer.
+ * [mode]. Writes happen only through [PhoneNavigation.applyThreeButton] using the catalog's
+ * `navigation.switch` attempts and a read-back of this state.
  */
 data class PhoneNavigationState(
     val mode: NavigationMode,
@@ -50,13 +57,150 @@ data class PhoneNavigationState(
 }
 
 /**
- * Reads the navigation mode on phones and tablets, and points a parent at the system page where
- * they can change it by hand.
+ * Pure catalog-driven navigation reader (kept outside the Android object so JVM tests can cover
+ * every vendor/OS rule without touching system settings).
+ */
+internal fun readNavigationState(
+    navigation: VendorNavigation,
+    osVersion: PhoneOsVersion,
+    readSetting: (namespace: String, key: String) -> String?,
+    readResource: (spec: String) -> String? = { null },
+): PhoneNavigationState {
+    var lastRaw: String? = null
+    for (rule in navigation.reads) {
+        if (rule.os != null && !rule.os.matches(osVersion)) continue
+        val raw = (if (rule.resource != null) {
+            readResource(rule.resource)
+        } else {
+            readSetting(rule.namespace, rule.key)
+        })?.takeIf { it.isNotEmpty() }
+        if (rule.onlyIfPresent && raw == null) continue
+        if (raw != null) {
+            lastRaw = raw
+            val mapped = rule.values[raw] ?: rule.values["*"]
+            if (mapped != null) {
+                return PhoneNavigationState(modeOf(mapped), rule.source, raw)
+            }
+        }
+        if (rule.stopOnUnknown) return PhoneNavigationState.unknown(lastRaw)
+    }
+    return PhoneNavigationState.unknown(lastRaw)
+}
+
+private fun modeOf(value: NavigationSettingValue): NavigationMode = when (value) {
+    NavigationSettingValue.THREE_BUTTON -> NavigationMode.THREE_BUTTON
+    NavigationSettingValue.TWO_BUTTON -> NavigationMode.TWO_BUTTON
+    NavigationSettingValue.GESTURE -> NavigationMode.GESTURE
+}
+
+enum class NavigationApplyStatus {
+    ALREADY_THREE_BUTTON,
+    SWITCHED,
+    FAILED,
+}
+
+/** Outcome of one catalog-driven attempt to switch to three-button navigation. */
+data class NavigationApplyResult(
+    val status: NavigationApplyStatus,
+    val before: PhoneNavigationState,
+    val after: PhoneNavigationState,
+    val attempted: Int,
+    val rejected: Int,
+)
+
+/**
+ * Pure catalog-driven switch to three-button navigation.
  *
- * The install script switches the device to virtual buttons over ADB. Some ROMs ignore that
- * write (Honor measured on NDL-W09 / MagicOS 10 ignores the AOSP key), so this object never
- * guesses a successful switch: an unreadable or unrecognised value is [NavigationMode.UNKNOWN],
- * and the status page offers the measured settings route instead of failing back to a default.
+ * Attempts are tried in catalog order, filtered by their OS condition and optional
+ * `ifSettingPresent` precondition. A command counts as applied only when the caller's
+ * [runCommand] reports both the command and its mandatory verify as successful and the
+ * subsequent [readNavigationState] actually reads back three-button navigation. A candidate
+ * that verifies its own read-back but does not change the navigation mode does not stop the
+ * remaining candidates; if every candidate is exhausted the last read state is returned as
+ * [NavigationApplyStatus.FAILED] without inventing a successful switch.
+ */
+internal fun applyNavigationState(
+    navigation: VendorNavigation,
+    osVersion: PhoneOsVersion,
+    readSetting: (namespace: String, key: String) -> String?,
+    readResource: (spec: String) -> String? = { null },
+    runCommand: (ShellCommand) -> Boolean,
+    pause: () -> Unit = {},
+): NavigationApplyResult {
+    fun current(): PhoneNavigationState =
+        readNavigationState(navigation, osVersion, readSetting, readResource)
+
+    val before = current()
+    if (before.mode == NavigationMode.THREE_BUTTON) {
+        return NavigationApplyResult(
+            NavigationApplyStatus.ALREADY_THREE_BUTTON,
+            before,
+            before,
+            0,
+            0,
+        )
+    }
+
+    var attempted = 0
+    var rejected = 0
+    for (attempt in navigation.switch) {
+        if (attempt.os != null && !attempt.os.matches(osVersion)) continue
+        val condition = attempt.ifSettingPresent
+        if (condition != null) {
+            val separator = condition.indexOf(':')
+            if (separator <= 0) {
+                rejected++
+                continue
+            }
+            val namespace = condition.substring(0, separator)
+            val key = condition.substring(separator + 1)
+            val present = readSetting(namespace, key)
+            if (present.isNullOrEmpty()) continue
+        }
+        attempted++
+        val accepted = runCatching { runCommand(attempt.command()) }.getOrDefault(false)
+        if (!accepted) {
+            rejected++
+            continue
+        }
+        pause()
+        var after = current()
+        var extraReads = 0
+        while (after.mode != NavigationMode.THREE_BUTTON && extraReads < 4) {
+            pause()
+            after = current()
+            extraReads++
+        }
+        if (after.mode == NavigationMode.THREE_BUTTON) {
+            return NavigationApplyResult(
+                NavigationApplyStatus.SWITCHED,
+                before,
+                after,
+                attempted,
+                rejected,
+            )
+        }
+    }
+
+    return NavigationApplyResult(
+        NavigationApplyStatus.FAILED,
+        before,
+        current(),
+        attempted,
+        rejected,
+    )
+}
+
+/**
+ * Reads the navigation mode on phones and tablets, switches it to virtual buttons through the
+ * same catalog data and shell runner the installer uses, and points a parent at the system page
+ * for manual fallback.
+ *
+ * Every vendor/ROM difference lives in the `navigation` block of `phone-vendors/`. Shell writes
+ * are executed by Shizuku (or the ADB installer); any platform rejection is reported explicitly.
+ * Some ROMs ignore a plain settings write (Honor measured on NDL-W09 / MagicOS 10 ignores the
+ * AOSP key), so this object never guesses a successful switch: an unreadable or unrecognised
+ * value stays [NavigationMode.UNKNOWN] and the status page offers the resolved settings route.
  *
  * TV flavors must not call this; their navigation is not part of the product shell.
  */
@@ -67,20 +211,33 @@ object PhoneNavigation {
     private const val SEARCH_SETTINGS_ACTION = "android.settings.APP_SEARCH_SETTINGS"
     private const val SEARCH_QUERY_EXTRA = "query"
 
-    fun read(context: Context): PhoneNavigationState {
+    fun read(context: Context, log: Boolean = true): PhoneNavigationState {
         val device = VendorDevice.current()
         return try {
-            val state = when (brandOf(device)) {
-                NavBrand.XIAOMI -> readXiaomi(context)
-                NavBrand.HONOR, NavBrand.HUAWEI -> readHonor(context)
-                NavBrand.VIVO -> readVivo(context, device)
-                NavBrand.OPPO, NavBrand.SAMSUNG, NavBrand.LENOVO, NavBrand.GENERIC -> readAosp(context)
+            val app = context.applicationContext
+            val probe = VendorProbe(app, VendorCatalog.load(app.assets))
+            val resolved = probe.resolvedProfileFor(device)
+            val navigation = resolved.profile.navigation
+            val state = if (navigation == null) {
+                if (log) Log.w(TAG, "vendor ${resolved.profile.vendor.id} has no navigation catalog data")
+                PhoneNavigationState.unknown()
+            } else {
+                readNavigationState(
+                    navigation,
+                    resolved.osVersion,
+                    readSetting = { namespace, key -> readSetting(app, namespace, key) },
+                    readResource = { spec -> readResource(app, spec) },
+                )
             }
-            Log.i(
-                TAG,
-                "navigation mode=${state.mode} source=${state.source} raw=${state.raw} " +
-                    "manufacturer=${device.manufacturer} brand=${device.brand} display=${device.display}",
-            )
+            if (log) {
+                Log.i(
+                    TAG,
+                    "navigation mode=${state.mode} source=${state.source} raw=${state.raw} " +
+                        "vendor=${resolved.profile.vendor.id} match=${resolved.match} " +
+                        "manufacturer=${device.manufacturer} brand=${device.brand} " +
+                        "display=${device.display}",
+                )
+            }
             state
         } catch (e: Exception) {
             // An unreadable setting is an explicit unknown for the status row; it must not be
@@ -96,171 +253,175 @@ object PhoneNavigation {
     }
 
     /**
+     * Switches to three-button navigation through the resolved vendor catalog using [runner]
+     * (Shizuku shell). Success is only returned after the settings read-back confirms it.
+     */
+    fun applyThreeButton(context: Context, runner: ShellRunner): NavigationApplyResult {
+        val device = VendorDevice.current()
+        return try {
+            val app = context.applicationContext
+            val probe = VendorProbe(app, VendorCatalog.load(app.assets))
+            val resolved = probe.resolvedProfileFor(device)
+            val navigation = resolved.profile.navigation ?: run {
+                Log.w(TAG, "vendor ${resolved.profile.vendor.id} has no navigation catalog data")
+                val unknown = PhoneNavigationState.unknown()
+                return NavigationApplyResult(
+                    NavigationApplyStatus.FAILED,
+                    unknown,
+                    unknown,
+                    0,
+                    0,
+                )
+            }
+            val result = applyNavigationState(
+                navigation = navigation,
+                osVersion = resolved.osVersion,
+                readSetting = { namespace, key -> readSetting(app, namespace, key) },
+                readResource = { spec -> readResource(app, spec) },
+                runCommand = { command ->
+                    val cmd = substitutePackage(command.cmd, app.packageName)
+                    val verify = substitutePackage(command.verify, app.packageName)
+                    val output = runner.exec(cmd)
+                    if (output?.ok != true) {
+                        Log.w(
+                            TAG,
+                            "navigation command rejected exit=${output?.exitCode ?: -1} " +
+                                "output=${output?.combined?.take(200).orEmpty()}",
+                        )
+                        false
+                    } else {
+                        runner.exec(verify)?.ok == true
+                    }
+                },
+                pause = {
+                    try {
+                        Thread.sleep(300)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                },
+            )
+            Log.i(
+                TAG,
+                "navigation apply status=${result.status} attempted=${result.attempted} " +
+                    "rejected=${result.rejected} before=${result.before.mode} " +
+                    "after=${result.after.mode} vendor=${resolved.profile.vendor.id} " +
+                    "manufacturer=${device.manufacturer} brand=${device.brand} " +
+                    "display=${device.display}",
+            )
+            result
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "navigation switch failed on " +
+                    "${device.manufacturer}/${device.brand}/${device.display}",
+                e,
+            )
+            val unknown = PhoneNavigationState.unknown()
+            NavigationApplyResult(NavigationApplyStatus.FAILED, unknown, unknown, 0, 0)
+        }
+    }
+
+    private fun substitutePackage(template: String, packageName: String): String =
+        template.replace("{package}", packageName)
+
+    /**
      * The system page a parent can use to switch navigation manually.
      *
-     * Vendor routes are only used where this build has one; a route that does not resolve logs its
-     * reason and opens the general settings page, where the status hint tells the parent what to
-     * choose. No setting is written from the app.
+     * Route candidates, their order and ROM conditions come from the vendor catalog; a candidate
+     * that does not resolve is logged and the next one is tried. A generic route is never
+     * invented when every candidate fails.
      */
-    fun settingsIntent(context: Context): Intent {
+    fun settingsIntent(context: Context): Intent? {
         val device = VendorDevice.current()
-        val wanted = when (brandOf(device)) {
-            NavBrand.HONOR, NavBrand.HUAWEI -> Intent(SEARCH_SETTINGS_ACTION)
-                .putExtra(SEARCH_QUERY_EXTRA, context.getString(R.string.cc_status_navigation_query))
-                // Same package the vendor catalog pins for Honor's search screen; without it the
-                // action can match the system settings chooser.
-                .setPackage("com.android.settings")
-            NavBrand.VIVO -> Intent().setComponent(
-                ComponentName(
-                    "com.vivo.upslide",
-                    "com.vivo.upslide.navigation.settings.settings.NavigationSettingsActivity",
-                ),
-            )
-            NavBrand.XIAOMI, NavBrand.OPPO, NavBrand.SAMSUNG, NavBrand.LENOVO, NavBrand.GENERIC ->
-                Intent(Settings.ACTION_SETTINGS)
-        }
-        wanted.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (context.packageManager.resolveActivity(wanted, 0) == null) {
-            Log.w(
+        return try {
+            val app = context.applicationContext
+            val probe = VendorProbe(app, VendorCatalog.load(app.assets))
+            val resolved = probe.resolvedProfileFor(device)
+            when (val route = probe.resolveNavigation(resolved.profile, device)) {
+                is SettingsRoute.Available -> {
+                    val intent = route.intent
+                    if (intent.action == SEARCH_SETTINGS_ACTION &&
+                        !intent.hasExtra(SEARCH_QUERY_EXTRA)
+                    ) {
+                        intent.putExtra(
+                            SEARCH_QUERY_EXTRA,
+                            context.getString(R.string.cc_status_navigation_query),
+                        )
+                    }
+                    intent
+                }
+                is SettingsRoute.Unavailable -> {
+                    Log.w(
+                        TAG,
+                        "navigation settings route unavailable reason=${route.reason} " +
+                            "vendor=${resolved.profile.vendor.id} " +
+                            "manufacturer=${device.manufacturer}/${device.brand} " +
+                            "manual=${route.manualSteps.size}",
+                    )
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(
                 TAG,
-                "navigation settings route unresolved on " +
-                    "${device.manufacturer}/${device.brand}/${device.display}: $wanted",
+                "navigation settings route could not be resolved on " +
+                    "${device.manufacturer}/${device.brand}/${device.display}",
+                e,
             )
-            return Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            null
         }
-        return wanted
+    }
+
+    private fun readSetting(context: Context, namespace: String, key: String): String? = try {
+        when (namespace) {
+            "secure" -> Settings.Secure.getString(context.contentResolver, key)
+            "global" -> Settings.Global.getString(context.contentResolver, key)
+            "system" -> Settings.System.getString(context.contentResolver, key)
+            else -> {
+                Log.e(TAG, "navigation read has unknown settings namespace '$namespace'")
+                null
+            }
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "navigation setting $namespace:$key could not be read", e)
+        null
     }
 
     /**
-     * HyperOS/MIUI keep the authoritative switch in Global; Secure.navigation_mode mirrors it.
-     * The global key is read first, and the secure key is the documented secondary when the
-     * global one is absent. Both missing is unknown.
+     * Reads an overlaid integer resource (`package:type/name`, e.g. ZUI's
+     * `android:integer/config_navBarInteractionMode`). Vendors like Lenovo ZUI ignore the AOSP
+     * `secure navigation_mode` key and switch navigation through the RRO overlay; the effective
+     * framework resource is then the only truthful source. [android.content.Context.getResources]
+     * carries the process's overlay paths; `Resources.getSystem()` does not and always returns
+     * the framework default (measured on Lenovo TB350FU / ZUI 16). An unreadable resource is
+     * logged and returns null so the next catalog rule can decide.
      */
-    private fun readXiaomi(context: Context): PhoneNavigationState {
-        val global = globalSetting(context, "force_fsg_nav_bar")
-        when (global) {
-            "0" -> return PhoneNavigationState(
-                NavigationMode.THREE_BUTTON,
-                "global force_fsg_nav_bar",
-                global,
-            )
-            "1" -> return PhoneNavigationState(
-                NavigationMode.GESTURE,
-                "global force_fsg_nav_bar",
-                global,
-            )
+    private fun readResource(context: Context, spec: String): String? = try {
+        val colon = spec.indexOf(':')
+        val slash = spec.indexOf('/', colon + 1)
+        if (colon <= 0 || slash <= colon + 1 || slash >= spec.length - 1) {
+            Log.e(TAG, "navigation resource '$spec' is not package:type/name")
+            null
+        } else {
+            val pkg = spec.substring(0, colon)
+            val type = spec.substring(colon + 1, slash)
+            val name = spec.substring(slash + 1)
+            val resources = if (pkg == "android") {
+                context.resources
+            } else {
+                context.packageManager.getResourcesForApplication(pkg)
+            }
+            val id = resources.getIdentifier(name, type, pkg)
+            if (id == 0) {
+                Log.w(TAG, "navigation resource $spec not found")
+                null
+            } else {
+                resources.getInteger(id).toString()
+            }
         }
-        return parseAosp(secureSetting(context, "navigation_mode"), "secure navigation_mode")
-    }
-
-    /**
-     * Honor/Huawei keep vendor values in the AOSP key. Measured on NDL-W09 (MagicOS 10,
-     * 10.0.0.153): the three-button overlay makes the system write 202 = three buttons; the
-     * gestural overlay writes 105 and the gestural-with-hidden-bar overlay 106, both gesture.
-     * 201 is kept for builds that use it for three buttons. Devices that stay on AOSP use 0/1/2
-     * there. The AOSP key is read first because the system updates it when the mode changes; the
-     * Huawei-specific key is the fallback for ROMs that do not expose navigation_mode.
-     */
-    private fun readHonor(context: Context): PhoneNavigationState {
-        val raw = secureSetting(context, "navigation_mode")
-        when (raw) {
-            "201", "202" -> return PhoneNavigationState(
-                NavigationMode.THREE_BUTTON,
-                "secure navigation_mode",
-                raw,
-            )
-            "105", "106" -> return PhoneNavigationState(
-                NavigationMode.GESTURE,
-                "secure navigation_mode",
-                raw,
-            )
-        }
-        if (raw == "0" || raw == "1" || raw == "2") {
-            return parseAosp(raw, "secure navigation_mode")
-        }
-        val fallback = secureSetting(context, "secure_gesture_navigation")
-        return when (fallback) {
-            "0" -> PhoneNavigationState(
-                NavigationMode.THREE_BUTTON,
-                "secure secure_gesture_navigation",
-                fallback,
-            )
-            "1" -> PhoneNavigationState(
-                NavigationMode.GESTURE,
-                "secure secure_gesture_navigation",
-                fallback,
-            )
-            else -> PhoneNavigationState.unknown(fallback ?: raw)
-        }
-    }
-
-    /**
-     * OriginOS 4 and older keep the real switch in navigation_gesture_on (0 = buttons); OriginOS 5
-     * moved to the AOSP key. A display string that does not name the ROM is settled by whether the
-     * legacy key exists, the same discriminator the install script uses.
-     */
-    private fun readVivo(context: Context, device: VendorDevice): PhoneNavigationState {
-        val version = VendorVersion.parse(device.display)
-        val legacyRaw = secureSetting(context, "navigation_gesture_on")
-        val useLegacy = when {
-            version.family == "OriginOS" && version.major != null -> version.major <= 4
-            else -> legacyRaw != null
-        }
-        Log.i(
-            TAG,
-            "vivo version=${version.family}:${version.major} legacyKey=${legacyRaw != null} " +
-                "useLegacy=$useLegacy",
-        )
-        if (!useLegacy) {
-            return parseAosp(secureSetting(context, "navigation_mode"), "secure navigation_mode")
-        }
-        return when (legacyRaw) {
-            "0" -> PhoneNavigationState(
-                NavigationMode.THREE_BUTTON,
-                "secure navigation_gesture_on",
-                legacyRaw,
-            )
-            null -> PhoneNavigationState.unknown()
-            else -> PhoneNavigationState(
-                NavigationMode.GESTURE,
-                "secure navigation_gesture_on",
-                legacyRaw,
-            )
-        }
-    }
-
-    private fun readAosp(context: Context): PhoneNavigationState =
-        parseAosp(secureSetting(context, "navigation_mode"), "secure navigation_mode")
-
-    private fun parseAosp(raw: String?, source: String): PhoneNavigationState = when (raw) {
-        "0" -> PhoneNavigationState(NavigationMode.THREE_BUTTON, source, raw)
-        "1" -> PhoneNavigationState(NavigationMode.TWO_BUTTON, source, raw)
-        "2" -> PhoneNavigationState(NavigationMode.GESTURE, source, raw)
-        else -> PhoneNavigationState.unknown(raw)
-    }
-
-    private fun secureSetting(context: Context, key: String): String? =
-        runCatching { Settings.Secure.getString(context.contentResolver, key) }.getOrNull()
-
-    private fun globalSetting(context: Context, key: String): String? =
-        runCatching { Settings.Global.getString(context.contentResolver, key) }.getOrNull()
-
-    private enum class NavBrand { XIAOMI, HONOR, HUAWEI, VIVO, OPPO, SAMSUNG, LENOVO, GENERIC }
-
-    /** Mirrors the manufacturer/brand sets in `phone-vendors.json`, limited to navigation keys. */
-    private fun brandOf(device: VendorDevice): NavBrand {
-        val manufacturer = device.manufacturer?.trim()?.lowercase().orEmpty()
-        val brand = device.brand?.trim()?.lowercase().orEmpty()
-        fun matches(vararg values: String) = manufacturer in values || brand in values
-        return when {
-            matches("xiaomi", "redmi", "poco") -> NavBrand.XIAOMI
-            matches("honor") -> NavBrand.HONOR
-            matches("huawei") -> NavBrand.HUAWEI
-            matches("vivo", "iqoo") -> NavBrand.VIVO
-            matches("oppo", "realme", "oneplus") -> NavBrand.OPPO
-            matches("samsung") -> NavBrand.SAMSUNG
-            matches("lenovo") -> NavBrand.LENOVO
-            else -> NavBrand.GENERIC
-        }
+    } catch (e: Exception) {
+        Log.e(TAG, "navigation resource $spec could not be read", e)
+        null
     }
 }

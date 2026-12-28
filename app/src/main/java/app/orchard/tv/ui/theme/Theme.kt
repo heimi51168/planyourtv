@@ -60,27 +60,41 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 // the way SF Pro switches between Text and Display. Font variations need Android 8.0; before that
 // every weight would come out as Inter Regular, so those TVs use the system's Roboto instead.
 @OptIn(ExperimentalTextApi::class)
-private fun inter(opticalSize: Float) = if (Build.VERSION.SDK_INT < 26) FontFamily.SansSerif else FontFamily(
-    (1..9).map { i ->
-        val w = i * 100
-        Font(
-            R.font.inter,
-            FontWeight(w),
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(w),
-                FontVariation.Setting("opsz", opticalSize),
-            ),
-        )
-    },
-)
+private fun inter(opticalSize: Float, weights: List<Int> = (1..9).map { it * 100 }) =
+    if (Build.VERSION.SDK_INT < 26) FontFamily.SansSerif else FontFamily(
+        weights.map { w ->
+            Font(
+                R.font.inter,
+                FontWeight(w),
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(w),
+                    FontVariation.Setting("opsz", opticalSize),
+                ),
+            )
+        },
+    )
 
 val InterText = inter(14f)
 val InterDisplay = inter(32f)
+/** PHONE-SEAM: the phone / pad large clock's exact 20% thinner weight (700 -> 560). */
+val InterDisplayPhoneClock = inter(32f, listOf(560))
+
+/** PHONE-SEAM: the phone / pad large clock digits at [scale] (10% smaller, W560, pure white). */
+fun phoneClockTimeStyle(scale: Float): TextStyle =
+    if (scale == 1f) Type.PhoneClock else Type.PhoneClock.copy(fontSize = Type.PhoneClock.fontSize * scale)
 
 object Type {
     val Clock = TextStyle(
         fontFamily = InterDisplay, fontWeight = FontWeight.W700,
         fontSize = 104.sp, letterSpacing = (-0.04).em, color = Palette.Label,
+    )
+    /**
+     * PHONE-SEAM: phone / pad large clock digits: 10% smaller than [Clock], 20% thinner
+     * (W560), and pure opaque white. Drawn inside the original line box so layout does not move.
+     */
+    val PhoneClock = TextStyle(
+        fontFamily = InterDisplayPhoneClock, fontWeight = FontWeight(560),
+        fontSize = 93.6.sp, letterSpacing = (-0.04).em, color = Color.White,
     )
     /** Over and under the large clock: the date, and the weather. */
     val ClockDate = TextStyle(

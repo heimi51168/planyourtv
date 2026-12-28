@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- JVM unit tests merge the main manifest without the flavor overrides; the Shizuku
+         provider library targets API 23 while the app supports API 21. The phone flavor's
+         own manifest carries the same override for real builds. -->
+    <uses-sdk tools:overrideLibrary="rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl" />
+</manifest>

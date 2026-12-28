@@ -25,6 +25,9 @@ import app.orchard.tv.dream.AerialDream
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.system.DiagLog
 import app.orchard.tv.system.SystemScreensaver
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Turns Home Guard back on after the firmware turned it off.
@@ -49,10 +52,15 @@ object GuardSetup {
     private const val JMGO_TV_PACKAGE = "com.jmgo.tv"
     private const val KEY_JMGO_KEY_REBIND_BOOT = "jmgo_key_rebind_boot"
 
+    /** JMGO's app that alone may write the enabled list there; see askJmgoHippo. */
+    private const val JMGO_HIPPO_PACKAGE = "com.jmgo.hippo"
+    private const val JMGO_HIPPO_ACTION = "action.jmgo.request.accessibility.service"
+
     private const val KEY_REVIVALS = "revivals"
 
     private const val REVIVAL_WINDOW_MS = 10 * 60 * 1000L
     private const val KEY_KEEP_ADB = "keep_adb"
+    private const val KEY_KEEP_ADB_ENDED = "keep_adb_ended"
     private const val ENABLED_LISTENERS = "enabled_notification_listeners"
 
     /** When [ensureAdbListening] may still act: only boot shows the lying setting (issue #454). */
@@ -89,6 +97,11 @@ object GuardSetup {
     private const val KEY_SCREENSAVER_SWITCHED_OFF = "screensaver_switched_off"
     private const val KEY_SCREENSAVER_ENABLED = "screensaver_enabled"
     private const val KEY_OFF_IN_STANDBY = "guard_off_in_standby"
+    private const val KEY_STEPPED_OUT_AT = "stepped_out_at"
+    private const val KEY_STEPPED_OUT_BOOT = "stepped_out_boot"
+    private const val KEY_STEPPED_OUT_BOOT_ID = "stepped_out_boot_id"
+    private const val KEY_STEPPED_OUT_FROM_HOME = "stepped_out_from_home"
+    private const val STEP_OUT_HOME_SLACK_MS = 5_000L
 
     /**
      * The app the viewer opened from PlanYourTV, with enough evidence to tell a process killed
@@ -138,29 +151,51 @@ object GuardSetup {
     private var screenOnWatch: BroadcastReceiver? = null
 
     // Synchronized: BootReceiver calls ensureEnabled off the main thread.
-    @Synchronized
     private fun watchScreenOn(context: Context, litNowCounts: Boolean = true) {
-        if (screenOnWatch != null) return
         val app = context.applicationContext
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) {
-                if (screenOnWatch !== this) return
-                runCatching { app.unregisterReceiver(this) }
-                screenOnWatch = null
-                Log.i(TAG, "screen on; putting Home Guard back after standby")
-                clearShutdown(app)
-                ensureEnabled(app)
+        var alreadyLit: BroadcastReceiver? = null
+        synchronized(this) {
+            if (screenOnWatch != null) return
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    val mine = synchronized(this@GuardSetup) {
+                        if (screenOnWatch !== this) false else {
+                            screenOnWatch = null
+                            true
+                        }
+                    }
+                    if (!mine) return
+                    runCatching { app.unregisterReceiver(this) }
+                    Log.i(TAG, "screen on; putting Home Guard back after standby")
+                    clearShutdown(app)
+                    ensureEnabled(app)
+                }
+            }
+            screenOnWatch = receiver
+            app.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON))
+            // Lit in between: the broadcast is already gone.
+            if (litNowCounts && context.getSystemService<PowerManager>()?.isInteractive == true) {
+                alreadyLit = receiver
             }
         }
-        screenOnWatch = receiver
-        app.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON))
-        // Lit in between: the broadcast is already gone.
-        if (litNowCounts && context.getSystemService<PowerManager>()?.isInteractive == true) receiver.onReceive(app, Intent(Intent.ACTION_SCREEN_ON))
+        alreadyLit?.onReceive(app, Intent(Intent.ACTION_SCREEN_ON))
     }
 
     /** Called by the guard at SCREEN_OFF: takes it out of the list and waits for the screen. */
     fun stepOutForStandby(service: android.accessibilityservice.AccessibilityService) {
         Log.i(TAG, "screen off; taking Home Guard out for standby")
+        // Whether Aerial's Home was what the viewer left for standby: it pauses as the screen goes
+        // off, a second or so before this (TCL tcl_mt5879_cn V751, issue #1839: onPause 1.1 s
+        // before). See steppedOutFromHome.
+        if (isUserUnlocked(service)) {
+            val left = homeLeftAt(service)
+            val fromHome = wasHomeInFront(service) || (left != null && SystemClock.elapsedRealtime() - left < STEP_OUT_HOME_SLACK_MS)
+            service.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_STEPPED_OUT_AT, SystemClock.elapsedRealtime())
+                .putLong(KEY_STEPPED_OUT_BOOT, System.currentTimeMillis() - SystemClock.elapsedRealtime())
+                .putString(KEY_STEPPED_OUT_BOOT_ID, app.orchard.tv.system.BootOpen.BOOT_ID)
+                .putBoolean(KEY_STEPPED_OUT_FROM_HOME, fromHome).commit()
+        }
         watchScreenOn(service)
         // disableSelf has the system drop the service from the list and unbind it at once.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && runCatching { service.disableSelf() }.isSuccess) return
@@ -172,6 +207,22 @@ object GuardSetup {
                 .split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it)?.flattenToString() != me }
             Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.joinToString(":"))
         }.onFailure { Log.w(TAG, "could not take Home Guard out", it) }
+    }
+
+    /**
+     * The guard took itself out for this boot's last standby with Aerial's Home what the viewer
+     * left, and Home has not been in front since: whatever the wake shows is the firmware's, not an
+     * app the viewer chose. On TCL tcl_mt5879_cn V751 with guard_off_in_standby and no usage stats,
+     * the guard put back at the wake took the unknown front for an app left open when Aerial died
+     * and stayed on the TCL launcher (issue #1839, the reporter's report and A/B with usage stats).
+     */
+    fun steppedOutFromHome(context: Context): Boolean {
+        if (!isUserUnlocked(context)) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val at = prefs.getLong(KEY_STEPPED_OUT_AT, -1L)
+        if (!thisBoot(prefs, at, KEY_STEPPED_OUT_BOOT, KEY_STEPPED_OUT_BOOT_ID) || !prefs.getBoolean(KEY_STEPPED_OUT_FROM_HOME, false)) return false
+        val left = homeLeftAt(context) ?: return false
+        return left <= at
     }
 
     /**
@@ -486,8 +537,7 @@ object GuardSetup {
         // same process back, a second apart. Nor is starting at power-on a stop. On Xiaomi
         // MiTV-ASTP0 (Android 9) the boot and the first wake counted three, and PatchWall stayed
         // in front after that wake (issue #470). Nor is an update installed over Aerial.
-        if (revivalNoted || SystemClock.elapsedRealtime() < BOOT_START_MS) return
-        revivalNoted = true
+        if (SystemClock.elapsedRealtime() < BOOT_START_MS || !revivalNoted.compareAndSet(false, true)) return
         val updatedAt = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
         if (System.currentTimeMillis() - updatedAt in 0..BOOT_START_MS) return
         // Explicit for the revival gate. The notification listener reaches here even when the
@@ -500,8 +550,7 @@ object GuardSetup {
     }
 
     /** Whether this process has counted itself as revived; see noteRevival. */
-    @Volatile
-    private var revivalNoted = false
+    private val revivalNoted = java.util.concurrent.atomic.AtomicBoolean(false)
     private const val BOOT_START_MS = 2 * 60 * 1000L
 
     /** Whether the firmware has stopped Aerial three times or more in the last ten minutes. */
@@ -534,16 +583,25 @@ object GuardSetup {
      * switch-off is taken as meant and keep_adb ends. Not in standby, nor in the first minutes
      * of a boot or a wake, where firmware switches it off on its own (keep_adb's reason to be).
      */
-    fun adbSwitchedOffInUse(context: Context, screenOnForMs: Long): Boolean {
+    fun adbSwitchedOffInUse(context: Context, screenOnForMs: Long, front: String?): Boolean {
         if (adbDancing || !isUserUnlocked(context) || !keepAdb(context)) return false
         if (Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 1) != 0) return false
         if (SystemClock.elapsedRealtime() < ADB_BOOT_WINDOW_MS || screenOnForMs < ADB_WAKE_SLACK_MS) return false
         if ((context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != true) return false
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_KEEP_ADB, false).apply()
-        Log.i(TAG, "ADB debugging switched off with the TV in use; keep_adb is off now")
-        DiagLog.i("guard: ADB switched off with the TV in use; keep_adb switched off, not turning it back on")
+        // Kept in the preferences for the diagnostics: Aerial's log goes with the process, and on
+        // Xiaomi every standby stops it, so a wrong call here could not be traced (2026-12-04).
+        val note = "${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())}, " +
+            "screen on ${screenOnForMs / 1000} s, front $front"
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_KEEP_ADB, false).putString(KEY_KEEP_ADB_ENDED, note).apply()
+        Log.i(TAG, "ADB debugging switched off with the TV in use ($note); keep_adb is off now")
+        DiagLog.i("guard: ADB switched off with the TV in use ($note); keep_adb switched off, not turning it back on")
         return true
     }
+
+    /** When and why [adbSwitchedOffInUse] last ended keep_adb; null if it never has. */
+    fun keepAdbEnded(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_KEEP_ADB_ENDED, null)
 
     /**
      * Home Guard is bound before the user is unlocked (Direct Boot). Until then the preferences
@@ -557,6 +615,7 @@ object GuardSetup {
         if (adbDancing) return // the toggle below writes a 0 on purpose; nothing may undo it
         if (!isUserUnlocked(context) || !keepAdb(context)) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
+        if (keepAdbSkipped(context)) return
         val resolver = context.contentResolver
         if (Settings.Global.getInt(resolver, Settings.Global.ADB_ENABLED, 0) == 0) {
             runCatching {
@@ -609,6 +668,35 @@ object GuardSetup {
         }.apply { isDaemon = true }.start()
     }
 
+    /**
+     * MStar boards whose init copies an ADB on/off file into the next boot's USB OTG mode: with
+     * sys.usb.config "adb" the port boots as a USB device, and the Wi-Fi module on that USB bus is
+     * gone (JmGO m7642_JmGO_H7A0, Android 9, MT7663 Wi-Fi, issue #1967: wlan0 missing after the
+     * install, back once the reporter set the USB functions to mtp so the next boot was host).
+     * Keep ADB is left alone there: writing adb_enabled is what can turn the config to "adb".
+     *
+     * Not on Xiaomi, where the file is there too and keep_adb is the point: Xiaomi switches ADB off
+     * on every wake. Redmi G Pro 27U (MiTV-MFFU1, MT9655, Android 14) has the file, its USB config is
+     * "adb" and its Wi-Fi on the USB bus works; 2.29 skipped keep_adb there and ADB stayed off after
+     * a wake (reported to the owner; the owner's MiTV-MFTR0 lost ADB the same way on 2.29).
+     */
+    private val usbOtgFollowsAdb: Boolean by lazy {
+        runCatching { java.io.File("/vendor/etc/adb_enable_on.ini").exists() }.getOrDefault(false)
+    }
+
+    private val keepAdbSkippedLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    internal fun keepAdbSkipped(context: Context, usbOtg: Boolean = usbOtgFollowsAdb): Boolean {
+        val skipped = usbOtg && runCatching { context.packageManager.getPackageInfo("com.xiaomi.mitv.settings", 0) }.isFailure
+        if (skipped && keepAdbSkippedLogged.compareAndSet(false, true)) {
+            DiagLog.i("guard: USB OTG mode follows ADB on this board; keep_adb writes nothing")
+        }
+        return skipped
+    }
+
+    /** For reports: keep_adb is on but does nothing on this board (usbOtgFollowsAdb). */
+    fun keepAdbNote(context: Context): String = if (keepAdb(context) && keepAdbSkipped(context)) " (not applied: USB OTG follows ADB here)" else ""
+
     /** adbd answering on the TV itself; a refusal means it is not in TCP mode. */
     internal fun adbdListens(port: Int): Boolean = try {
         java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 400) }
@@ -652,21 +740,37 @@ object GuardSetup {
      * setting but never binds the new version. Writing the list without Aerial and then with it
      * makes Android bind it again.
      */
+    @Volatile private var intentionalRebindUntil = 0L
+
     fun rebindIfStalled(context: Context, autoRevivalSource: String? = null) {
         if (HomeGuardService.isRunning) return
         rescanIfMissing(context)
         if (standingOut(context)) { watchScreenOn(context); return }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
         val me = ComponentName(context, HomeGuardService::class.java).flattenToString()
         val resolver = context.contentResolver
         val entries = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
             .split(':').filter { it.isNotBlank() }
         val others = entries.filter { ComponentName.unflattenFromString(it)?.flattenToString() != me }
         if (others.size == entries.size) return // not enabled at all; ensureEnabled handles that
+        // JMGO: listed and unbound after a standby wake. The writes below would be dropped, and
+        // asking hippo to switch it on changes nothing while it is listed; off, then on, binds it
+        // again (JmGO m7642_JmGO_H800, Android 9, issue #1888: the reporter's adb, "enabled true"
+        // alone left it unbound, false then true brought it back and Home with it).
+        if (jmgoHippo(context)) {
+            intentionalRebindUntil = SystemClock.uptimeMillis() + 3_500
+            lastRevivedAt = SystemClock.elapsedRealtime()
+            askJmgoHippo(context, enabled = false)
+            val app = context.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({ askJmgoHippo(app, enabled = true) }, 1500)
+            Log.i(TAG, "Home Guard was enabled but not running; asked JMGO's hippo to switch it off and on")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
         runCatching {
             // A guard that had to be bound again counts as revived: whatever is in front came up
             // while it was not watching (MiTV-MFTR0, Android 11: woken from standby after Aerial's
             // screensaver, PatchWall stayed in front once the guard was back, issue #47).
+            intentionalRebindUntil = SystemClock.uptimeMillis() + 3_500
             lastRevivedAt = SystemClock.elapsedRealtime()
             if (autoRevivalSource != null) noteAutoRevival(context, autoRevivalSource)
             Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.joinToString(":"))
@@ -697,6 +801,7 @@ object GuardSetup {
             fun others() = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
                 .split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it)?.flattenToString() != me }
             runCatching {
+                intentionalRebindUntil = SystemClock.uptimeMillis() + 3_500
                 Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others().joinToString(":"))
                 Handler(Looper.getMainLooper()).postDelayed({
                     runCatching { Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (others() + me).joinToString(":")) }
@@ -758,6 +863,28 @@ object GuardSetup {
         prefs.edit().putString(KEY_JMGO_KEY_REBIND_BOOT, bootId).commit()
         DiagLog.i("jmgo keys: rebinding accessibility so the remote's keys reach the guard")
         restartAccessibility(context)
+    }
+
+    private fun jmgoHippo(context: Context): Boolean =
+        runCatching { context.packageManager.getPackageInfo(JMGO_HIPPO_PACKAGE, 0) }.isSuccess
+
+    /**
+     * JMGO projectors let only their own com.jmgo.hippo write enabled_accessibility_services: one
+     * from Aerial is dropped, "mutateSecureSetting disable modify enabled_accessibility_services:
+     * app.orchard.tv" in the log and no error back (S621, Android 13, issue #793; VIMGO C1 Pro,
+     * Android 9, #1887). Hippo switches a service on or off for this broadcast and writes the list
+     * itself, its own key service kept (found in #793, used over ADB on S621, N1 and m7642 by their
+     * owners). "compontentNameStr" is spelled as hippo reads it. Only where the owner granted
+     * WRITE_SECURE_SETTINGS (ensureEnabled), or for a guard already in the list (rebindIfStalled).
+     */
+    private fun askJmgoHippo(context: Context, enabled: Boolean) {
+        runCatching {
+            context.sendBroadcast(
+                Intent(JMGO_HIPPO_ACTION).setPackage(JMGO_HIPPO_PACKAGE)
+                    .putExtra("compontentNameStr", ComponentName(context, HomeGuardService::class.java).flattenToString())
+                    .putExtra("enabled", enabled),
+            )
+        }.onFailure { Log.w(TAG, "could not ask JMGO's hippo", it) }
     }
 
     /**
@@ -934,23 +1061,36 @@ object GuardSetup {
         val app = context.applicationContext
         val handler = Handler(Looper.getMainLooper())
         val me = ComponentName(app, HomeGuardService::class.java).flattenToString()
+        val check = object : Runnable {
+            override fun run() {
+                if (listWatchTries >= LIST_WATCH_MAX_TRIES) return
+                if (SystemClock.elapsedRealtime() > LIST_WATCH_WINDOW_MS) return
+                // Aerial's own out-and-back write (rebindIfStalled) is under way: look once it is
+                // over, not never. The firmware can drop the entry in reply to that very write, and
+                // no later change would bring this check back.
+                val wait = intentionalRebindUntil - SystemClock.uptimeMillis()
+                if (wait > 0) {
+                    handler.removeCallbacks(this)
+                    handler.postDelayed(this, wait)
+                    return
+                }
+                val listed = Settings.Secure
+                    .getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                    .orEmpty().split(':')
+                    .any { ComponentName.unflattenFromString(it)?.flattenToString() == me }
+                if (listed) return
+                // Counted only when the entry was actually put back: standing out for standby,
+                // or a write another path had just made, must not use up the tries.
+                if (ensureEnabled(app)) {
+                    listWatchTries++
+                    Log.i(TAG, "the firmware dropped Home Guard from the enabled list; putting it back ($listWatchTries)")
+                }
+            }
+        }
         val watch = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
-                handler.postDelayed({
-                    if (listWatchTries >= LIST_WATCH_MAX_TRIES) return@postDelayed
-                    if (SystemClock.elapsedRealtime() > LIST_WATCH_WINDOW_MS) return@postDelayed
-                    val listed = Settings.Secure
-                        .getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-                        .orEmpty().split(':')
-                        .any { ComponentName.unflattenFromString(it)?.flattenToString() == me }
-                    if (listed) return@postDelayed
-                    // Counted only when the entry was actually put back: standing out for standby,
-                    // or a write another path had just made, must not use up the tries.
-                    if (ensureEnabled(app)) {
-                        listWatchTries++
-                        Log.i(TAG, "the firmware dropped Home Guard from the enabled list; putting it back ($listWatchTries)")
-                    }
-                }, LIST_WATCH_DELAY_MS)
+                handler.removeCallbacks(check)
+                handler.postDelayed(check, LIST_WATCH_DELAY_MS)
             }
         }
         runCatching {
@@ -991,7 +1131,17 @@ object GuardSetup {
                 lastRevivedAt = SystemClock.elapsedRealtime()
                 if (autoRevivalSource != null) noteAutoRevival(context, autoRevivalSource)
                 Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (entries + me).joinToString(":"))
-                Log.i(TAG, "Home Guard had been switched off; turned it back on")
+                // JMGO drops the write with no error back, and this ran again every 30-60 s,
+                // "turned it back on" each time (VIMGO C1 Pro, Android 9, issue #1887). Hippo
+                // writes it instead (askJmgoHippo).
+                val listed = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                    .split(':').any { ComponentName.unflattenFromString(it)?.flattenToString() == me }
+                if (!listed && jmgoHippo(context)) {
+                    askJmgoHippo(context, enabled = true)
+                    Log.i(TAG, "Home Guard had been switched off and the firmware kept the list; asked JMGO's hippo to switch it on")
+                } else {
+                    Log.i(TAG, "Home Guard had been switched off; turned it back on")
+                }
             }
             Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
             !alreadyOn

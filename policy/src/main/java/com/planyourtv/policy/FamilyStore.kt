@@ -136,6 +136,7 @@ class FamilyStore(
     ): FamilyMember? {
         val loaded = load() as? FamilyLoad.Loaded ?: return null
         val name = FamilyIds.normalizeDisplayName(displayName) ?: return null
+        if (role != MemberRole.CHILD && role != MemberRole.PARENT) return null
         if (avatarPreset.isBlank() || avatarPreset.length > 32) return null
         if (grade != null && grade !in 1..9) return null
         if (semester != null && (grade == null || semester !in 1..2)) return null
@@ -199,7 +200,8 @@ class FamilyStore(
             updated.familyId != loaded.document.family.familyId ||
             updated.displayName != FamilyIds.normalizeDisplayName(updated.displayName) ||
             !FamilyIds.isSafeAvatarImage(updated.avatarImage) ||
-            !MemberPin.isStoredCredential(updated.switchPinSalt, updated.switchPinHash)
+            !MemberPin.isStoredCredential(updated.switchPinSalt, updated.switchPinHash) ||
+            updated.role != current.role
         ) {
             return false
         }
@@ -343,7 +345,7 @@ class FamilyStore(
 
     companion object {
         // Data defaults; the Web/TV editor can rename both. They are not UI strings.
-        const val DEFAULT_MEMBER_NAME = "大宝"
+        const val DEFAULT_MEMBER_NAME = "孩子"
         const val DEFAULT_FAMILY_NAME = "家庭"
     }
 }

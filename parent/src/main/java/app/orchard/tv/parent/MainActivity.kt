@@ -75,6 +75,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var installer: ParentInstaller
     private var devices = DeviceSnapshot(emptyList(), null)
     private var pairedUrl: String? = null
+    private var pendingFreshUrl: String? = null
+    private var clearHistoryAfterFreshLoad = false
     private var pageError = false
     private var shellBridgeJs = ""
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
@@ -407,19 +409,29 @@ class MainActivity : AppCompatActivity() {
     private fun loadPaired() {
         val url = pairedUrl ?: return
         preparePageLoad()
-        binding.webView.loadUrl(url)
+        if (QuizUrl.sameDocument(binding.webView.url ?: "", url)) {
+            // Loading the address already showing (for example re-scanning the same TV after
+            // the page consumed its #parent fragment) is a same-document navigation: WebView
+            // keeps the old page state and quiz.js never boots again. Go through about:blank
+            // so the target is a fresh document, then drop the blank entry from history.
+            pendingFreshUrl = url
+            clearHistoryAfterFreshLoad = true
+            binding.webView.loadUrl(ABOUT_BLANK)
+        } else {
+            pendingFreshUrl = null
+            clearHistoryAfterFreshLoad = false
+            binding.webView.loadUrl(url)
+        }
     }
 
     /**
-     * Reloads the document that is already showing. Loading the saved address
-     * again would be a fragment-only navigation once the page has consumed its
-     * #parent link, and WebView resolves that without replacing the document,
-     * so the SPA would keep its old page and assets after a TV web update.
+     * Refreshes the current paired page as a fresh document, keeping its saved #parent entry
+     * intent even after the page replaced the fragment away (see [loadPaired]).
      */
     private fun reloadPaired() {
         if (pairedUrl == null) return
-        preparePageLoad()
-        binding.webView.reload()
+        binding.webView.stopLoading()
+        loadPaired()
     }
 
     private fun preparePageLoad() {
@@ -435,12 +447,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         pairedUrl = null
+        pendingFreshUrl = null
+        clearHistoryAfterFreshLoad = false
         pageError = false
         devices = devices.copy(currentKey = null)
         prefs.save(devices)
         deviceListDialog?.dismiss()
         binding.webView.stopLoading()
-        binding.webView.loadUrl("about:blank")
+        binding.webView.loadUrl(ABOUT_BLANK)
         binding.webView.clearHistory()
         binding.webView.visibility = View.GONE
         binding.loadingView.visibility = View.GONE
@@ -1294,6 +1308,12 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageFinished(view: WebView?, url: String?) {
             if (pairedUrl == null) return
+            if (url == ABOUT_BLANK) {
+                val pending = pendingFreshUrl ?: return
+                pendingFreshUrl = null
+                view?.loadUrl(pending)
+                return
+            }
             binding.loadingView.visibility = View.GONE
             if (!pageError) {
                 binding.errorView.visibility = View.GONE
@@ -1301,6 +1321,10 @@ class MainActivity : AppCompatActivity() {
             }
             if (shellBridgeJs.isNotEmpty()) {
                 view?.evaluateJavascript(shellBridgeJs, null)
+            }
+            if (clearHistoryAfterFreshLoad) {
+                clearHistoryAfterFreshLoad = false
+                view?.clearHistory()
             }
         }
 
@@ -1631,6 +1655,7 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val TAG = "ParentShell"
         const val BRIDGE_NAME = "ParentShell"
+        const val ABOUT_BLANK = "about:blank"
 
         /** Lets the first frame settle before the daily update prompt appears. */
         const val PROMPT_DELAY_MS = 800L

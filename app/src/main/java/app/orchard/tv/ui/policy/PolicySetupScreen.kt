@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
@@ -40,6 +43,8 @@ import app.orchard.tv.R
 import com.planyourtv.runtime.LocalPolicyRuntime
 import app.orchard.tv.ui.PhoneLayout
 import app.orchard.tv.ui.components.liquidGlass
+import app.orchard.tv.ui.phone.PhoneLightColors
+import app.orchard.tv.ui.phoneBottomSafeInset
 import app.orchard.tv.ui.theme.Glyph
 import app.orchard.tv.ui.theme.GlyphIcon
 import app.orchard.tv.ui.theme.Palette
@@ -203,29 +208,99 @@ fun PolicySetupScreen(state: PolicyUiState) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(PhoneLightColors.Background)
+                    .padding(bottom = phoneBottomSafeInset())
                     .verticalScroll(rememberScrollState())
-                    .padding(PhoneLayout.sheetMargin),
+                    .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(
+                Spacer(Modifier.height(28.dp))
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlass(28.dp)
-                        .padding(horizontal = 20.dp, vertical = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .size(64.dp)
+                        .background(PhoneLightColors.SelectedTint, RoundedCornerShape(32.dp)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        content = infoBlock,
+                    GlyphIcon(Glyph.Shield, PhoneLightColors.Accent, 30.dp)
+                }
+                Spacer(Modifier.height(16.dp))
+                PhonePinHeading(
+                    title = stringResource(
+                        when (step) {
+                            0 -> R.string.policy_setup_pin_title
+                            1 -> R.string.policy_setup_pin_again
+                            else -> R.string.policy_setup_recovery_title
+                        },
+                    ),
+                    subtitle = stringResource(
+                        when (step) {
+                            0 -> R.string.policy_setup_body
+                            1 -> R.string.policy_setup_pin_again_hint
+                            else -> R.string.policy_setup_recovery_body
+                        },
+                    ),
+                )
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    stringResource(
+                        if (state.mode == com.planyourtv.policy.PolicyMode.LOCAL) R.string.policy_mode_local
+                        else R.string.policy_mode_cloud,
+                    ),
+                    style = Type.Caption.copy(fontSize = 12.sp, color = PhoneLightColors.Secondary),
+                )
+                Spacer(Modifier.height(20.dp))
+                if (step < 2) {
+                    PhonePinBoxes(enteredLength = entered.length)
+                    Spacer(Modifier.height(8.dp))
+                    PhonePinErrorSlot(text = error?.let { stringResource(it) })
+                    Spacer(Modifier.height(8.dp))
+                    PhonePinKeypad(
+                        enabled = !saving,
+                        onDigit = ::type,
+                        onErase = ::erase,
                     )
-                    if (step < 2) {
-                        Spacer(Modifier.height(24.dp))
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            content = padBlock,
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PhoneLightColors.Tile, RoundedCornerShape(14.dp))
+                            .padding(vertical = 16.dp, horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            recoveryCode,
+                            style = Type.Headline.copy(
+                                fontSize = 26.sp,
+                                color = PhoneLightColors.Accent,
+                                textAlign = TextAlign.Center,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    PhonePinErrorSlot(text = error?.let { stringResource(it) })
+                    Spacer(Modifier.height(14.dp))
+                    PhonePinPrimaryButton(
+                        label = stringResource(R.string.policy_setup_recovery_saved),
+                        enabled = !saving,
+                        onClick = {
+                            if (saving) return@PhonePinPrimaryButton
+                            saving = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.Default) {
+                                    LocalPolicyRuntime.completeSetup(
+                                        firstPin,
+                                        LocalRules.DEFAULTS,
+                                        recoveryCode,
+                                    )
+                                }
+                                saving = false
+                                if (result == null) error = R.string.policy_wrong_pin
+                            }
+                        },
+                    )
                 }
+                Spacer(Modifier.height(28.dp))
             }
         } else {
             Row(

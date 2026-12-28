@@ -67,6 +67,36 @@ internal interface ChildDesktopLayout {
     /** Home's folders in Home's order, for the menu's "Move to Folder" page. */
     fun folders(): List<Folder>
 
+    /** PHONE-SEAM: the pad's visible fixed-dock keys in dock order; empty on TV / phone. */
+    val dockKeys: List<String> get() = emptyList()
+
+    /**
+     * PHONE-SEAM: sparse unified grid cell per visible non-dock key (0 = the clock page's first
+     * allowed slot; the clock page's slots follow, then the app pages). Empty on TV / fixtures.
+     */
+    val cells: Map<String, Int> get() = emptyMap()
+
+    /** PHONE-SEAM: pad / phone fixed-dock operations (default no-ops for the TV / phone ports). */
+    fun dockAppend(sourceKey: String) {}
+    fun moveInDock(sourceKey: String, targetKey: String) {}
+    fun moveInDockTo(sourceKey: String, index: Int): Boolean = false
+    fun swapIntoDock(sourceKey: String, dockKey: String) {}
+    fun moveOutOfDockTo(sourceKey: String, targetKey: String) {}
+    fun moveOutOfDockToEnd(sourceKey: String) {}
+
+    /** PHONE-SEAM: sparse grid insertion using the UI's explicit legal-slot shift plan. */
+    fun dropOnCell(sourceKey: String, cell: Int, moves: Map<Int, Int> = emptyMap()): Boolean = false
+    fun dropOnDock(sourceKey: String, targetDockKey: String?): Boolean = false
+    fun dropOnDockAt(sourceKey: String, index: Int): Boolean = false
+    fun dropOutOfFolderOnCell(sourceKey: String, cell: Int, moves: Map<Int, Int> = emptyMap()): Boolean = false
+    fun dropOutOfFolderToDock(sourceKey: String, targetDockKey: String?): Boolean = false
+    fun dropOutOfFolderToDockAt(sourceKey: String, index: Int): Boolean = false
+    fun mergeAt(sourceKey: String, targetKey: String): String? = null
+    fun mergeOutOfFolderAt(sourceKey: String, targetKey: String): String? = null
+
+    fun moveOutOfFolderToDock(sourceKey: String) {}
+    fun swapOutOfFolderIntoDock(sourceKey: String, dockKey: String) {}
+
     /** Hides [sourceKey] from Home. */
     fun hide(sourceKey: String)
 
@@ -154,6 +184,65 @@ internal class HomeChildDesktopLayout(
     }
 
     override fun folders(): List<Folder> = vm.folders()
+
+    override val dockKeys: List<String> get() = vm.dockKeys
+
+    override val cells: Map<String, Int> get() = vm.cells
+
+    override fun dockAppend(sourceKey: String) {
+        if (inScope()) vm.dockAppend(sourceKey)
+    }
+
+    override fun moveInDock(sourceKey: String, targetKey: String) {
+        if (inScope()) vm.dockMove(sourceKey, targetKey)
+    }
+
+    override fun moveInDockTo(sourceKey: String, index: Int): Boolean =
+        inScope() && vm.dockMoveTo(sourceKey, index)
+
+    override fun swapIntoDock(sourceKey: String, dockKey: String) {
+        if (inScope()) vm.dockSwap(sourceKey, dockKey)
+    }
+
+    override fun moveOutOfDockTo(sourceKey: String, targetKey: String) {
+        if (inScope()) vm.dockRemoveTo(sourceKey, targetKey)
+    }
+
+    override fun moveOutOfDockToEnd(sourceKey: String) {
+        if (inScope()) vm.dockRemoveToEnd(sourceKey)
+    }
+
+    override fun dropOnCell(sourceKey: String, cell: Int, moves: Map<Int, Int>): Boolean =
+        inScope() && vm.dropOnCell(sourceKey, cell, moves)
+
+    override fun dropOnDock(sourceKey: String, targetDockKey: String?): Boolean =
+        inScope() && vm.dropOnDock(sourceKey, targetDockKey)
+
+    override fun dropOnDockAt(sourceKey: String, index: Int): Boolean =
+        inScope() && vm.dropOnDockAt(sourceKey, index)
+
+    override fun dropOutOfFolderOnCell(sourceKey: String, cell: Int, moves: Map<Int, Int>): Boolean =
+        inScope() && vm.dropOutOfFolderOnCell(sourceKey, cell, moves)
+
+    override fun dropOutOfFolderToDock(sourceKey: String, targetDockKey: String?): Boolean =
+        inScope() && vm.dropOutOfFolderToDock(sourceKey, targetDockKey)
+
+    override fun dropOutOfFolderToDockAt(sourceKey: String, index: Int): Boolean =
+        inScope() && vm.dropOutOfFolderToDockAt(sourceKey, index)
+
+    override fun mergeAt(sourceKey: String, targetKey: String): String? =
+        if (inScope()) vm.mergeAt(sourceKey, targetKey) else null
+
+    override fun mergeOutOfFolderAt(sourceKey: String, targetKey: String): String? =
+        if (inScope()) vm.mergeOutOfFolderAt(sourceKey, targetKey) else null
+
+    override fun moveOutOfFolderToDock(sourceKey: String) {
+        if (inScope()) vm.dockFromFolder(sourceKey)
+    }
+
+    override fun swapOutOfFolderIntoDock(sourceKey: String, dockKey: String) {
+        if (inScope()) vm.dockSwapFromFolder(sourceKey, dockKey)
+    }
 
     override fun hide(sourceKey: String) {
         if (inScope()) vm.hide(sourceKey)

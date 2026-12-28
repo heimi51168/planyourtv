@@ -121,7 +121,8 @@ object Diagnostics {
             )
             if (missing.isNotEmpty()) appendLine("  Home Guard lacks: ${missing.joinToString()}; the install command's repair (or a new install) grants them again")
         }
-        appendLine("ADB         adb_enabled=${global(context, Settings.Global.ADB_ENABLED)} keep_adb=${GuardSetup.keepAdb(context)} guard_off_in_standby=${GuardSetup.offInStandby(context)}")
+        appendLine("ADB         adb_enabled=${global(context, Settings.Global.ADB_ENABLED)} keep_adb=${GuardSetup.keepAdb(context)}${GuardSetup.keepAdbNote(context)} guard_off_in_standby=${GuardSetup.offInStandby(context)}" +
+            (GuardSetup.keepAdbEnded(context)?.let { " keep_adb_ended=($it)" } ?: ""))
         appendLine("Screensaver enabled=${secure(context, "screensaver_enabled")} components=${secure(context, "screensaver_components")} PlanYourTV's=${Wallpapers.screensaver}")
         // TCL's "open at power-on", which install.sh sets and PlanYourTV cannot write back itself (a
         // private system setting): whether an update left it, for a report like issue #1781's.
@@ -168,6 +169,8 @@ object Diagnostics {
         if (Build.MANUFACTURER.equals("xiaomi", ignoreCase = true)) {
             appendLine("  hdmiN_order: " + (1..4).joinToString(" ") { "$it=${SystemProbe.xiaomiHdmiOrder(it)}" })
         }
+        // Only whether it loads: asking it connects to the TV's HAL (ConfigReceiver droidlogic_probe).
+        if (DroidlogicTvControl.present()) appendLine("  droidlogic TvControlManager on the class path")
         appendLine("```")
 
         // What a maintainer copies into devices.json, as it is on this TV.

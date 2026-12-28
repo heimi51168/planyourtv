@@ -34,7 +34,8 @@ class AppAccessPolicy(
     override val enabled: Boolean = true
 
     override fun isAllowed(packageName: String): Boolean =
-        allowAll || packageName in baseAllowlist || packageName in redeemedAllowlist
+        !ExclusiveSystemModes.isExclusive(packageName) &&
+            (allowAll || packageName in baseAllowlist || packageName in redeemedAllowlist)
 
     /** True when the grant means "all launchable apps", not a specific list. */
     val isAllValid: Boolean

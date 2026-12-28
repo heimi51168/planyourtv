@@ -1,8 +1,14 @@
 package app.orchard.tv.ui.policy
 
 import android.view.KeyEvent as NativeKeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -25,11 +31,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import com.planyourtv.runtime.LocalPolicyRuntime
 import app.orchard.tv.ui.components.PhoneCloseButton
+import app.orchard.tv.ui.phone.PhoneLightColors
+import app.orchard.tv.ui.phone.PhonePageHeader
+import app.orchard.tv.ui.phoneBottomSafeInset
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
@@ -132,6 +142,67 @@ fun PolicyRecoveryScreen(onCancel: () -> Unit, onDone: () -> Unit) {
         }
     }
 
+    if (ProductTraits.isPhone) {
+        BackHandler(enabled = !busy) { onCancel() }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PhoneLightColors.Background)
+                .padding(bottom = phoneBottomSafeInset()),
+        ) {
+            PhonePageHeader(
+                title = stringResource(R.string.policy_phone_pin_title),
+                onBack = onCancel,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(24.dp))
+                PhonePinHeading(
+                    title = stringResource(
+                        when (step) {
+                            0 -> R.string.policy_parent_recovery
+                            1, 2 -> R.string.policy_parent_recovery_new
+                            else -> R.string.policy_recovery_done_title
+                        },
+                    ),
+                    subtitle = when (step) {
+                        0 -> stringResource(R.string.policy_parent_recovery_hint)
+                        3 -> stringResource(R.string.policy_recovery_done_body)
+                        else -> stringResource(R.string.policy_setup_recovery_body)
+                    },
+                )
+                Spacer(Modifier.height(20.dp))
+                if (step == 3) {
+                    PhonePinPrimaryButton(
+                        label = stringResource(R.string.policy_recovery_done),
+                        enabled = true,
+                        onClick = onDone,
+                    )
+                } else {
+                    PhonePinBoxes(
+                        enteredLength = entered.length,
+                        length = if (step == 0) RECOVERY_CODE_LENGTH else RECOVERY_PIN_LENGTH,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PhonePinErrorSlot(text = error?.let { stringResource(it) })
+                    Spacer(Modifier.height(8.dp))
+                    PhonePinKeypad(
+                        enabled = !busy,
+                        onDigit = ::type,
+                        onErase = ::erase,
+                    )
+                }
+                Spacer(Modifier.height(28.dp))
+            }
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()

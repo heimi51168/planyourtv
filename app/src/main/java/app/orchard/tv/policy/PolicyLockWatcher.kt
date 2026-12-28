@@ -47,6 +47,7 @@ internal object PolicyLockWatcher {
 
     private val tick = object : Runnable {
         override fun run() {
+            SwitchExemptAutoRevert.onTick()
             check()
             handler.postDelayed(this, TICK_MS)
         }

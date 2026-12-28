@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,15 +20,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import app.orchard.tv.ui.theme.Motion
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.orchard.tv.policy.media.BingWallpaperStore
 import app.orchard.tv.policy.media.PolicyMediaKind
 import app.orchard.tv.policy.media.PolicyVideoLibrary
 import app.orchard.tv.policy.media.PolicyVideoSource
@@ -200,7 +208,16 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
         runCatching { PolicyVideoLibrary.lockSoundPreference(context) }.getOrDefault(true)
     }
 
-    LaunchedEffect(context, subjectKey, roleRevision) {
+    // `bing:latest` resolves at read time, so a new daily photo must re-run the selection read
+    // even though no preference changed. The mirror is local work, and observing the parent's
+    // daily list is how a TV left on overnight picks up the new picture at midnight.
+    val bingRevision = BingWallpaperStore.revision
+    val dailyList = Wallpapers.items
+    LaunchedEffect(dailyList) {
+        withContext(Dispatchers.IO) { BingWallpaperStore.maybeSync(context) }
+    }
+
+    LaunchedEffect(context, subjectKey, roleRevision, bingRevision) {
         // Keep the current picture when an unrelated preference (e.g. sound) changes; only
         // restart at the first item when the active one was removed or replaced.
         val previousId = selection?.items?.getOrNull(activeIndex)?.id
@@ -453,8 +470,13 @@ internal fun PolicyPreparingBackdrop(
     modifier: Modifier = Modifier,
 ) {
     if (childActive) {
-        val fallback = rememberPolicyDefaultWallpaperState()
-        PreparingBackdrop(wallpaper?.image ?: fallback?.image, modifier)
+        val activeImage = wallpaper?.image
+        if (activeImage != null) {
+            PreparingBackdrop(activeImage, modifier)
+        } else {
+            val fallback = rememberPolicyDefaultWallpaperState()
+            PreparingBackdrop(fallback?.image, modifier)
+        }
         return
     }
     PreparingBackdrop(Wallpapers.backdrop, modifier)
@@ -462,20 +484,85 @@ internal fun PolicyPreparingBackdrop(
 
 @Composable
 private fun PreparingBackdrop(image: ImageBitmap?, modifier: Modifier) {
-    Box(modifier.fillMaxSize().background(PolicyBackdropBase)) {
-        image?.let {
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (image != null) 1f else 0f,
+        animationSpec = tween(PREPARING_BACKDROP_FADE_MS, easing = Motion.EaseOut),
+        label = "preparing-backdrop-fade",
+    )
+    Box(
+        modifier
+            .fillMaxSize()
+            .drawBehind { drawPreparingFallback() },
+    ) {
+        if (image != null) {
             Image(
-                bitmap = it,
+                bitmap = image,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = imageAlpha },
             )
+            Box(Modifier.fillMaxSize().background(PolicyPreparingScrim))
         }
-        Box(Modifier.fillMaxSize().background(PolicyPreparingScrim))
     }
 }
 
-private val PolicyBackdropBase = Color(0xFF03060C)
+private const val PREPARING_BACKDROP_FADE_MS = 180
+
+/**
+ * Branded dark blue-teal fallback while no wallpaper bitmap is ready: a soft central cyan-blue
+ * glow over a deep navy gradient, with faint green and blue corner lights and a gentle vignette.
+ * Replaces the former near-black solid so the preparing wait never looks like a dead screen.
+ */
+private fun DrawScope.drawPreparingFallback() {
+    val w = size.width
+    val h = size.height
+    val span = maxOf(w, h)
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF081421), Color(0xFF0B2030), Color(0xFF102B3F)),
+            start = Offset.Zero,
+            end = Offset(w, h),
+        ),
+    )
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to Color(0x2B5AC8FA),
+                0.42f to Color(0x0F0A84FF),
+                0.70f to Color.Transparent,
+            ),
+            center = Offset(w * 0.5f, h * 0.43f),
+            radius = span * 0.46f,
+        ),
+    )
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x1330D158), Color.Transparent),
+            center = Offset(w * 0.86f, h * 1.02f),
+            radius = span * 0.40f,
+        ),
+    )
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x1A0A84FF), Color.Transparent),
+            center = Offset(w * 0.08f, h * 0.06f),
+            radius = span * 0.38f,
+        ),
+    )
+    drawRect(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to Color.Transparent,
+                0.62f to Color.Transparent,
+                1f to Color(0x33000000),
+            ),
+            center = Offset(w * 0.5f, h * 0.5f),
+            radius = span * 0.72f,
+        ),
+    )
+}
 
 private val PolicyPreparingScrim = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.26f),

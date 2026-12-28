@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.CustomIcons
@@ -92,6 +93,9 @@ import kotlin.math.roundToInt
  */
 val LocalChildMenu = compositionLocalOf { false }
 
+/** PHONE-SEAM: Control Center pages grow their rows on touch screens; TV and other menus keep 44dp. */
+internal val LocalMenuRowLarge = compositionLocalOf { false }
+
 /** Keeps the last non-null value, so an overlay still has its content while it animates out. */
 @Composable
 fun <T : Any> rememberLatest(value: T?): T? {
@@ -111,6 +115,8 @@ fun MenuRow(
     focusRequester: FocusRequester? = null,
     destructive: Boolean = false,
     trailing: String? = null,
+    /** Colour for [trailing] at rest; null keeps the secondary label colour. */
+    trailingColor: Color? = null,
     /** A small dot before [trailing]: something new here (a new version). */
     dot: Color? = null,
 ) {
@@ -123,22 +129,29 @@ fun MenuRow(
             destructive -> Palette.Red
             else -> Palette.Label
         }
+        val phonePanel = LocalMenuRowLarge.current && ProductTraits.isPhone
         Row(
             Modifier
                 .fillMaxWidth()
                 .smoothBackground({ bg }, 12.dp)
-                .height(44.dp)
-                .padding(horizontal = 14.dp),
+                .height(if (phonePanel) 50.dp else 44.dp)
+                .padding(horizontal = if (phonePanel) 16.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (phonePanel) 14.dp else 12.dp),
         ) {
-            GlyphIcon(glyph, fg, 18.dp)
+            GlyphIcon(glyph, fg, if (phonePanel) 20.dp else 18.dp)
             BasicText(text, style = Type.Body.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (dot != null) Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
             if (trailing != null) {
                 BasicText(
                     trailing,
-                    style = Type.Callout.copy(color = if (state.focused) Palette.OnFocus.copy(alpha = 0.6f) else Palette.SecondaryLabel),
+                    style = Type.Callout.copy(
+                        color = when {
+                            state.focused -> Palette.OnFocus.copy(alpha = 0.6f)
+                            trailingColor != null -> trailingColor
+                            else -> Palette.SecondaryLabel
+                        },
+                    ),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp),
                 )
             }

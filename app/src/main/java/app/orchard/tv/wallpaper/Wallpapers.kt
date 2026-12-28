@@ -13,7 +13,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
+import app.orchard.tv.ProductTraits
 import app.orchard.tv.ui.components.UhdCanvas
+import app.orchard.tv.ui.components.allowHardwareBitmaps
+import app.orchard.tv.ui.components.frozenDisplay
 import app.orchard.tv.BuildConfig
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.settings.AerialSettings
@@ -69,7 +72,7 @@ enum class ScreensaverMode(val key: String) {
  *
  * - Built-in: Aerial's own Mac-style pictures, drawn on the TV ([Gradients]).
  * - Daily: Bing's photo of the day (cn.bing.com, reachable from China without a proxy). The last
- *   eight are kept; "daily:latest" always follows the newest.
+ *   eight and the one selected by date are kept; "daily:latest" follows the newest.
  * - Photos: pictures uploaded from a phone through the setup page ([PhoneServer]). "photos:rotate"
  *   shows a different one of them each day (issue #27).
  * - Auto: the previous behaviour, light taken from the focused app's artwork.
@@ -112,6 +115,8 @@ object Wallpapers {
     private val io = Mutex()
     private val prefs by lazy { app.getSharedPreferences("wallpaper", Context.MODE_PRIVATE) }
     private val dailyDir by lazy { File(app.filesDir, "daily").apply { mkdirs() } }
+    /** Phone lock screen: Bing's 9:16 portrait cut of the daily photo, kept apart from the 16:9 TV file. */
+    private val lockPortraitDir by lazy { File(app.filesDir, "daily_portrait").apply { mkdirs() } }
     private val photoDir by lazy { File(app.filesDir, "photos").apply { mkdirs() } }
     private val liveFrame by lazy { File(app.filesDir, "live-frame.jpg") }
     private val videoFrame by lazy { File(app.filesDir, "video-frame.jpg") }
@@ -119,7 +124,10 @@ object Wallpapers {
     /** TV inputs that can play behind Home, by TvInputInfo id and name; set as Home lists inputs. */
     private var sources: List<Pair<String, String>> = emptyList()
     private val bakedDir by lazy { File(app.filesDir, "backdrop").apply { mkdirs() } }
-    private val thumbs = HashMap<String, Bitmap>()
+
+    /** A thumbnail is kept per wallpaper and size: the phone page asks for its screen's shape. */
+    private data class ThumbKey(val id: String, val w: Int, val h: Int)
+    private val thumbs = HashMap<ThumbKey, Bitmap>()
 
     var items by mutableStateOf<List<Wallpaper>>(emptyList()); private set
     var selectedId by mutableStateOf(LATEST_DAILY); private set
@@ -194,6 +202,9 @@ object Wallpapers {
 
     /** Goes up when a moving wallpaper's picture changes, so its card in Personalize is made again. */
     var pictureVersion by mutableIntStateOf(0); private set
+
+    /** Phone only: goes up after a daily refresh, so the lock screen can pick up a new Bing portrait. */
+    var dailyPortraitVersion by mutableIntStateOf(0); private set
 
     private var backdropJob: Job? = null
     private var started = false
@@ -298,6 +309,18 @@ object Wallpapers {
         GuardSetup.screensaverModeChanged(app)
     }
 
+    /**
+     * Phone only: the newest Bing daily photo's dedicated 9:16 portrait ([DailyLockPortrait]),
+     * once downloaded. Null while there is no daily or its portrait is not on hand; the TV's 16:9
+     * daily file is never used as a fallback. Call on the main thread.
+     */
+    fun lockPortrait(): DailyLockPortrait? {
+        if (!::app.isInitialized) return null
+        val date = resolve(LATEST_DAILY)?.id?.removePrefix("daily:") ?: return null
+        val file = File(lockPortraitDir, "$date.jpg")
+        return if (file.isFile && file.length() > 0L) DailyLockPortrait(date, file) else null
+    }
+
     /** The concrete wallpaper the selection points at today. */
     fun resolve(id: String = selectedId): Wallpaper? = when (id) {
         LATEST_DAILY -> items.firstOrNull { it.kind == WallpaperKind.Daily }
@@ -376,7 +399,12 @@ object Wallpapers {
         if (poster.exists()) return
         val part = File(poster.path + ".part")
         runCatching {
-            part.outputStream().use { Images.cover(frame, POSTER_W, POSTER_H).compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            val scaled = Images.cover(frame, POSTER_W, POSTER_H)
+            try {
+                part.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            } finally {
+                if (scaled !== frame) scaled.recycle()
+            }
             check(part.renameTo(poster))
         }.onFailure { part.delete(); Log.w(TAG, "could not keep a video's poster", it) }
     }
@@ -397,7 +425,7 @@ object Wallpapers {
             mmr.setDataSource(film.file.path)
             val frame = mmr.getFrameAtTime(0) ?: return null.also { DiagLog.i("video poster: no frame of ${film.id}") }
             keepPoster(film, frame)
-            Images.cover(frame, w, h)
+            Images.cover(frame, w, h).also { if (it !== frame) frame.recycle() }
         } catch (e: Exception) {
             DiagLog.i("video poster: ${film.id} not read (${e.javaClass.simpleName})")
             null
@@ -421,31 +449,45 @@ object Wallpapers {
             }
             DiagLog.i("video poster: ${film.id} read in the app (${frame.codec}, ${frame.readMs + frame.decodeMs + frame.convertMs} ms)")
             keepPoster(film, frame.bitmap)
-            Images.cover(frame.bitmap, w, h)
+            Images.cover(frame.bitmap, w, h).also { if (it !== frame.bitmap) frame.bitmap.recycle() }
         }.onFailure {
             keyFrameFailed += film.id
             DiagLog.i("video poster: ${film.id} not read in the app (${it.javaClass.simpleName} ${it.message.orEmpty().take(60)})")
         }.getOrNull()
     }
 
-    /** Drops the thumbnails (about 330 KB each); the picker makes them again when it opens. */
+    /** Drops the thumbnails; the pickers and the phone page make them again when they open. */
     fun trimMemory() = synchronized(thumbs) { thumbs.clear() }
 
-    /** A 16:9 thumbnail for pickers and the phone page. Call off the main thread. */
-    fun thumbnail(id: String): Bitmap? {
-        synchronized(thumbs) { thumbs[id] }?.let { return it }
+    /** A 16:9 thumbnail for the TV's pickers and a TV's phone page. Call off the main thread. */
+    fun thumbnail(id: String): Bitmap? = thumbnail(id, 384, 216)
+
+    /**
+     * A thumbnail of [id] at [w]×[h], cut or drawn as Home shows the wallpaper on this device:
+     * a picture is centre-cropped to the size, a built-in drawn into it. The phone's Personalize
+     * page asks for its screen's shape, so a portrait phone previews the part its Home shows.
+     * Call off the main thread.
+     */
+    fun thumbnail(id: String, w: Int, h: Int): Bitmap? {
+        val tw = w.coerceAtLeast(1)
+        val th = h.coerceAtLeast(1)
+        val key = ThumbKey(id, tw, th)
+        synchronized(thumbs) { thumbs[key] }?.let { return it }
         // A frame kept meanwhile (useLiveFrame) makes this one old: shown, not kept.
         val version = pictureVersion
         val wp = (if (id == LATEST_DAILY || id == ROTATE_PHOTOS) resolve(id) else items.firstOrNull { it.id == id }) ?: return null
         val b = when (wp.kind) {
-            WallpaperKind.Auto -> Gradients.render(Gradients.autoThumb, 384, 216)
+            WallpaperKind.Auto -> Gradients.render(Gradients.autoThumb, tw, th)
             // Not kept while no frame of the film can be had: the next look tries again (issue #1158).
-            WallpaperKind.Video -> videoPicture(id, 384, 216) ?: return Gradients.render(Gradients.presets.first(), 384, 216)
-            else -> picture(wp, 384, 216)
+            WallpaperKind.Video -> videoPicture(id, tw, th) ?: return Gradients.render(Gradients.presets.first(), tw, th)
+            else -> picture(wp, tw, th)
         }
-        if (b != null) synchronized(thumbs) { if (version == pictureVersion) thumbs[id] = b }
+        if (b != null) synchronized(thumbs) { if (version == pictureVersion) thumbs[key] = b }
         return b
     }
+
+    /** Drops every cached size of [id]. */
+    private fun dropThumb(id: String) = synchronized(thumbs) { thumbs.keys.removeAll { it.id == id } }
 
     private fun rebuildBackdrop() {
         backdropJob?.cancel()
@@ -471,7 +513,17 @@ object Wallpapers {
             }
             backdrop = bmp?.asImageBitmap()
             frosted = frost?.asImageBitmap()
-            if (key != null && bmp != null && frost != null) saveBaked(key, bmp, frost)
+            if (key != null && bmp != null && frost != null) {
+                saveBaked(key, bmp, frost)
+                if (backdrop?.asAndroidBitmap() === bmp) {
+                    val hw = withContext(Dispatchers.Default) { bmp.frozenDisplay(recycleOriginal = false) }
+                    if (backdrop?.asAndroidBitmap() === bmp && hw !== bmp) {
+                        backdrop = hw.asImageBitmap()
+                    } else if (hw !== bmp) {
+                        hw.recycle()
+                    }
+                }
+            }
         }
     }
 
@@ -507,9 +559,12 @@ object Wallpapers {
         if (selectedId == AUTO) return
         runCatching {
             val key = File(bakedDir, "key").takeIf { it.exists() }?.readText() ?: return
-            val home = BitmapFactory.decodeFile(File(bakedDir, "home.jpg").path) ?: return
+            val opts = if (allowHardwareBitmaps && Build.VERSION.SDK_INT >= 26) {
+                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE; inMutable = false }
+            } else null
+            val home = BitmapFactory.decodeFile(File(bakedDir, "home.jpg").path, opts) ?: return
             val frost = BitmapFactory.decodeFile(File(bakedDir, "frost.png").path) ?: return
-            if (home.width != screenW || home.height != screenH) return
+            if (home.width != screenW || home.height != screenH) { home.recycle(); frost.recycle(); return }
             backdrop = home.asImageBitmap()
             frosted = frost.asImageBitmap()
             bakedKey = key
@@ -589,7 +644,8 @@ object Wallpapers {
         val key = if (video) "video" else "live"
         prefs.edit { putString("${key}_film", film).putLong("${key}_at", atMs).remove("${key}_left_film").remove("${key}_left_at") }
         // The frame is both the film's own card and the card that plays them all in turn (useLiveFrame).
-        synchronized(thumbs) { thumbs.remove(id); if (video) { thumbs.remove(VIDEOS); thumbs.remove(VIDEO_PREFIX + film) } }
+        dropThumb(id)
+        if (video) { dropThumb(VIDEOS); dropThumb(VIDEO_PREFIX + film) }
         backdrop = prepared.frame.asImageBitmap()
         frosted = prepared.frost.asImageBitmap()
         pictureVersion++
@@ -631,7 +687,8 @@ object Wallpapers {
         // The film's own card keeps a picture when another film is chosen.
         if (isVideo(id)) withContext(Dispatchers.IO) { videoFilms(VIDEOS).firstOrNull { it.id == film }?.let { keepPoster(it, frame) } }
         // The frame is both the film's own card and the card that plays them all in turn.
-        synchronized(thumbs) { thumbs.remove(id); if (isVideo(id)) { thumbs.remove(VIDEOS); thumbs.remove(VIDEO_PREFIX + film) } }
+        dropThumb(id)
+        if (isVideo(id)) { dropThumb(VIDEOS); dropThumb(VIDEO_PREFIX + film) }
         backdrop = bmp.asImageBitmap()
         frosted = frost.asImageBitmap()
         pictureVersion++
@@ -716,7 +773,7 @@ object Wallpapers {
 
     /** The owner's videos changed (sent or deleted from the phone): their cards come or go. */
     fun videosChanged() {
-        synchronized(thumbs) { thumbs.keys.removeAll { isVideo(it) } }
+        synchronized(thumbs) { thumbs.keys.removeAll { isVideo(it.id) } }
         rebuildList()
         // The film the frame was taken from gone: so is the frame.
         val spot = prefs.getString("video_film", null)
@@ -775,7 +832,13 @@ object Wallpapers {
         filmFrost = withContext(Dispatchers.Default) {
             val src = start.asAndroidBitmap()
             val quarter = Bitmap.createScaledBitmap(src, src.width / 4, src.height / 4, true)
-            Images.frost(Bitmap.createScaledBitmap(quarter, 16, 9, true))
+            val tiny = Bitmap.createScaledBitmap(quarter, 16, 9, true)
+            if (quarter !== src) quarter.recycle()
+            try {
+                Images.frost(tiny)
+            } finally {
+                if (tiny !== src) tiny.recycle()
+            }
         }.asImageBitmap()
     }
 
@@ -853,6 +916,59 @@ object Wallpapers {
         }.filter { File(dailyDir, it.first + ".jpg").exists() }
     }.getOrDefault(emptyList())
 
+    /** One downloaded Bing photo, as the child-mode library reads it. Read-only; the parent owns it. */
+    internal data class DailyPhoto(
+        val date: String,
+        val title: String,
+        val caption: String,
+        val start: String,
+        val file: File,
+    )
+
+    /** What [dailyPhotos] found: no index yet (fresh install), a readable list, or a broken index. */
+    internal sealed class DailyPhotoResult {
+        data class Ok(val photos: List<DailyPhoto>) : DailyPhotoResult()
+        data object NoIndex : DailyPhotoResult()
+        data class Error(val cause: Throwable) : DailyPhotoResult()
+    }
+
+    /** Whether [init] has run; the child-mode library only reads the daily cache once it has. */
+    internal fun isReady(): Boolean = ::app.isInitialized
+
+    /**
+     * The downloaded Bing photos with their metadata, for the child-mode library's local mirror.
+     *
+     * This is deliberately a read-only integration point: it never refreshes, writes or changes
+     * the parent selection. The parent mode keeps this cache refreshed daily; the child mode
+     * copies and normalises what is already here, so child playback never needs the network.
+     */
+    internal fun dailyPhotos(): DailyPhotoResult {
+        if (!::app.isInitialized) return DailyPhotoResult.NoIndex
+        val indexFile = File(dailyDir, "index.json")
+        if (!indexFile.isFile) return DailyPhotoResult.NoIndex
+        return try {
+            val arr = JSONArray(indexFile.readText())
+            val photos = (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                val date = o.optString("date").trim()
+                if (!date.matches(Regex("[0-9]{8}"))) return@mapNotNull null
+                val file = File(dailyDir, "$date.jpg")
+                if (!file.isFile || file.length() <= 0L) return@mapNotNull null
+                DailyPhoto(
+                    date = date,
+                    title = o.optString("title"),
+                    caption = o.optString("caption"),
+                    start = o.optString("start"),
+                    file = file,
+                )
+            }
+            DailyPhotoResult.Ok(photos)
+        } catch (error: Exception) {
+            Log.w(TAG, "the daily photo index could not be read", error)
+            DailyPhotoResult.Error(error)
+        }
+    }
+
     private var lastDailyRefresh = 0L
     private var dailyFailed = false
 
@@ -928,6 +1044,26 @@ object Wallpapers {
                         val bytes = get("https://cn.bing.com" + path)
                         file.writeBytes(bytes)
                     }
+                    if (ProductTraits.isPhone && i == 0) {
+                        // The phone lock screen takes Bing's own 9:16 portrait cut of the newest
+                        // photo (1080x1920), not a crop of the 16:9 daily file Home uses.
+                        val portrait = File(lockPortraitDir, "$date.jpg")
+                        if (!portrait.isFile || portrait.length() <= 0L) {
+                            runCatching {
+                                val bytes = get(bingLockPortraitUrl(img.getString("urlbase")))
+                                require(bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) {
+                                    "Bing lock portrait response is not a JPEG"
+                                }
+                                val part = File(portrait.path + ".part")
+                                try {
+                                    part.writeBytes(bytes)
+                                    check(part.renameTo(portrait)) { "could not store the lock portrait" }
+                                } finally {
+                                    if (part.exists()) part.delete()
+                                }
+                            }.onFailure { Log.w(TAG, "lock portrait unavailable for $date", it) }
+                        }
+                    }
                     val copyright = img.optString("copyright")
                     val title = img.optString("title").ifBlank { copyright.substringBefore(" (").ifBlank { date } }
                     index.put(
@@ -935,16 +1071,20 @@ object Wallpapers {
                             .put("start", img.optString("fullstartdate")),
                     )
                 }
-                File(dailyDir, "index.json").writeText(index.toString())
-                // Keep only what Bing still lists.
-                val keep = (0 until index.length()).map { index.getJSONObject(it).getString("date") + ".jpg" }.toSet()
-                dailyDir.listFiles { f -> f.extension == "jpg" && f.name !in keep }?.forEach { it.delete() }
+                val selected = if (before == market) prefs.getString("selected", null) else null
+                writeDailyIndex(dailyDir, index, selected)
+                if (ProductTraits.isPhone) {
+                    // Keep only portraits of dates the daily index still carries; drop stale parts.
+                    val keep = (0 until index.length()).map { index.getJSONObject(it).getString("date") + ".jpg" }.toSet()
+                    lockPortraitDir.listFiles { f -> f.name !in keep }?.forEach { it.delete() }
+                }
                 true
             }.onFailure { Log.w(TAG, "daily photos unavailable", it) }.isSuccess.also { dailyFailed = !it }
         }
         retryDailyLater()
+        if (ProductTraits.isPhone) dailyPortraitVersion++
         if (added) {
-            synchronized(thumbs) { thumbs.remove(LATEST_DAILY) }
+            dropThumb(LATEST_DAILY)
             rebuildList()
             if (selectedId.startsWith("daily:")) rebuildBackdrop()
         }
@@ -954,14 +1094,34 @@ object Wallpapers {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 20_000
-        return c.inputStream.use { it.readBytes() }.also { c.disconnect() }
+        return try {
+            c.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_DAILY_BYTES) error("wallpaper response too large")
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        } finally {
+            c.disconnect()
+        }
     }
+
+    private const val MAX_DAILY_BYTES = 16 * 1024 * 1024
+    private const val MIN_PHOTO_FREE_BYTES = 256L * 1024 * 1024
 
     // ---- uploads ----
 
     /** Stores an uploaded picture, halved until its longer side is under 5120 px, and returns its id. */
     suspend fun addPhoto(input: InputStream): String? = io.withLock {
         val id = withContext(Dispatchers.IO) {
+            if (photoDir.usableSpace < MIN_PHOTO_FREE_BYTES) return@withContext null
             val tmp = File.createTempFile("upload", ".bin", app.cacheDir)
             try {
                 tmp.outputStream().use { input.copyTo(it) }
@@ -978,16 +1138,17 @@ object Wallpapers {
                 while (longest / (sample * 2) >= 2560) sample *= 2
                 val decoded = BitmapFactory.decodeFile(tmp.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@withContext null
                 val bmp = Images.upright(decoded, orientation)
-                val name = System.currentTimeMillis().toString(36)
-                File(photoDir, "$name.jpg").outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                bmp.recycle()
-                "photo:$name"
+                try {
+                    storePhoto(photoDir, tmp) { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                } finally {
+                    bmp.recycle()
+                }
             } finally {
                 tmp.delete()
             }
         }
         if (id != null) {
-            synchronized(thumbs) { thumbs.remove(ROTATE_PHOTOS) }
+            dropThumb(ROTATE_PHOTOS)
             rebuildList()
             select(id)
         }
@@ -999,7 +1160,8 @@ object Wallpapers {
         // would otherwise reach other files (#57).
         val photo = items.firstOrNull { it.id == id && it.kind == WallpaperKind.Photo } ?: return
         fileFor(photo)?.delete()
-        synchronized(thumbs) { thumbs.remove(id); thumbs.remove(ROTATE_PHOTOS) }
+        dropThumb(id)
+        dropThumb(ROTATE_PHOTOS)
         rebuildList()
         if (selectedId == id) select(LATEST_DAILY)
         else if (selectedId == ROTATE_PHOTOS) rebuildBackdrop()

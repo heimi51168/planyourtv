@@ -57,7 +57,7 @@ object QuizSeedBank {
      * bundles the asset (dictation derives from it); only the phone imports the
      * read-aloud rows.
      */
-    const val READ_ALOUD_SEED_VERSION = 2
+    const val READ_ALOUD_SEED_VERSION = 4
     /**
      * Dictation rows are derived from [READ_ALOUD_ASSET] at import time; there
      * is no second asset. Bump this when the derivation itself changes. The
