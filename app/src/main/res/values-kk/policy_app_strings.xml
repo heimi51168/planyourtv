@@ -81,6 +81,7 @@
     <string name="policy_quiz_difficulty_medium">Орташа</string>
     <string name="policy_quiz_difficulty_hard">Қиын</string>
     <string name="policy_quiz_bank_qr_hint">Ата-ана: сұрақ қосу үшін кодты сканерлеңіз</string>
+    <string name="policy_quiz_parent_qr_hidden">Ата-ана орталығының QR коды жүйелік параметрлерде өшірілген</string>
     <string name="policy_quiz_bank_empty_title">Ата-анадан сұрақ қосуды сұраңыз</string>
     <string name="policy_quiz_bank_empty_body">Жергілікті банкте дайын сұрақ жоқ. Кодты сканерлеп, телефон бетінде сұрақ жасаңыз.</string>
     <string name="policy_quiz_bank_blocked_title">Викторина-сынақ баптауларын қайта сақтау қажет</string>

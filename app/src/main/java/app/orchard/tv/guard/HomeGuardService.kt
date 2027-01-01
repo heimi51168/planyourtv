@@ -184,7 +184,10 @@ class HomeGuardService : AccessibilityService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    /** A qsCoverSync is already queued; later events must not push it back (coalescing). */
+    private var qsCoverSyncPending = false
     private val qsCoverSync = Runnable {
+        qsCoverSyncPending = false
         syncPhoneOverlays()
         enforcePhoneBlockedWindows()
     }
@@ -2245,6 +2248,7 @@ class HomeGuardService : AccessibilityService() {
         PhoneHomeShow.detach()
         handler.removeCallbacks(qsCoverPoll)
         handler.removeCallbacks(qsCoverSync)
+        qsCoverSyncPending = false
         lockWatchJob?.cancel()
         lockWatchJob = null
         PolicyCountdownOverlay.detach()
@@ -2294,6 +2298,7 @@ class HomeGuardService : AccessibilityService() {
         PhoneHomeShow.detach()
         handler.removeCallbacks(qsCoverPoll)
         handler.removeCallbacks(qsCoverSync)
+        qsCoverSyncPending = false
         stopVendorOverview()
         lockWatchJob?.cancel()
         lockWatchJob = null
@@ -2312,6 +2317,7 @@ class HomeGuardService : AccessibilityService() {
         PhoneHomeShow.detach()
         handler.removeCallbacks(qsCoverPoll)
         handler.removeCallbacks(qsCoverSync)
+        qsCoverSyncPending = false
         // PHONE-SEAM: onInterrupt is not an unbind. Keep the phone overlay poll running so the
         // child top strip (and navigation cover) are attached again right away instead of
         // staying gone until the accessibility service is rebound.
@@ -3014,8 +3020,10 @@ class HomeGuardService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         sawEvent = true
-        if (ProductTraits.isPhone) {
-            handler.removeCallbacks(qsCoverSync)
+        if (ProductTraits.isPhone && !qsCoverSyncPending) {
+            // Coalesce: a dense event stream (typeWindowsChanged during PiP / freeform motion)
+            // must not keep resetting the 100 ms timer and starve the sweep.
+            qsCoverSyncPending = true
             handler.postDelayed(qsCoverSync, 100L)
         }
         if (!sawScreenEvent && isScreenEvent(event)) {

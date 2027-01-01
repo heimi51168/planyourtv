@@ -51,10 +51,10 @@
     <string name="cc_status_debugging_on">Увімк.</string>
     <string name="cc_status_debugging_last_step_title">Спочатку виконайте інші обов’язкові пункти</string>
     <string name="cc_status_debugging_last_step_message">Спочатку ввімкніть інші обов’язкові пункти й лише потім вимикайте налагодження USB. Інакше комп’ютери та ШІ-помічники більше не зможуть налаштувати пристрій через ADB.</string>
-    <string name="cc_status_debugging_last_hint">Вимикайте останнім, коли всі інші обов’язкові пункти ввімкнено. Після цього комп’ютери та ШІ-помічники не зможуть підключитися через ADB.</string>
+    <string name="cc_status_debugging_last_hint">Вимикайте останнім, коли всі інші обов’язкові пункти виконано. Після цього комп’ютери та ШІ-помічники не зможуть підключитися через ADB.</string>
     <string name="cc_enter_child_mode">Увійти в дитячий режим</string>
-    <string name="cc_status_hint">Якщо пункт вимкнено, PlanYourTV може не повернутися після сну або перезапуску. Виберіть пункт, щоб відкрити налаштування.</string>
-    <string name="cc_status_summary_ok">Усі обов’язкові пункти увімкнено</string>
+    <string name="cc_status_hint">Незавершені пункти можуть вплинути на захист або повернення PlanYourTV після сну чи перезапуску. Виберіть пункт, щоб переглянути або змінити налаштування.</string>
+    <string name="cc_status_summary_ok">Усі обов’язкові пункти готові</string>
     <string name="cc_status_summary_recommendation">1 наполегливо рекомендований пункт</string>
     <string name="cc_status_summary_issue">Потребують уваги: %1$d</string>
     <string name="cc_status_summary_unknown">Деякі стани недоступні</string>

@@ -8,6 +8,7 @@ import app.orchard.tv.policy.FamilyAvatarStore
 import app.orchard.tv.policy.MemberSwitchAuth
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyProduct
+import app.orchard.tv.policy.ParentQrSettings
 import app.orchard.tv.policy.SourceEntrySettings
 import app.orchard.tv.policy.SwitchProtectionSettings
 import app.orchard.tv.policy.SystemEntrySettings
@@ -213,6 +214,11 @@ class TvWebHost : WebHost {
 
     override suspend fun setQuizEntryVisible(visible: Boolean) =
         QuizSettings.setLockEntryVisible(visible)
+
+    override fun parentQrVisible(): Boolean = ParentQrSettings.isVisible()
+
+    override fun setParentQrVisible(visible: Boolean): Boolean =
+        ParentQrSettings.setVisible(visible)
 
     override fun switchProtection(): SwitchProtection = SwitchProtectionSettings.current()
 

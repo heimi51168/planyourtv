@@ -2518,7 +2518,8 @@ object QuizWebAdmin {
 
     /**
      * Speech is independent of the AI provider form. Bing needs no key and is
-     * the default for local quizzes, so this endpoint does not require an AI
+     * the TV default for local quizzes (the phone shell defaults to its system
+     * engine when one is installed), so this endpoint does not require an AI
      * provider. The local source stays explicit: a save never falls back to a
      * different provider when the chosen one is unavailable. Saving Bing marks
      * the one-time Bing notice as seen, because the page shows the same data

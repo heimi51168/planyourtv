@@ -72,7 +72,7 @@ fun LockDesktopFilm(cover: Animatable<Float, *>) {
  * [policyDefault] replaces the Home wallpaper with the child default picture (the V30 behavior),
  * while keeping the same plate, frost and veil; [cover] then belongs to a policy film.
  * [policyImage]/[policyFrosted] carry the child role's selected picture (or video poster); when
- * they are null the bundled default is drawn instead.
+ * they are null the default wallpaper is drawn instead.
  */
 @Composable
 fun LockDesktopBackdrop(

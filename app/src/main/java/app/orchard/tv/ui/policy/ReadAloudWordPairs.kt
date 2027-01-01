@@ -43,6 +43,13 @@ internal fun ReadAloudWordPairs(
     wordPhonetics: List<String>,
     modifier: Modifier = Modifier,
     wordColor: Color = Palette.Label,
+    // The read-aloud question card centers its prompt on every phone/tablet
+    // orientation; the feedback page keeps the shipped start-aligned block.
+    center: Boolean = false,
+    // A centered phone prompt fills the card like a flashcard; the feedback
+    // page keeps the original width ladder. A tablet already fits its own
+    // sizing branch.
+    fillPhone: Boolean = false,
 ) {
     val words = remember(prompt) {
         prompt.trim().split(WHITESPACE).filter { it.isNotEmpty() }
@@ -62,27 +69,27 @@ internal fun ReadAloudWordPairs(
         // short phrase past the phone ladder; sentences keep the ladder
         // unchanged (2026-12-10 user rule).
         val isPad = ProductTraits.isPhone && phoneIsTablet()
-        val widestWordWidthPerSp = remember(words, measurer, density) {
-            if (words.isEmpty()) {
-                0f
-            } else {
-                words.maxOf { word ->
-                    measurer.measure(
-                        AnnotatedString(word),
-                        style = Type.Headline.copy(fontSize = 100.sp),
-                        softWrap = false,
-                        maxLines = 1,
-                    ).size.width / density.density / 100f
-                }
+        val wordWidthsPerSp = remember(words, measurer, density) {
+            words.map { word ->
+                measurer.measure(
+                    AnnotatedString(word),
+                    style = Type.Headline.copy(fontSize = 100.sp),
+                    softWrap = false,
+                    maxLines = 1,
+                ).size.width / density.density / 100f
             }
         }
+        val widestWordWidthPerSp = wordWidthsPerSp.maxOrNull() ?: 0f
+        val lineWidthPerSp = wordWidthsPerSp.sum()
         val wordSize = readAloudWordSizeSp(
             wordCount = words.size,
             isPad = isPad,
             maxWidthDp = maxWidth.value,
             widestWordWidthPerSp = widestWordWidthPerSp,
+            fillPhone = fillPhone,
+            lineWidthPerSp = lineWidthPerSp,
         ).sp
-        val hintSize = (wordSize.value * 0.56f).coerceIn(18f, 28f).sp
+        val hintSize = (wordSize.value * 0.60f).coerceIn(20f, 36f).sp
         val wordStyle = Type.Headline.copy(fontSize = wordSize, color = wordColor)
         val hintStyle = Type.Body.copy(
             fontSize = hintSize,
@@ -90,11 +97,23 @@ internal fun ReadAloudWordPairs(
         )
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = if (center) {
+                Arrangement.spacedBy(PairGapDp.dp, Alignment.CenterHorizontally)
+            } else {
+                Arrangement.spacedBy(PairGapDp.dp)
+            },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             words.forEachIndexed { index, word ->
-                Column(horizontalAlignment = Alignment.Start) {
+                // In the centered prompt each pair centers its reading under
+                // the word; the feedback block keeps the shipped left edge.
+                Column(
+                    horizontalAlignment = if (center) {
+                        Alignment.CenterHorizontally
+                    } else {
+                        Alignment.Start
+                    },
+                ) {
                     BasicText(
                         word,
                         style = wordStyle,
@@ -118,6 +137,15 @@ internal fun ReadAloudWordPairs(
 
 private val WHITESPACE = Regex("\\s+")
 
+/** Gap between prompt word pairs; shared by the FlowRow and the phone fit. */
+private const val PairGapDp = 18f
+
+/** A centered phone prompt grows a single word or short phrase like a flashcard. */
+private const val PhoneWordMaxSp = 72f
+private const val PhonePhraseMaxSp = 52f
+private const val PhoneMinSp = 24f
+private const val PhoneWidthSafety = 0.96f
+
 /** A tablet's read-aloud ceilings: a single word may grow past the phone ladder. */
 private const val PadWordMaxSp = 120f
 private const val PadPhraseMaxSp = 96f
@@ -138,6 +166,8 @@ internal fun readAloudWordSizeSp(
     isPad: Boolean,
     maxWidthDp: Float,
     widestWordWidthPerSp: Float,
+    fillPhone: Boolean = false,
+    lineWidthPerSp: Float = 0f,
 ): Float {
     val base = when {
         maxWidthDp >= 1000f -> 56f
@@ -145,14 +175,25 @@ internal fun readAloudWordSizeSp(
         maxWidthDp >= 560f -> 40f
         else -> 32f
     }
-    if (!isPad || wordCount > PadPhraseWordLimit) return base
-    val cap = if (wordCount == 1) PadWordMaxSp else PadPhraseMaxSp
-    val fitted = if (maxWidthDp > 0f && widestWordWidthPerSp > 0f) {
-        maxWidthDp * PadWidthSafety / widestWordWidthPerSp
-    } else {
-        cap
+    if (isPad) {
+        if (wordCount > PadPhraseWordLimit) return base
+        val cap = if (wordCount == 1) PadWordMaxSp else PadPhraseMaxSp
+        val fitted = if (maxWidthDp > 0f && widestWordWidthPerSp > 0f) {
+            maxWidthDp * PadWidthSafety / widestWordWidthPerSp
+        } else {
+            cap
+        }
+        // A pathological long word may need to go below the readable floor; it
+        // must still fit rather than spill out of the card.
+        return if (fitted >= PadMinSp) minOf(fitted, cap) else fitted
     }
-    // A pathological long word may need to go below the readable floor; it
-    // must still fit rather than spill out of the card.
-    return if (fitted >= PadMinSp) minOf(fitted, cap) else fitted
+    if (!fillPhone || wordCount > PadPhraseWordLimit) return base
+    // Phone portrait: a single word or short phrase is a flashcard, sized so
+    // the whole phrase sits on one line inside the card, capped for the
+    // content kind. Sentences keep the width ladder above.
+    val cap = if (wordCount == 1) PhoneWordMaxSp else PhonePhraseMaxSp
+    val widthPerSp = if (wordCount == 1) widestWordWidthPerSp else lineWidthPerSp
+    if (maxWidthDp <= 0f || widthPerSp <= 0f) return cap
+    val fitted = (maxWidthDp * PhoneWidthSafety - PairGapDp * (wordCount - 1)) / widthPerSp
+    return if (fitted >= PhoneMinSp) minOf(fitted, cap) else fitted
 }

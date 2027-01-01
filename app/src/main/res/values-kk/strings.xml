@@ -51,10 +51,10 @@
     <string name="cc_status_debugging_on">Қосулы</string>
     <string name="cc_status_debugging_last_step_title">Алдымен басқа міндетті тармақтарды орындаңыз</string>
     <string name="cc_status_debugging_last_step_message">Алдымен қалған міндетті тармақтарды қосып, USB жөндеуді соңында өшіріңіз. Әйтпесе компьютерлер мен AI көмекшілер құрылғыны ADB арқылы реттей алмайды.</string>
-    <string name="cc_status_debugging_last_hint">Басқа міндетті тармақтардың бәрі қосылғаннан кейін соңында өшіріңіз. Өшіргеннен кейін компьютерлер мен AI көмекшілер ADB арқылы қосыла алмайды.</string>
+    <string name="cc_status_debugging_last_hint">Басқа міндетті тармақтардың бәрі орындалғаннан кейін соңында өшіріңіз. Өшіргеннен кейін компьютерлер мен AI көмекшілер ADB арқылы қосыла алмайды.</string>
     <string name="cc_enter_child_mode">Бала режиміне кіру</string>
-    <string name="cc_status_hint">Пункт қосылмаса, PlanYourTV күту режимінен немесе қайта іске қосқаннан кейін қайтпауы мүмкін. Параметрді ашу үшін жолды таңдаңыз.</string>
-    <string name="cc_status_summary_ok">Барлық міндетті пункттер қосылған</string>
+    <string name="cc_status_hint">Аяқталмаған тармақтар қорғанысқа немесе PlanYourTV күту режимінен не қайта іске қосқаннан кейін қайтуына әсер етуі мүмкін. Көру немесе өзгерту үшін жолды таңдаңыз.</string>
+    <string name="cc_status_summary_ok">Барлық міндетті пункттер дайын</string>
     <string name="cc_status_summary_recommendation">1 қатты ұсынылатын элемент</string>
     <string name="cc_status_summary_issue">Назар аударуды қажет ететін пункттер: %1$d</string>
     <string name="cc_status_summary_unknown">Кейбір күйлерді оқу мүмкін емес</string>

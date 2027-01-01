@@ -71,6 +71,11 @@
         <intent>
             <action android:name="coocaa.intent.action.SOURCE_DIALOG" />
         </intent>
+        <!-- BuiltinTtsClient.engineInstalled queries TTS services: the phone shell defaults local
+             quiz speech to its system engine, so Android 11+ package visibility must expose them. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <!-- largeHeap: up to Android 7 bitmaps live on the Java heap, and LeTV X3-55 Pro (Android 5.0.1)

@@ -239,6 +239,7 @@ internal fun PhoneGuardStatusPage(vm: HomeViewModel, onBack: () -> Unit) {
     var uninstallBusy by remember { mutableStateOf(false) }
     var debugPrompt by remember { mutableStateOf<PhoneDebugPrompt?>(null) }
     var debugBusy by remember { mutableStateOf(false) }
+    var autoDebugPromptShown by remember { mutableStateOf(false) }
     val vendorLoaded = vendor as? PhoneVendorState.Loaded
     val routes = vendorLoaded?.routes.orEmpty()
     val routeManuals = vendorLoaded?.routeManuals.orEmpty()
@@ -260,6 +261,19 @@ internal fun PhoneGuardStatusPage(vm: HomeViewModel, onBack: () -> Unit) {
         installAllowed = installAllowed,
         micGranted = micGranted,
     )
+    val shouldAutoPromptDebugClose = GuardStatusEvaluator.shouldAutoPromptDebugClose(
+        otherRequiredReady = otherRequiredReady,
+        debuggingClosed = usbDebuggingClosed,
+        checking = vm.guardHealthChecking,
+        repairing = vm.guardHealthRepairing,
+        busy = debugBusy || refreshing,
+    )
+    LaunchedEffect(shouldAutoPromptDebugClose) {
+        if (shouldAutoPromptDebugClose && !autoDebugPromptShown) {
+            autoDebugPromptShown = true
+            if (debugPrompt == null) debugPrompt = PhoneDebugPrompt.CONFIRM_CLOSE
+        }
+    }
 
     val requestUninstall: () -> Unit = request@{
         if (uninstallBusy) return@request

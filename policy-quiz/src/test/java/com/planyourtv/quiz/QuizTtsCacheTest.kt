@@ -64,6 +64,16 @@ class QuizTtsCacheTest {
             QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "3", letters = "B")),
             QuizTtsCache.keyFor(QuizTtsCache.Part("answerText", "4", letters = "B")),
         )
+        // Shuffled option clips key on the display letter too, so a reshuffle
+        // never replays a clip that announced another letter.
+        assertNotEquals(
+            QuizTtsCache.keyFor("option2", "5"),
+            QuizTtsCache.keyFor(QuizTtsCache.Part("option2", "5", letters = "A")),
+        )
+        assertNotEquals(
+            QuizTtsCache.keyFor(QuizTtsCache.Part("option2", "5", letters = "A")),
+            QuizTtsCache.keyFor(QuizTtsCache.Part("option2", "5", letters = "C")),
+        )
     }
 
     @Test

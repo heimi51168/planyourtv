@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
@@ -74,6 +75,8 @@ import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.system.SystemProbe
 import app.orchard.tv.ui.components.DangerPill
 import app.orchard.tv.ui.components.Pressable
+import app.orchard.tv.ui.components.dialogDpadFocus
+import app.orchard.tv.ui.components.dialogInitialFocus
 import app.orchard.tv.ui.components.isSelect
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.components.smoothBackground
@@ -130,6 +133,7 @@ internal fun GuardStatusTvScreen(vm: HomeViewModel, onBack: () -> Unit) {
     var uninstallBusy by remember { mutableStateOf(false) }
     var debugPrompt by remember { mutableStateOf<StatusDebugPrompt?>(null) }
     var debugBusy by remember { mutableStateOf(false) }
+    var autoDebugPromptShown by remember { mutableStateOf(false) }
     val statusSummary = GuardStatusEvaluator.evaluate(
         phone = false,
         health = health,
@@ -141,6 +145,13 @@ internal fun GuardStatusTvScreen(vm: HomeViewModel, onBack: () -> Unit) {
         phone = false,
         health = health,
     )
+    val shouldAutoPromptDebugClose = GuardStatusEvaluator.shouldAutoPromptDebugClose(
+        otherRequiredReady = otherRequiredReady,
+        debuggingClosed = debuggingClosed,
+        checking = checking,
+        repairing = vm.guardHealthRepairing,
+        busy = debugBusy,
+    )
 
     val recheck = {
         refreshTick += 1
@@ -149,6 +160,12 @@ internal fun GuardStatusTvScreen(vm: HomeViewModel, onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { vm.refreshGuardHealth() }
+    LaunchedEffect(shouldAutoPromptDebugClose) {
+        if (shouldAutoPromptDebugClose && !autoDebugPromptShown) {
+            autoDebugPromptShown = true
+            if (debugPrompt == null) debugPrompt = StatusDebugPrompt.CONFIRM_CLOSE
+        }
+    }
     LaunchedEffect(Unit) {
         val url = withContext(Dispatchers.IO) { PhoneServer.start(context) }?.let { "${it}setup" }
         qr = url?.let { withContext(Dispatchers.Default) { PhoneServer.qr(it).asImageBitmap() } }
@@ -590,6 +607,7 @@ internal fun GuardStatusTvScreen(vm: HomeViewModel, onBack: () -> Unit) {
                 cancel = stringResource(R.string.uninstall_cancel),
                 onConfirm = closeDebugging,
                 onDismiss = { debugPrompt = null },
+                initialFocusOnConfirm = true,
             )
             StatusDebugPrompt.FINISH_FIRST -> StatusUninstallDialog(
                 title = stringResource(R.string.cc_status_debugging_last_step_title),
@@ -1013,14 +1031,30 @@ private fun StatusUninstallDialog(
     cancel: String?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    initialFocusOnConfirm: Boolean = false,
 ) {
     val firstFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { firstFocus.requestFocus() }
+    val initialFocus = if (cancel != null && initialFocusOnConfirm) confirmFocus else firstFocus
+    val rightFocus = if (cancel != null) confirmFocus else firstFocus
+    var selected by remember(title, cancel, initialFocusOnConfirm) {
+        mutableStateOf(if (cancel == null || initialFocusOnConfirm) 1 else 0)
+    }
+    var userMovedFocus by remember { mutableStateOf(false) }
+    val dpadFocus: (KeyEvent) -> Boolean = remember(cancel != null) {
+        val move = dialogDpadFocus(firstFocus, rightFocus)
+        val handler: (KeyEvent) -> Boolean = { event ->
+            userMovedFocus = true
+            move(event)
+        }
+        handler
     }
     Dialog(onDismissRequest = onDismiss) {
+        dialogInitialFocus(
+            requester = initialFocus,
+            dialogKey = title,
+            shouldStop = { userMovedFocus },
+        )
         Column(
             Modifier
                 .widthIn(max = 560.dp)
@@ -1042,12 +1076,18 @@ private fun StatusUninstallDialog(
                         onClick = onDismiss,
                         focusRequester = firstFocus,
                         destructive = false,
+                        onKey = dpadFocus,
+                        highlighted = selected == 0,
+                        onFocused = { if (it) selected = 0 },
                     )
                     StatusDialogButton(
                         label = confirm,
                         onClick = onConfirm,
                         focusRequester = confirmFocus,
                         destructive = true,
+                        onKey = dpadFocus,
+                        highlighted = selected == 1,
+                        onFocused = { if (it) selected = 1 },
                     )
                 } else {
                     StatusDialogButton(
@@ -1055,6 +1095,8 @@ private fun StatusUninstallDialog(
                         onClick = onConfirm,
                         focusRequester = firstFocus,
                         destructive = false,
+                        onKey = dpadFocus,
+                        highlighted = true,
                     )
                 }
             }
@@ -1068,20 +1110,26 @@ private fun StatusDialogButton(
     onClick: () -> Unit,
     focusRequester: FocusRequester,
     destructive: Boolean,
+    onKey: ((KeyEvent) -> Boolean)? = null,
+    highlighted: Boolean = false,
+    onFocused: ((Boolean) -> Unit)? = null,
 ) {
     Pressable(
         onClick = onClick,
         focusRequester = focusRequester,
         focusedScale = 1.04f,
+        onKey = onKey,
+        onFocused = onFocused,
         label = label,
     ) { press ->
+        val lit = highlighted || press.focused
         val background by animateColorAsState(
-            if (press.focused) Palette.Focus else Palette.Fill,
+            if (lit) Palette.Focus else Palette.Fill,
             tween(120),
             label = "status-dialog-button",
         )
         val foreground = when {
-            press.focused -> if (destructive) Color(0xFFD70015) else Palette.OnFocus
+            lit -> if (destructive) Color(0xFFD70015) else Palette.OnFocus
             destructive -> Palette.Red
             else -> Palette.Label
         }

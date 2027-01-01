@@ -14,6 +14,7 @@ import com.planyourtv.quiz.QuizHostHolder
 class TestingApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        TvQuizHost.install(this)
         QuizHostHolder.install(TvQuizHost)
     }
 }

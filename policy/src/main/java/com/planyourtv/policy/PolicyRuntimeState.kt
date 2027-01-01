@@ -65,13 +65,20 @@ enum class SessionPauseReason { SCREEN_OFF, UNLIMITED_APP }
  */
 enum class PolicySessionOrigin { LOCAL, GRANT, REMOTE }
 
-/** Result of one settled session, kept for crash idempotency and END replay. */
+/**
+ * Result of one settled session, kept for crash idempotency and END replay.
+ *
+ * [charged] is true when [consumedSeconds] has already been added to the day ledger with the
+ * whole-minute rounding rule; snapshots written before that rule carry false and are upgraded
+ * once at load (2026-12-31).
+ */
 data class SettledSessionSnapshot(
     val consumedSeconds: Long,
     val endedAtEpochMs: Long,
     val reason: PolicyEndReason,
     val usageDate: String,
     val remoteRecordId: Int = 0,
+    val charged: Boolean = false,
 )
 
 /** An admitted remote grant that is waiting for the child to confirm it on the TV. */

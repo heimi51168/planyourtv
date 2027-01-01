@@ -378,6 +378,12 @@ object ParentWebAdmin {
                         session,
                         sensitiveScope = userEditSensitiveScope(),
                     ) { ParentCenterActions.setSystemEntries(it) }
+                session.method == Method.POST && path == "/api/parent/parent-qr" ->
+                    write(
+                        context,
+                        session,
+                        sensitiveScope = userEditSensitiveScope(),
+                    ) { ParentCenterActions.setParentQrVisible(it) }
                 // The old switch deleted an unstarted challenge; a cached page must not
                 // reach that behavior through a deprecated route.
                 session.method == Method.POST && path == "/api/parent/quiz" ->

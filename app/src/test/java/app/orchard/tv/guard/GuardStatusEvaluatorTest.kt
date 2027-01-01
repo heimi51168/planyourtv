@@ -249,4 +249,53 @@ class GuardStatusEvaluatorTest {
             ),
         )
     }
+
+    @Test
+    fun autoDebugClosePromptOnlyWhenEverythingElseIsReadyAndDebuggingIsOpen() {
+        assertTrue(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = true,
+                debuggingClosed = false,
+            ),
+        )
+        assertFalse(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = true,
+                debuggingClosed = true,
+            ),
+        )
+        assertFalse(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = true,
+                debuggingClosed = null,
+            ),
+        )
+        assertFalse(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = false,
+                debuggingClosed = false,
+            ),
+        )
+        assertFalse(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = true,
+                debuggingClosed = false,
+                checking = true,
+            ),
+        )
+        assertFalse(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = true,
+                debuggingClosed = false,
+                repairing = true,
+            ),
+        )
+        assertFalse(
+            GuardStatusEvaluator.shouldAutoPromptDebugClose(
+                otherRequiredReady = true,
+                debuggingClosed = false,
+                busy = true,
+            ),
+        )
+    }
 }

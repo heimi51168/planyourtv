@@ -5,9 +5,12 @@
   the quick-settings footer cover was removed. TV flavors keep src/main/res/xml/home_guard.xml
   (canRetrieveWindowContent=false) and the "reads no screen content" description; the phone-only
   guard_description is overridden in src/phone/res/values*/strings.xml.
+  typeWindowsChanged wakes the existing blocked-window sweep sooner for PiP / freeform / split
+  changes that raise no window-state event; it only schedules the same phone poll, so the
+  detection and close path is unchanged.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRequestFilterKeyEvents="true"

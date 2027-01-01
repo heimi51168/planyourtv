@@ -322,6 +322,7 @@ object PolicyStateCodec {
         .put("reason", reason.name)
         .put("usageDate", usageDate)
         .put("remoteRecordId", remoteRecordId)
+        .put("charged", charged)
 
     private fun JSONObject.toSettled(): SettledSessionSnapshot? {
         val reason = enumValue<PolicyEndReason>("reason") ?: return null
@@ -333,6 +334,9 @@ object PolicyStateCodec {
             reason = reason,
             usageDate = optString("usageDate", ""),
             remoteRecordId = optInt("remoteRecordId", 0),
+            // Absent in snapshots written before per-session whole-minute charging: the load
+            // migration upgrades those once and rewrites the flag.
+            charged = optBoolean("charged", false),
         )
     }
 

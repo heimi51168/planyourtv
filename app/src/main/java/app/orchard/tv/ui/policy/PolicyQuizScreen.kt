@@ -413,8 +413,15 @@ private fun QuizSetupScreen(onClose: () -> Unit) {
     var url by remember { mutableStateOf<String?>(null) }
     var qrLoading by remember { mutableStateOf(true) }
     val backFocus = remember { FocusRequester() }
+    val qrAllowed = rememberParentQrAllowed()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(qrAllowed) {
+        // The parent-center QR switch hides even this rare face's code; do not start the page
+        // server or draw a bitmap while it is off.
+        if (!qrAllowed) {
+            qrLoading = false
+            return@LaunchedEffect
+        }
         val link = withContext(Dispatchers.IO) {
             PhoneServer.start(context)?.let { "${it}quiz" }
         }
@@ -466,11 +473,21 @@ private fun QuizSetupScreen(onClose: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            QuizQrCard(qr = QuizQr(url, qr, qrLoading), size = 176.dp)
-            url?.let {
-                Spacer(Modifier.height(8.dp))
+            if (qrAllowed) {
+                QuizQrCard(qr = QuizQr(url, qr, qrLoading), size = 176.dp)
+                url?.let {
+                    Spacer(Modifier.height(8.dp))
+                    BasicText(
+                        it,
+                        style = Type.Caption.copy(
+                            color = Palette.SecondaryLabel,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                }
+            } else {
                 BasicText(
-                    it,
+                    stringResource(R.string.policy_quiz_parent_qr_hidden),
                     style = Type.Caption.copy(
                         color = Palette.SecondaryLabel,
                         textAlign = TextAlign.Center,
@@ -493,7 +510,7 @@ private fun QuizSetupScreen(onClose: () -> Unit) {
                 body,
                 style = Type.Body.copy(color = Palette.SecondaryLabel),
             )
-            if (!ready) {
+            if (!ready && qrAllowed) {
                 Spacer(Modifier.height(8.dp))
                 BasicText(
                     stringResource(R.string.policy_quiz_scan_hint),
@@ -520,44 +537,46 @@ private fun QuizSetupScreen(onClose: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(236.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                qr?.let {
-                    Image(
-                        bitmap = it,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        filterQuality = FilterQuality.None,
-                        modifier = Modifier.fillMaxSize(),
+        if (qrAllowed) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(236.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White)
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    qr?.let {
+                        Image(
+                            bitmap = it,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } ?: BasicText(
+                        stringResource(
+                            if (qrLoading) R.string.policy_quiz_qr_loading else R.string.policy_quiz_offline,
+                        ),
+                        style = Type.Caption.copy(
+                            color = Color(0xFF444B57),
+                            textAlign = TextAlign.Center,
+                        ),
+                        modifier = Modifier.padding(12.dp),
                     )
-                } ?: BasicText(
-                    stringResource(
-                        if (qrLoading) R.string.policy_quiz_qr_loading else R.string.policy_quiz_offline,
-                    ),
-                    style = Type.Caption.copy(
-                        color = Color(0xFF444B57),
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-            url?.let {
-                Spacer(Modifier.height(8.dp))
-                BasicText(
-                    it,
-                    style = Type.Caption.copy(
-                        color = Palette.SecondaryLabel,
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = Modifier.widthIn(max = 236.dp),
-                )
+                }
+                url?.let {
+                    Spacer(Modifier.height(8.dp))
+                    BasicText(
+                        it,
+                        style = Type.Caption.copy(
+                            color = Palette.SecondaryLabel,
+                            textAlign = TextAlign.Center,
+                        ),
+                        modifier = Modifier.widthIn(max = 236.dp),
+                    )
+                }
             }
         }
 
@@ -578,10 +597,18 @@ private fun QuizSetupScreen(onClose: () -> Unit) {
                 style = Type.Body.copy(color = Palette.SecondaryLabel),
                 modifier = Modifier.widthIn(max = 450.dp),
             )
-            if (!ready) {
+            if (!ready && qrAllowed) {
                 Spacer(Modifier.height(8.dp))
                 BasicText(
                     stringResource(R.string.policy_quiz_scan_hint),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    modifier = Modifier.widthIn(max = 450.dp),
+                )
+            }
+            if (!qrAllowed) {
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_parent_qr_hidden),
                     style = Type.Caption.copy(color = Palette.SecondaryLabel),
                     modifier = Modifier.widthIn(max = 450.dp),
                 )
@@ -682,6 +709,7 @@ private fun rememberQuizQrTarget(): ParentQrTarget {
         bound = runtime.bound,
         cloudEnabled = PolicyProduct.cloudEnabled,
         webEnabled = ParentWebCenter.ENABLED,
+        qrAllowed = rememberParentQrAllowed(),
     )
 }
 
@@ -1717,7 +1745,8 @@ private fun QuizBankEmptyScreen(
     onClose: () -> Unit,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
-    val qr = rememberQuizQr(scale = 12, attempt = attempt)
+    val qrAllowed = rememberParentQrAllowed()
+    val qr = rememberQuizQr(scale = 12, attempt = attempt, enabled = qrAllowed)
     val scope = rememberCoroutineScope()
     val refreshFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
@@ -1736,7 +1765,7 @@ private fun QuizBankEmptyScreen(
     fun refresh() {
         scope.launch {
             withContext(Dispatchers.IO) { QuizRuntime.refresh() }
-            if (qr.bitmap == null) attempt++
+            if (qrAllowed && qr.bitmap == null) attempt++
         }
     }
 
@@ -1752,8 +1781,16 @@ private fun QuizBankEmptyScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            QuizQrCard(qr = qr, size = 200.dp)
-            Spacer(Modifier.height(14.dp))
+            if (qrAllowed) {
+                QuizQrCard(qr = qr, size = 200.dp)
+                Spacer(Modifier.height(14.dp))
+            } else {
+                BasicText(
+                    stringResource(R.string.policy_quiz_parent_qr_hidden),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                )
+                Spacer(Modifier.height(14.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.Shield, Palette.Label, 22.dp)
                 Spacer(Modifier.width(10.dp))
@@ -1814,7 +1851,7 @@ private fun QuizBankEmptyScreen(
         horizontalArrangement = Arrangement.spacedBy(36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QuizQrCard(qr = qr, size = 300.dp)
+        if (qrAllowed) QuizQrCard(qr = qr, size = 300.dp)
 
         Column(modifier = Modifier.width(420.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1848,6 +1885,14 @@ private fun QuizBankEmptyScreen(
                 style = Type.Body.copy(color = Palette.SecondaryLabel),
                 modifier = Modifier.widthIn(max = 410.dp),
             )
+            if (!qrAllowed) {
+                Spacer(Modifier.height(8.dp))
+                BasicText(
+                    stringResource(R.string.policy_quiz_parent_qr_hidden),
+                    style = Type.Caption.copy(color = Palette.SecondaryLabel),
+                    modifier = Modifier.widthIn(max = 410.dp),
+                )
+            }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LockButton(

@@ -2,7 +2,6 @@ package app.orchard.tv.ui.policy
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,7 +18,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import app.orchard.tv.R
 import app.orchard.tv.policy.media.BingWallpaperStore
 import app.orchard.tv.wallpaper.Images
 import app.orchard.tv.wallpaper.Wallpapers
@@ -35,9 +33,9 @@ import kotlinx.coroutines.withContext
  * the parent mode's own default (Bing's newest daily photo, the same picture a fresh parent Home
  * shows) and changes with it every day. The owner's chosen parent wallpaper is never used, so a
  * private photo cannot follow the parent into child mode. Before the daily photo is available
- * (offline first boot, or a brand-new install) the bundled kids picture is shown; Aerial's old
- * `grad:aurora` remains the last resort so a damaged resource never leaves child mode without a
- * background.
+ * (offline first boot, or a brand-new install) Aerial's own default wallpaper (`grad:aurora`,
+ * the same picture Aerial's Home falls back to) is shown; there is no bundled children's
+ * picture (2027-01-01).
  *
  * Baking happens once per mirror revision on a background thread: decode, frost from the
  * unshaded picture (as Aerial does for its glass), then bake the Home shading. Both call sites
@@ -88,8 +86,9 @@ internal suspend fun loadPolicyDefaultWallpaper(
 
 /**
  * Bing's newest daily photo, centre-cropped to the current screen: the normalised child mirror
- * first, then the parent's own downloaded copy before the mirror's first sync, then the bundled
- * kids picture. The parent's `selectedId` is deliberately not consulted.
+ * first, then the parent's own downloaded copy before the mirror's first sync, then Aerial's
+ * default wallpaper (`grad:aurora`) — the same picture Aerial's Home falls back to. The parent's
+ * `selectedId` is deliberately not consulted.
  */
 private fun defaultPicture(context: Context, width: Int, height: Int): Bitmap? {
     BingWallpaperStore.latestFile(context)?.let { file ->
@@ -102,19 +101,16 @@ private fun defaultPicture(context: Context, width: Int, height: Int): Bitmap? {
     Wallpapers.resolve(Wallpapers.LATEST_DAILY)
         ?.let { Wallpapers.picture(it, width, height) }
         ?.let { return it }
-    val bundled = runCatching {
-        BitmapFactory.decodeResource(context.resources, R.drawable.policy_kids_default)
-    }.getOrNull()
-    if (bundled != null) {
-        Log.i(TAG, "no Bing daily photo yet; using the bundled children's picture")
-        return Images.cover(bundled, width, height).also {
-            if (it !== bundled) bundled.recycle()
-        }
-    }
-    Log.w(TAG, "neither the Bing daily photo nor the bundled picture is available")
-    return Wallpapers.resolve("grad:aurora")
+    // No Bing photo yet (offline first boot / brand-new install): Aerial's own default
+    // wallpaper, exactly like the parent Home. A bundled kids illustration is not used
+    // (2027-01-01).
+    Log.i(TAG, "no Bing daily photo yet; using Aerial's default wallpaper")
+    return Wallpapers.resolve(AERIAL_DEFAULT_WALLPAPER)
         ?.let { Wallpapers.picture(it, width, height) }
 }
+
+/** Aerial's built-in fallback picture, used when no Bing daily photo is available yet. */
+private const val AERIAL_DEFAULT_WALLPAPER = "grad:aurora"
 
 /** The shared default, reloading when the daily Bing photo changes. */
 @Composable

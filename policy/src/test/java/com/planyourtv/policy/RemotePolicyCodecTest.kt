@@ -203,6 +203,7 @@ class RemotePolicyCodecTest {
         val policy = RemotePolicyCodec.parse(policyJson)!!
         assertNull(policy.sourceEntryVisible)
         assertNull(policy.quizEntryVisible)
+        assertNull(policy.parentQrVisible)
     }
 
     @Test
@@ -210,25 +211,30 @@ class RemotePolicyCodecTest {
         val json = JSONObject(policyJson.toString())
             .put("sourceEntryVisible", false)
             .put("quizEntryVisible", true)
+            .put("parentQrVisible", false)
         val policy = RemotePolicyCodec.parse(json)!!
         assertEquals(false, policy.sourceEntryVisible)
         assertEquals(true, policy.quizEntryVisible)
+        assertEquals(false, policy.parentQrVisible)
         val restored = RemotePolicyCodec.parse(RemotePolicyCodec.toJson(policy))!!
         assertFalse(restored.sourceEntryVisible!!)
         assertTrue(restored.quizEntryVisible!!)
+        assertFalse(restored.parentQrVisible!!)
         assertEquals(policy, restored)
     }
 
     @Test
     fun malformedEntryVisibilityIsTreatedAsLegacyWithoutDroppingTheSnapshot() {
         // 显示类开关的脏值不整包作废：策略快照保留，该字段按「旧后端未投影」处理，
-        // 由 codec 写 trace（remote.invalidSourceEntryVisible / …QuizEntryVisible）。
+        // 由 codec 写 trace（remote.invalidSourceEntryVisible / …QuizEntryVisible / …ParentQrVisible）。
         val json = JSONObject(policyJson.toString())
             .put("sourceEntryVisible", "no")
             .put("quizEntryVisible", 1)
+            .put("parentQrVisible", "hide")
         val policy = RemotePolicyCodec.parse(json)!!
         assertNull(policy.sourceEntryVisible)
         assertNull(policy.quizEntryVisible)
+        assertNull(policy.parentQrVisible)
         assertTrue(policy.rulesUsable)
     }
 

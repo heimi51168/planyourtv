@@ -6045,7 +6045,8 @@ difficulty — тек easy, medium немесе hard.
   };
 
   // V42: speech moved out of AI setup into its own page with an explicit
-  // source switch. Keyless Bing is the default for local quizzes; DeepSeek
+  // source switch. Keyless Bing is the TV default for local quizzes (the phone
+  // shell defaults to its system engine when one is installed); DeepSeek
   // stays an opt-in that reuses the saved key and is never selected implicitly.
   // Automatic reading itself is paused from the TV quiz page, so this page
   // reports that state and never writes it.
@@ -6062,9 +6063,9 @@ difficulty — тек easy, medium немесе hard.
       speechSourceLabel: "语音来源",
       speechSourceBing: "Bing 在线语音",
       speechSourceDeepSeek: "DeepSeek",
-      speechSourceBingHint: "默认来源，无需 API Key；朗读文本会发送到 Bing 语音服务，接口非官方，可能随时失效。",
+      speechSourceBingHint: "无需 API Key；朗读文本会发送到 Bing 语音服务，接口非官方，可能随时失效。",
       speechSourceBuiltin: "手机内置语音",
-      speechSourceBuiltinHint: "使用手机系统自带的语音引擎在本机朗读，不联网、不把题目发送到任何服务器。仅手机版可选；朗读效果跟随系统语音设置。系统引擎不支持朗读时会提示失败，不会自动换用其他来源。",
+      speechSourceBuiltinHint: "使用手机系统自带的语音引擎在本机朗读，不联网、不把题目发送到任何服务器。手机版本地答题默认使用；电视版不可选；朗读效果跟随系统语音设置。系统引擎不支持朗读时会提示失败，不会自动换用其他来源。",
       speechBuiltinUnavailable: "当前设备不支持内置语音：只有手机版在安装系统语音引擎后才可选用。",
       err_BUILTIN_TTS_UNAVAILABLE: "内置语音不可用，请检查手机的系统语音引擎，或改选 Bing。",
       speechBingNoticeTitle: "关于 Bing 在线语音",
@@ -6098,9 +6099,9 @@ difficulty — тек easy, medium немесе hard.
       speechSourceLabel: "Voice source",
       speechSourceBing: "Bing (online)",
       speechSourceDeepSeek: "DeepSeek",
-      speechSourceBingHint: "Default source, no API key; the reading text is sent to Bing speech. The interface is unofficial and may stop working at any time.",
+      speechSourceBingHint: "No API key; the reading text is sent to Bing speech. The interface is unofficial and may stop working at any time.",
       speechSourceBuiltin: "On-device voice",
-      speechSourceBuiltinHint: "Reads on the phone with its own system speech engine; no text is sent over the network. Offered on the phone app only, and the voice follows the system speech settings. If the engine cannot speak, the reading reports a failure and never switches to another source.",
+      speechSourceBuiltinHint: "Reads on the phone with its own system speech engine; no text is sent over the network. Default for local quizzes on the phone app; not offered on TV; the voice follows the system speech settings. If the engine cannot speak, the reading reports a failure and never switches to another source.",
       speechBuiltinUnavailable: "The built-in voice is unavailable here: it needs the phone app with a system speech engine installed.",
       err_BUILTIN_TTS_UNAVAILABLE: "Built-in speech is unavailable. Check the phone system speech engine or choose Bing.",
       speechBingNoticeTitle: "About Bing speech",
@@ -6134,9 +6135,9 @@ difficulty — тек easy, medium немесе hard.
       speechSourceLabel: "Источник голоса",
       speechSourceBing: "Bing (онлайн)",
       speechSourceDeepSeek: "DeepSeek",
-      speechSourceBingHint: "Источник по умолчанию, ключ API не нужен; текст озвучивания отправляется в голосовой сервис Bing. Интерфейс неофициальный и может в любой момент перестать работать.",
+      speechSourceBingHint: "Ключ API не нужен; текст озвучивания отправляется в голосовой сервис Bing. Интерфейс неофициальный и может в любой момент перестать работать.",
       speechSourceBuiltin: "Голос телефона",
-      speechSourceBuiltinHint: "Озвучивает на телефоне встроенным системным движком речи, без отправки текста в сеть. Доступно только в мобильном приложении; голос зависит от системных настроек речи. Если движок не может озвучить текст, будет показана ошибка, а не другой источник.",
+      speechSourceBuiltinHint: "Озвучивает на телефоне встроенным системным движком речи, без отправки текста в сеть. По умолчанию используется в локальных викторинах в мобильном приложении; на ТВ недоступно; голос зависит от системных настроек речи. Если движок не может озвучить текст, будет показана ошибка, а не другой источник.",
       speechBuiltinUnavailable: "Встроенный голос здесь недоступен: нужно мобильное приложение с системным речевым движком.",
       err_BUILTIN_TTS_UNAVAILABLE: "Встроенная речь недоступна. Проверьте системный речевой движок телефона или выберите Bing.",
       speechBingNoticeTitle: "О голосе Bing",
@@ -6170,9 +6171,9 @@ difficulty — тек easy, medium немесе hard.
       speechSourceLabel: "Джерело голосу",
       speechSourceBing: "Bing (онлайн)",
       speechSourceDeepSeek: "DeepSeek",
-      speechSourceBingHint: "Типове джерело, ключ API не потрібен; текст озвучення надсилається до голосового сервісу Bing. Інтерфейс неофіційний і може будь-коли перестати працювати.",
+      speechSourceBingHint: "Ключ API не потрібен; текст озвучення надсилається до голосового сервісу Bing. Інтерфейс неофіційний і може будь-коли перестати працювати.",
       speechSourceBuiltin: "Голос телефона",
-      speechSourceBuiltinHint: "Озвучує на телефоні вбудованим системним мовним рушієм, без надсилання тексту в мережу. Доступно лише в мобільному застосунку; голос залежить від системних налаштувань мовлення. Якщо рушій не може озвучити текст, буде показано помилку, а не інше джерело.",
+      speechSourceBuiltinHint: "Озвучує на телефоні вбудованим системним мовним рушієм, без надсилання тексту в мережу. Типово використовується в локальних вікторинах у мобільному застосунку; на ТВ недоступно; голос залежить від системних налаштувань мовлення. Якщо рушій не може озвучити текст, буде показано помилку, а не інше джерело.",
       speechBuiltinUnavailable: "Вбудований голос тут недоступний: потрібен мобільний застосунок із системним мовним рушієм.",
       err_BUILTIN_TTS_UNAVAILABLE: "Вбудоване мовлення недоступне. Перевірте системний мовний рушій телефона або виберіть Bing.",
       speechBingNoticeTitle: "Про голос Bing",
@@ -6206,9 +6207,9 @@ difficulty — тек easy, medium немесе hard.
       speechSourceLabel: "Дауыс көзі",
       speechSourceBing: "Bing (онлайн)",
       speechSourceDeepSeek: "DeepSeek",
-      speechSourceBingHint: "Әдепкі көз, API кілті қажет емес; оқылатын мәтін Bing дауыс қызметіне жіберіледі. Интерфейс ресми емес және кез келген уақытта істемей қалуы мүмкін.",
+      speechSourceBingHint: "API кілті қажет емес; оқылатын мәтін Bing дауыс қызметіне жіберіледі. Интерфейс ресми емес және кез келген уақытта істемей қалуы мүмкін.",
       speechSourceBuiltin: "Телефонның дауысы",
-      speechSourceBuiltinHint: "Телефонда жүйелік сөйлеу қозғалтқышымен оқиды, мәтін желіге жіберілмейді. Тек мобильді қолданбада қолжетімді; дауыс жүйелік сөйлеу параметрлеріне тәуелді. Қозғалтқыш оқи алмаса, қате көрсетіледі, басқа көзге ауыспайды.",
+      speechSourceBuiltinHint: "Телефонда жүйелік сөйлеу қозғалтқышымен оқиды, мәтін желіге жіберілмейді. Мобильді қолданбадағы жергілікті викториналарда әдепкіде қолданылады; ТВ-де қолжетімсіз; дауыс жүйелік сөйлеу параметрлеріне тәуелді. Қозғалтқыш оқи алмаса, қате көрсетіледі, басқа көзге ауыспайды.",
       speechBuiltinUnavailable: "Кіріктірілген дауыс мұнда қолжетімсіз: жүйелік сөйлеу қозғалтқышы орнатылған мобильді қолданба қажет.",
       err_BUILTIN_TTS_UNAVAILABLE: "Кіріктірілген дауыс қолжетімсіз. Телефонның жүйелік сөйлеу қозғалтқышын тексеріңіз немесе Bing таңдаңыз.",
       speechBingNoticeTitle: "Bing дауысы туралы",

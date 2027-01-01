@@ -81,6 +81,7 @@
     <string name="policy_quiz_difficulty_medium">Середньо</string>
     <string name="policy_quiz_difficulty_hard">Складно</string>
     <string name="policy_quiz_bank_qr_hint">Батькам: скануйте код, щоб додати питання</string>
+    <string name="policy_quiz_parent_qr_hidden">QR-код батьківського центру вимкнено в системних налаштуваннях</string>
     <string name="policy_quiz_bank_empty_title">Попросіть батьків додати питання</string>
     <string name="policy_quiz_bank_empty_body">У локальному банку немає готових питань. Відскануйте код і створіть питання на сторінці телефона.</string>
     <string name="policy_quiz_bank_blocked_title">Налаштування вікторини-випробування потрібно зберегти знову</string>

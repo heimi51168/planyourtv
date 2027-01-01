@@ -248,10 +248,11 @@ class PolicyRestartRecoveryTest {
 
         restartProcess()
         assertEquals(SessionState.IDLE, state().sessionState)
-        assertEquals(30L, state().dailyUsedSeconds)
+        // 30 watched seconds bill as one whole minute (per-session rounding, 2026-12-31).
+        assertEquals(60L, state().dailyUsedSeconds)
 
         restartProcess()
         assertEquals(SessionState.IDLE, state().sessionState)
-        assertEquals(30L, state().dailyUsedSeconds)
+        assertEquals(60L, state().dailyUsedSeconds)
     }
 }

@@ -57,6 +57,11 @@ interface WebCenterHost {
 
     suspend fun setQuizEntryVisible(visible: Boolean)
 
+    /** Local-mode device switch: show the high-frequency parent-center QR codes. */
+    fun parentQrVisible(): Boolean
+
+    fun setParentQrVisible(visible: Boolean): Boolean
+
     fun switchProtection(): SwitchProtection
 
     fun switchProtectionMigrated(): Boolean

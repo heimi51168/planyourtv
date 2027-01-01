@@ -51,10 +51,10 @@
     <string name="cc_status_debugging_on">Вкл.</string>
     <string name="cc_status_debugging_last_step_title">Сначала выполните остальные обязательные пункты</string>
     <string name="cc_status_debugging_last_step_message">Сначала включите остальные обязательные пункты и только затем отключайте отладку по USB. Иначе компьютеры и ИИ-помощники больше не смогут настроить устройство через ADB.</string>
-    <string name="cc_status_debugging_last_hint">Отключайте в последнюю очередь, когда все остальные обязательные пункты включены. После этого компьютеры и ИИ-помощники не смогут подключиться через ADB.</string>
+    <string name="cc_status_debugging_last_hint">Отключайте в последнюю очередь, когда все остальные обязательные пункты выполнены. После этого компьютеры и ИИ-помощники не смогут подключиться через ADB.</string>
     <string name="cc_enter_child_mode">Войти в детский режим</string>
-    <string name="cc_status_hint">Если пункт не включён, PlanYourTV может не вернуться после ожидания или перезапуска. Выберите пункт, чтобы открыть настройку.</string>
-    <string name="cc_status_summary_ok">Все обязательные пункты включены</string>
+    <string name="cc_status_hint">Незавершённые пункты могут повлиять на защиту или возврат PlanYourTV после ожидания или перезапуска. Выберите пункт, чтобы просмотреть или изменить настройку.</string>
+    <string name="cc_status_summary_ok">Все обязательные пункты готовы</string>
     <string name="cc_status_summary_recommendation">1 настоятельно рекомендуемый пункт</string>
     <string name="cc_status_summary_issue">Требуют внимания: %1$d</string>
     <string name="cc_status_summary_unknown">Некоторые состояния недоступны</string>

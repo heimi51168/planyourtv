@@ -112,6 +112,16 @@ class QuizSpeechTest {
     }
 
     @Test
+    fun shellDefaultSourceIsBuiltinOnlyOnAPhoneWithASystemEngine() {
+        // TV builds keep Bing even when a TTS engine happens to exist; the phone shell
+        // defaults to its on-device voice only when the system engine is installed.
+        assertEquals(QuizSpeechSource.BING, defaultSpeechSourceFor(phone = false, engineInstalled = true))
+        assertEquals(QuizSpeechSource.BING, defaultSpeechSourceFor(phone = false, engineInstalled = false))
+        assertEquals(QuizSpeechSource.BUILTIN, defaultSpeechSourceFor(phone = true, engineInstalled = true))
+        assertEquals(QuizSpeechSource.BING, defaultSpeechSourceFor(phone = true, engineInstalled = false))
+    }
+
+    @Test
     fun builtinSourcePlaysOnlyWhenExplicitlyChosenAndAvailable() {
         // The built-in voice is a manual choice, never a default or a stand-in.
         assertEquals(QuizSpeechSource.BING, QuizSpeechSettings().source)
@@ -464,6 +474,8 @@ class QuizSpeechTest {
         assertEquals(listOf("stem", "option0", "option1", "option2"), all.map { it.name })
         assertEquals("2+2=?", all[0].cacheText)
         assertEquals("4", all[2].cacheText)
+        assertNull(all[0].letters)
+        assertEquals(listOf("A", "B", "C"), all.drop(1).map { it.letters })
 
         val promptOnly = QuizCloudSpeechParts.question(
             item,
@@ -511,6 +523,9 @@ class QuizSpeechTest {
             parts.map { it.name },
         )
         assertEquals(listOf("2+2=?", "5", "3", "4"), parts.map { it.cacheText })
+        // The display letter (not the published slot) is what QB speaks, so the
+        // shuffled option at screen position A carries "A" for published option2.
+        assertEquals(listOf("A", "B", "C"), parts.drop(1).map { it.letters })
     }
 
     @Test

@@ -143,8 +143,9 @@ object PolicyProduct {
 
     fun install(context: Context) {
         appContext = context.applicationContext
-        // The shared quiz stores read the mode and the parent-page session through this seam;
-        // install it before any quiz key is resolved.
+        // The shared quiz stores read the mode, the parent-page session and the default local
+        // speech source through this seam; install it before any quiz key is resolved.
+        TvQuizHost.install(context.applicationContext)
         QuizHostHolder.install(TvQuizHost)
         // Structured logging is a debug/dev/preview aid. The official release and the
         // community build keep it off so field formatting and logcat writes cost nothing.
@@ -161,6 +162,8 @@ object PolicyProduct {
         PolicyVoicePlayer.install(context.applicationContext)
         // Read the source-entry display switch before Home builds its first list.
         SourceEntrySettings.install(context.applicationContext)
+        // Read the local parent-center QR display switch before any control panel or quiz face.
+        ParentQrSettings.install(context.applicationContext)
         // Read the parent desktop's wallpaper-sound switch before Home builds its first film.
         ParentWallpaperSoundSettings.install(context.applicationContext)
         // Read the system-entry/uninstall switch and resolve this brand's maker entries before

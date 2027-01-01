@@ -32,8 +32,16 @@ internal object QuizCloudSpeechParts {
             item.options.forEachIndexed { index, option ->
                 // QB resolves optionN in published order, while the TV may show a
                 // shuffled order. Ask for the published slot that carries the
-                // option visible at this display position.
-                parts += QuizTtsCache.Part("option${publishedIndex(item, index)}", option)
+                // option visible at this display position and pass the display
+                // letter (shuffle happens on this side, so only the client knows
+                // the letter on screen). [QuizTtsCache.Part.letters] joins the
+                // cache key, so a reshuffle never replays a clip with another
+                // letter.
+                parts += QuizTtsCache.Part(
+                    "option${publishedIndex(item, index)}",
+                    option,
+                    letters = ('A' + index).toString(),
+                )
             }
         }
         return parts

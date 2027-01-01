@@ -71,4 +71,21 @@ internal object GuardStatusEvaluator {
             installAllowed == true &&
             micGranted == true
     }
+
+    /**
+     * Whether opening (or re-reading) the permission-check page should immediately offer the
+     * close-USB-debugging dialog: every other required item is ready and debugging is still on.
+     * An active check/repair or another busy action never triggers the prompt.
+     */
+    fun shouldAutoPromptDebugClose(
+        otherRequiredReady: Boolean,
+        debuggingClosed: Boolean?,
+        checking: Boolean = false,
+        repairing: Boolean = false,
+        busy: Boolean = false,
+    ): Boolean = otherRequiredReady &&
+        debuggingClosed == false &&
+        !checking &&
+        !repairing &&
+        !busy
 }

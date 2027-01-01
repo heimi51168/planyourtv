@@ -701,6 +701,11 @@ object LocalPolicyRuntime {
      * Adds a session's usage to the date it actually ran, exactly once. Both the session id and
      * the daily total live in the same snapshot, so a crash can neither lose nor double-count it.
      * Returns the date's total after the settlement.
+     *
+     * The quota ledger bills every settled session in whole minutes, rounding a partial minute
+     * up ([chargedSeconds]) — the same unit the orchard uses for today's used quota and fruit
+     * exchange blockers, so LOCAL and HOSTED reach zero (and the standalone "used up" prompt)
+     * on the same boundary (2026-12-31).
      */
     private fun recordSettlement(
         sessionId: String,
@@ -713,7 +718,7 @@ object LocalPolicyRuntime {
         val date = usageDate.takeIf { USAGE_DATE.matches(it) } ?: dayKey
         settledSessions[sessionId]?.let { return dayUsage[date] ?: it.consumedSeconds }
         val consumed = consumedSeconds.coerceAtLeast(0L)
-        val total = ((dayUsage[date] ?: 0L) + consumed).coerceAtLeast(0L)
+        val total = ((dayUsage[date] ?: 0L) + chargedSeconds(consumed)).coerceAtLeast(0L)
         dayUsage[date] = total
         if (date == dayKey) usedSeconds = total
         settledSessions[sessionId] = SettledSessionSnapshot(
@@ -722,12 +727,44 @@ object LocalPolicyRuntime {
             reason = reason,
             usageDate = date,
             remoteRecordId = remoteRecordId,
+            charged = true,
         )
         while (settledSessions.size > SETTLED_SESSION_LIMIT) {
             settledSessions.remove(settledSessions.keys.first())
         }
         pruneDayUsage(keep = date)
         return total
+    }
+
+    /**
+     * The quota charge for one settled session: whole minutes, any partial minute rounded up
+     * (`不足 1 分钟按 1 分钟`). Matches the orchard's `ceil(cost_time / 60)` billing so the
+     * local remaining quota cannot drift from the parent-visible quota by fractional minutes.
+     */
+    private fun chargedSeconds(consumedSeconds: Long): Long {
+        val consumed = consumedSeconds.coerceAtLeast(0L)
+        return if (consumed == 0L) 0L else ((consumed + 59L) / 60L) * 60L
+    }
+
+    /**
+     * Upgrades snapshots written before per-session whole-minute charging: each settled session
+     * that has not been charged yet adds its rounding difference to its day exactly once, then
+     * is marked charged so a later restore never adds it again (2026-12-31).
+     */
+    private fun upgradeSettledMinuteCharges() {
+        var changed = false
+        for ((sessionId, settled) in settledSessions.entries.map { it.key to it.value }) {
+            if (settled.charged) continue
+            val charged = chargedSeconds(settled.consumedSeconds)
+            val current = dayUsage[settled.usageDate]
+            if (current != null && charged != settled.consumedSeconds) {
+                dayUsage[settled.usageDate] =
+                    (current + (charged - settled.consumedSeconds)).coerceAtLeast(0L)
+            }
+            settledSessions[sessionId] = settled.copy(charged = true)
+            changed = true
+        }
+        if (changed) usedSeconds = dayUsage[dayKey] ?: 0L
     }
 
     /** Keeps the ledger small on a 1 GB TV without dropping the date being settled. */
@@ -971,6 +1008,7 @@ object LocalPolicyRuntime {
         while (settledSessions.size > SETTLED_SESSION_LIMIT) {
             settledSessions.remove(settledSessions.keys.first())
         }
+        upgradeSettledMinuteCharges()
         restorePendingGrant(savedRuntime.ledger.pendingGrant, nowWall)
 
         val loadedGuard = PolicyStateRepository.loadGuard(
@@ -2189,6 +2227,7 @@ object LocalPolicyRuntime {
         while (settledSessions.size > SETTLED_SESSION_LIMIT) {
             settledSessions.remove(settledSessions.keys.first())
         }
+        upgradeSettledMinuteCharges()
         restorePendingGrant(savedRuntime.ledger.pendingGrant, nowWall)
 
         // Subject switches happen between rounds. Keep every transient timer idle even when the

@@ -137,6 +137,37 @@ class PolicyStateCodecTest {
         assertNull((decoded as PolicySnapshotDecode.Success).value.ledger.routeUsage)
     }
 
+    @Test
+    fun aSettlementWrittenBeforeWholeMinuteChargingDecodesAsUncharged() {
+        val root = JSONObject(PolicyStateCodec.encodeRuntime(runtime()))
+        val payload = JSONObject(root.getString("payload"))
+        payload.getJSONObject("ledger").getJSONObject("settled")
+            .getJSONObject("rule-old").remove("charged")
+        root.put("payload", payload.toString()).put("crc", crc(payload))
+        val decoded = PolicyStateCodec.decodeRuntime(root.toString())
+
+        assertTrue(decoded is PolicySnapshotDecode.Success)
+        val settled = (decoded as PolicySnapshotDecode.Success).value.ledger.settled["rule-old"]
+        assertEquals(false, settled?.charged)
+    }
+
+    @Test
+    fun aChargedSettlementRoundTrips() {
+        val base = runtime()
+        val charged = base.copy(
+            ledger = base.ledger.copy(
+                settled = mapOf(
+                    "rule-old" to base.ledger.settled.getValue("rule-old").copy(charged = true),
+                ),
+            ),
+        )
+        val decoded = PolicyStateCodec.decodeRuntime(PolicyStateCodec.encodeRuntime(charged))
+
+        assertTrue(decoded is PolicySnapshotDecode.Success)
+        val settled = (decoded as PolicySnapshotDecode.Success).value.ledger.settled["rule-old"]
+        assertEquals(true, settled?.charged)
+    }
+
     private fun crc(payload: JSONObject): Long =
         java.util.zip.CRC32().apply {
             update(payload.toString().toByteArray(Charsets.UTF_8))

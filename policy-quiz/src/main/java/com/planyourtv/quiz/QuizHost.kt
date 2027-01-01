@@ -30,6 +30,13 @@ interface QuizHost {
      * not receive a starter level it cannot run.
      */
     fun readAloudSupported(): Boolean = false
+
+    /**
+     * Local quiz speech source used when no source choice is saved yet (or an old record has
+     * no source). TV shells keep the Bing default; a phone shell defaults to its on-device
+     * system engine when one is installed. A saved parent choice always takes precedence.
+     */
+    fun defaultSpeechSource(): QuizSpeechSource = QuizSpeechSource.BING
 }
 
 object QuizHostHolder {

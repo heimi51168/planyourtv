@@ -214,6 +214,8 @@ object ParentCenterActions {
             // remains per-member and is never exposed here.
             .put("switchProtection", switchProtectionJson())
             .put("quizEntryVisible", host.quizEntryVisible())
+            // LOCAL-mode device switch: show the high-frequency parent-center QR codes.
+            .put("parentQrVisible", host.parentQrVisible())
             .put("introVideo", extras.opt("introVideo") ?: JSONObject.NULL)
             // The main page only needs the current roles. Opening "Videos & wallpapers"
             // triggers GET /api/parent/media, which is the one place that refreshes the
@@ -268,6 +270,7 @@ object ParentCenterActions {
                     .put("canToggleQuizEntry", ui.mode == PolicyMode.LOCAL && !readOnlyLocal)
                     .put("canToggleSources", ui.mode == PolicyMode.LOCAL && !readOnlyLocal)
                     .put("canToggleSystemEntries", ui.mode == PolicyMode.LOCAL && !readOnlyLocal)
+                    .put("canToggleParentQr", ui.mode == PolicyMode.LOCAL && !readOnlyLocal)
                     .put(
                         "canEditIntroVideos",
                         ui.mode == PolicyMode.LOCAL && !readOnlyLocal && host.mediaSupported(),
@@ -1444,6 +1447,23 @@ object ParentCenterActions {
         val enabled = body.optBoolean("enabled", !host.sourceEntriesVisible())
         if (!host.setSourceEntriesVisible(enabled)) return error("SAVE_FAILED")
         return ok("SOURCE_SAVED")
+    }
+
+    /**
+     * Shows or hides the high-frequency parent-center QR codes (top-right control panels and
+     * quiz level screens) in LOCAL mode. Presentation only; the cloud-managed switch is a
+     * separate device field mirrored by the phone app, so this write stays LOCAL-only.
+     */
+    fun setParentQrVisible(body: JSONObject): Outcome {
+        val ui = host.uiState()
+        if (ui.mode == PolicyMode.NONE) return error("NOT_READY")
+        if (host.cloudEnabled() && PolicyRuntime.state.value.bound) {
+            return error("READ_ONLY")
+        }
+        if (!body.has("visible")) return error("BAD_REQUEST")
+        val visible = body.optBoolean("visible", true)
+        if (!host.setParentQrVisible(visible)) return error("SAVE_FAILED")
+        return ok("PARENT_QR_SAVED")
     }
 
     /**

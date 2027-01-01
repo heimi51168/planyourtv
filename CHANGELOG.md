@@ -3,6 +3,55 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.34.001] - 2027-01-01
+
+Maintenance update on the Aerial 2.34 base: faster closing of blocked floating, small and
+split windows on the phone guard, lettered option read-aloud in cloud quiz rounds, built-in
+speech as the phone's default local quiz voice, whole-minute entertainment quota settlement,
+a Parent Center QR visibility switch, permission-check polish, and split Windows TV/phone
+installers. Version code `195001`. The optional parent app is unchanged at `1.2.9` / `15`.
+
+### Added
+
+- **Parent Center QR visibility switch.** A switch in the local settings page (and a matching
+  remote-management flag for hosted devices) hides the Parent Center QR code on the Control
+  Center and quiz pages for both TV and phone; low-frequency QR codes such as personalization
+  stay visible.
+- **Cloud quiz option read-aloud speaks screen letters.** In hosted cloud rounds the question
+  read-aloud now speaks each option together with its on-screen letter ("选项A，…", English
+  "A, …"), staying aligned after the client shuffles options. Local rounds already did this.
+- **Windows phone/tablet installer.** The Windows native installer splits into TV
+  (`install-tv-windows.bat` / `install-tv-windows.ps1`) and phone/tablet
+  (`install-phone-windows.bat` / `install-phone-windows.ps1`) entries; the phone installer covers
+  USB/wireless selection, APK download and verification, install-origin tagging, launch and the
+  built-in Shizuku helper.
+
+### Changed
+
+- **Phone guard closes blocked floating/small/split windows sooner.** The phone accessibility
+  service now also receives window-change events and coalesces the existing blocked-window
+  sweep so dense event streams cannot keep resetting its timer; the detection and close logic is
+  unchanged and TV flavours are untouched.
+- **Phone local quiz speech defaults to the built-in system TTS**; an offline system engine is
+  used by default, saved parent choices (Bing / DeepSeek) still win, and TV keeps Bing.
+- **Entertainment quota settlement deducts whole minutes** (rounding actual watched time up),
+  matching the hosted ledger; local and hosted modes both show the unified out-of-quota prompt.
+- **Permissions check and dialogs.** Permission dialogs focus the close button by default with
+  unified remote D-pad mapping, the quick close dialog opens automatically when only USB
+  debugging remains, and the wording is neutral so it no longer implies debugging is pending.
+- **Kids default wallpaper** falls back to Aerial's default wallpaper until the Bing daily
+  image is available; the bundled illustration fallback is removed.
+- **Phone/tablet read-aloud layout** centers the prompt and enlarges phonetics and meanings.
+- **Installer and build scripts.** Windows installers skip the post-install dex compile by
+  default (`-Compile` re-enables it), verify Home Guard more strictly, fail faster and fix adb
+  connection failures under proxy environments; `build_local_network.sh` is removed and local
+  network builds go through `tools/build.sh`.
+
+### Fixed
+
+- Fixed the Windows installer failing to reach adb when the environment contains proxy
+  variables that differ only by letter case.
+
 ## [2.34.000] - 2026-12-28
 
 Rebased on Aerial 2.34 with a rebuilt phone/tablet desktop UI, child/parent role switching so a

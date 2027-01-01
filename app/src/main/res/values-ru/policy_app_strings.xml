@@ -81,6 +81,7 @@
     <string name="policy_quiz_difficulty_medium">Средне</string>
     <string name="policy_quiz_difficulty_hard">Сложно</string>
     <string name="policy_quiz_bank_qr_hint">Родителю: отсканируйте код, чтобы добавить вопросы</string>
+    <string name="policy_quiz_parent_qr_hidden">QR-код родительского центра отключён в системных настройках</string>
     <string name="policy_quiz_bank_empty_title">Попросите родителя добавить вопросы</string>
     <string name="policy_quiz_bank_empty_body">В локальном банке нет готовых вопросов. Отсканируйте код и создайте вопросы на странице телефона.</string>
     <string name="policy_quiz_bank_blocked_title">Настройки квиз-испытания нужно сохранить заново</string>

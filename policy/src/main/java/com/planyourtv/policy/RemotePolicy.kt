@@ -40,6 +40,13 @@ data class RemotePolicy(
     val sourceEntryVisible: Boolean? = null,
     val quizEntryVisible: Boolean? = null,
     /**
+     * Device-level parent-center QR display switch pushed by the garden backend (2026-12-31).
+     * It mirrors the phone's 设备配置 → 入口展示 switch: false hides the parent-center QR on the
+     * top-right control panels and the quiz level screens. `null` means the backend predates
+     * the projection: CLOUD mode keeps showing the code (default on).
+     */
+    val parentQrVisible: Boolean? = null,
+    /**
      * Parent-set device name (device_list.device_name). `null` means an older backend that
      * does not project it; the quota prompts then fall back to a generic label (2026-12-20).
      */

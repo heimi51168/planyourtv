@@ -25,12 +25,16 @@ enum class QuizSpeechSource(val wire: String) {
 /**
  * Parent choices for quiz voice reading.
  *
- * Local speech defaults to Bing and is on without a separate speech consent:
- * the child-mode enable notice covers the default and the Bing data flow.
- * [enabled] now means automatic reading. The quiz page's one icon saves the
- * last tap in the shared TvStore (MMKV): stop turns later pages silent, while
- * read restores automatic reading and replays the current page. This mirrors
- * the phone quiz's remembered auto-read choice.
+ * The shell supplies the default source through [QuizHost.defaultSpeechSource]:
+ * TV builds default to keyless Bing and are on without a separate speech consent
+ * (the child-mode enable notice covers that default and the Bing data flow),
+ * while the phone shell defaults to its own on-device system engine when one is
+ * installed. The pure constructor default stays [QuizSpeechSource.BING] so a
+ * caller that has no shell context (tests, previews) keeps the TV baseline;
+ * stored choices always win. [enabled] now means automatic reading. The quiz
+ * page's one icon saves the last tap in the shared TvStore (MMKV): stop turns
+ * later pages silent, while read restores automatic reading and replays the
+ * current page. This mirrors the phone quiz's remembered auto-read choice.
  * [initialized] is kept so older records that explicitly chose a source keep
  * their choice; an absent record is on by default.
  *
@@ -101,15 +105,18 @@ data class QuizSpeechSettings(
         .put("readAnswer", readAnswer)
 
     companion object {
-        fun fromJson(raw: JSONObject?): QuizSpeechSettings {
-            if (raw == null) return QuizSpeechSettings()
+        fun fromJson(
+            raw: JSONObject?,
+            defaultSource: QuizSpeechSource = QuizSpeechSource.BING,
+        ): QuizSpeechSettings {
+            if (raw == null) return QuizSpeechSettings(source = defaultSource)
             val source = QuizSpeechSource.fromWire(raw.optString("source", ""))
             return QuizSpeechSettings(
                 initialized = raw.optBoolean("initialized", true),
                 enabled = raw.optBoolean("enabled", true),
-                // A record from before the source switch now follows the same
-                // keyless Bing default as a new install.
-                source = source ?: QuizSpeechSource.BING,
+                // A record from before the source switch follows the shell's
+                // default, the same source a new install on that shell uses.
+                source = source ?: defaultSource,
                 voice = QuizSpeechVoices.normalize(raw.optString("voice", "")),
                 readPrompt = raw.optBoolean("readPrompt", true),
                 readOptions = raw.optBoolean("readOptions", true),

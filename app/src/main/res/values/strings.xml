@@ -54,10 +54,10 @@
     <string name="cc_status_debugging_on">On</string>
     <string name="cc_status_debugging_last_step_title">Finish the other required items first</string>
     <string name="cc_status_debugging_last_step_message">Turn on the other required items first, then turn off USB debugging last. Otherwise computers and AI assistants will no longer be able to configure this device over ADB.</string>
-    <string name="cc_status_debugging_last_hint">Turn off last, after all other required items are on. Once off, computers and AI assistants cannot connect over ADB.</string>
+    <string name="cc_status_debugging_last_hint">Turn off last, after all other required items are done. Once off, computers and AI assistants cannot connect over ADB.</string>
     <string name="cc_enter_child_mode">Enter child mode</string>
-    <string name="cc_status_hint">Missing items can stop PlanYourTV from coming back after standby or a restart. Select a row to open its setting.</string>
-    <string name="cc_status_summary_ok">All required items are on</string>
+    <string name="cc_status_hint">Unfinished items can affect protection or stop PlanYourTV from coming back after standby or a restart. Select a row to view or change its setting.</string>
+    <string name="cc_status_summary_ok">All required items are ready</string>
     <string name="cc_status_summary_recommendation">1 strongly recommended item</string>
     <string name="cc_status_summary_issue">%1$d items need attention</string>
     <string name="cc_status_summary_unknown">Some states cannot be read</string>

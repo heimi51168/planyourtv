@@ -90,7 +90,7 @@ if (tvAppRecordNumber.any { it.isWhitespace() }) {
 
 // The read-only catalogue of official policy films. Empty (the community build) means the
 // parent center offers local uploads only and never contacts a media host. Official channels
-// pass the R2 manifest URL through tools/build_local_network.sh; the runtime parser still
+// pass the R2 manifest URL through tools/build.sh; the runtime parser still
 // requires HTTPS and the same-host /media/policy-videos/ prefix.
 val tvMediaCatalogUrl = (project.findProperty("tvMediaCatalogUrl") as String?)
     ?.trim()
@@ -107,7 +107,7 @@ if (tvMediaCatalogUrl.isNotBlank()) {
 
 // The portrait catalogue for the phone flavor. It is deliberately a separate field: a phone
 // profile must never reuse TV_MEDIA_CATALOG_URL, and overriding that name in the flavor would
-// lose to the buildType field anyway. tools/build_local_network.sh always passes it for a
+// lose to the buildType field anyway. tools/build.sh always passes it for a
 // phone build. Empty is allowed only for the debug/snapshot builds (the parent center then
 // offers local uploads only); a phone release without it fails the task graph below instead
 // of silently running without a catalogue.
@@ -159,7 +159,7 @@ val tvFastDev = (project.findProperty("tvFastDev") as String?)
     ?.equals("true", ignoreCase = true) == true
 
 // A temporary field-debug build (`--debug-logs`) keeps every product log on in a release.
-// Default off so the official build stays quiet. See tools/build_local_network.sh.
+// Default off so the official build stays quiet. See tools/build.sh.
 val tvDebugLogs = (project.findProperty("tvDebugLogs") as String?)
     ?.equals("true", ignoreCase = true) == true
 
@@ -233,7 +233,7 @@ android {
         // Raise productRevision for each product release; never reuse or decrease it.
         val aerialVersionName = "2.34"
         val aerialVersionCode = 195
-        val productRevision = 0
+        val productRevision = 1
         require(productRevision in 0..999) { "productRevision must fit in three digits" }
         versionCode = aerialVersionCode * 1000 + productRevision
         versionName = "$aerialVersionName.${productRevision.toString().padStart(3, '0')}"

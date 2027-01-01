@@ -80,6 +80,7 @@
     <string name="policy_quiz_difficulty_medium">中等</string>
     <string name="policy_quiz_difficulty_hard">困难</string>
     <string name="policy_quiz_bank_qr_hint">家长扫码可继续出题</string>
+    <string name="policy_quiz_parent_qr_hidden">家长中心二维码已在系统配置中关闭</string>
     <string name="policy_quiz_bank_empty_title">请家长先出题</string>
     <string name="policy_quiz_bank_empty_body">本地题库暂时没有可用的题目。请家长扫描二维码，在手机网页生成题目。</string>
     <string name="policy_quiz_bank_blocked_title">答题闯关配置需要重新保存</string>

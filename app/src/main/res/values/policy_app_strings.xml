@@ -80,6 +80,7 @@
     <string name="policy_quiz_difficulty_medium">Medium</string>
     <string name="policy_quiz_difficulty_hard">Hard</string>
     <string name="policy_quiz_bank_qr_hint">Parent: scan to create more questions</string>
+    <string name="policy_quiz_parent_qr_hidden">The parent-center QR code is turned off in system settings</string>
     <string name="policy_quiz_bank_empty_title">Ask a parent to create questions</string>
     <string name="policy_quiz_bank_empty_body">The local bank has no questions ready. Scan the code and create questions from the phone page.</string>
     <string name="policy_quiz_bank_blocked_title">Quiz challenge settings need saving again</string>

@@ -68,7 +68,7 @@ import com.planyourtv.policy.PolicyFlowTrace
  * item keeps the old looping behaviour.
  *
  * The fallback is [PolicyDefaultWallpaper], never the owner's Home wallpaper. A missing or
- * unreadable poster therefore leaves child mode on the bundled kids picture instead of leaking the
+ * unreadable poster therefore leaves child mode on the default wallpaper instead of leaking the
  * parent wallpaper into the child's screens.
  *
  * Posters are decoded and shaded on a small per-process cache. [PolicyChildWallpaper] can be
@@ -86,7 +86,7 @@ internal data class PolicyChildWallpaper(
     /**
      * True once the active item's own still is decoded ([lockId]'s picture or poster), so a
      * surface that still shows a previous film's last frame can fade to it without waiting.
-     * When [lockId] is null the bundled default is the still and this is true.
+     * When [lockId] is null the default wallpaper is the still and this is true.
      */
     val imageReady: Boolean,
     val loading: Boolean,
@@ -154,7 +154,7 @@ private data class CachedWallpaperImage(
 /**
  * Three entries (previous, showing, next) are enough for a rotation and keep the memory cost
  * bounded: every entry is a pair of full-screen pictures plus its shaded copy remains in the
- * bitmap itself. A fresh decode still uses the bundled default until the poster is ready.
+ * bitmap itself. A fresh decode still uses the default wallpaper until the poster is ready.
  */
 private val wallpaperCache = object : LinkedHashMap<String, CachedWallpaperImage>(4, 0.75f, true) {
     override fun removeEldestEntry(
@@ -193,7 +193,7 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
     }
     // These are deliberately not keyed by the member: a member switch must keep the picture that
     // is already on screen until the next member's first frame is decoded. Re-keying reset every
-    // one of them, which flashed the bundled default between the two children's wallpapers.
+    // one of them, which flashed the default wallpaper between the two children's wallpapers.
     var selection by remember(context) {
         mutableStateOf<PolicyWallpaperSelection?>(null)
     }
@@ -257,7 +257,7 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
     val shown = when {
         // The first selection is still being read: keep the frame already on screen.
         !resolved -> lastShown ?: defaultStill
-        // No configured item (or a role whose file is gone): the bundled kids picture.
+        // No configured item (or a role whose file is gone): the default wallpaper.
         active == null -> defaultStill
         // A still picture: show it as soon as it is decoded.
         active.source.kind != PolicyMediaKind.VIDEO -> activeStill ?: lastShown ?: defaultStill
@@ -316,7 +316,7 @@ internal fun rememberPolicyChildWallpaperState(playing: Boolean = true): PolicyC
         }
     }
 
-    // Remember the last picture (or the bundled default) that was fully resolved. A playing film
+    // Remember the last picture (or the default wallpaper) that was fully resolved. A playing film
     // never replaces it: the frame is exactly what the film's first frame fades in over. A film
     // whose player is released does replace it with its poster, so resuming the player does not
     // dissolve back to a picture from an earlier rotation item.

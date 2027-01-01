@@ -172,7 +172,9 @@ class OutsidePlanManualTimerTest {
         repeat(5) { LocalPolicyRuntime.onTick() }
         assertTrue(LocalPolicyRuntime.endSessionByUser())
 
-        assertEquals(5L, state().dailyUsedSeconds)
+        // Five watched seconds bill as one whole minute: settled sessions round a partial
+        // minute up, matching the parent-visible quota ledger (2026-12-31).
+        assertEquals(60L, state().dailyUsedSeconds)
         assertTrue(state().restRemainingSeconds > 0L)
         assertEquals(LockReason.RESTING, state().lockReason)
     }

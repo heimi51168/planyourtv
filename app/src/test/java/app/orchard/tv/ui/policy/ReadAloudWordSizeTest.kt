@@ -33,6 +33,28 @@ class ReadAloudWordSizeTest {
     }
 
     @Test
+    fun phoneFlashcardFillsTheCardWithSensibleCaps() {
+        // Portrait phone card content is ~248dp; a short word caps at 72sp.
+        assertEquals(72f, readAloudWordSizeSp(1, false, 248f, 2.15f, fillPhone = true, lineWidthPerSp = 2.15f), 0.01f)
+        // A two-word phrase caps at 52sp and still fits one line.
+        assertEquals(52f, readAloudWordSizeSp(2, false, 248f, 2f, fillPhone = true, lineWidthPerSp = 4f), 0.01f)
+        // A three-word phrase shrinks so all three pairs stay on one line.
+        val three = readAloudWordSizeSp(3, false, 248f, 2f, fillPhone = true, lineWidthPerSp = 5.8f)
+        assertEquals((248f * 0.96f - 36f) / 5.8f, three, 0.01f)
+        // Sentences keep the phone width ladder even when fill is requested.
+        assertEquals(32f, readAloudWordSizeSp(5, false, 248f, 2f, fillPhone = true, lineWidthPerSp = 10f), 0.01f)
+    }
+
+    @Test
+    fun phoneLongWordShrinksInsteadOfOverflowing() {
+        val widthDp = 248f
+        val widthPerSp = 16f
+        val size = readAloudWordSizeSp(1, false, widthDp, widthPerSp, fillPhone = true, lineWidthPerSp = widthPerSp)
+        assertEquals(14.88f, size, 0.01f)
+        assertTrue(size * widthPerSp <= widthDp * 0.96f + 0.01f)
+    }
+
+    @Test
     fun tabletLongWordShrinksInsteadOfOverflowing() {
         val widthDp = 800f
         val widthPerSp = 40f

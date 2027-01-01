@@ -80,6 +80,11 @@ object RemotePolicyCodec {
                 "quizEntryVisible",
                 "remote.invalidQuizEntryVisible",
             ),
+            parentQrVisible = parseOptionalBoolean(
+                json,
+                "parentQrVisible",
+                "remote.invalidParentQrVisible",
+            ),
             // Absent / blank = an older backend without the name; the prompt then uses a
             // generic label instead of printing an empty step (2026-12-20).
             deviceName = json.optString("deviceName", "").trim().ifEmpty { null },
@@ -348,6 +353,7 @@ object RemotePolicyCodec {
         // explicit value after the first restart.
         policy.sourceEntryVisible?.let { json.put("sourceEntryVisible", it) }
         policy.quizEntryVisible?.let { json.put("quizEntryVisible", it) }
+        policy.parentQrVisible?.let { json.put("parentQrVisible", it) }
         policy.deviceName?.let { json.put("deviceName", it) }
         // Same absent-means-unknown rule as the entry flags: writing null would turn "old
         // backend does not project it" into an explicit off after the first restart.

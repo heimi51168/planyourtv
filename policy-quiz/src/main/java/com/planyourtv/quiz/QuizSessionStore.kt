@@ -329,14 +329,22 @@ object QuizSessionStore {
 
     /**
      * Local quiz voice choices. No text, key, or household data is stored
-     * here. An absent record uses the default: Bing speech on. The one-time
-     * child-mode notice explains that default before it can run; the web page
-     * also shows the same disclosure when the parent changes it later.
+     * here. An absent record (or a record from before the source switch) uses
+     * the shell's default source from [QuizHost.defaultSpeechSource]: Bing
+     * speech on for TV builds, the phone's on-device engine for phone builds
+     * when a system engine is installed. A saved choice always wins. The
+     * one-time child-mode notice explains the Bing default before it can run;
+     * the web page shows the same disclosure when the parent selects Bing.
      */
     fun loadSpeechSettings(): QuizSpeechSettings = synchronized(lock) {
-        val raw = TvStore.getString(KEY_SPEECH_SETTINGS) ?: return QuizSpeechSettings()
-        val json = runCatching { JSONObject(raw) }.getOrNull()
-        QuizSpeechSettings.fromJson(json)
+        val raw = TvStore.getString(KEY_SPEECH_SETTINGS)
+        val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (json != null && QuizSpeechSource.fromWire(json.optString("source", "")) != null) {
+            return QuizSpeechSettings.fromJson(json)
+        }
+        val defaultSource = QuizHostHolder.installedOrNull()?.defaultSpeechSource()
+            ?: QuizSpeechSource.BING
+        return QuizSpeechSettings.fromJson(json, defaultSource)
     }
 
     fun saveSpeechSettings(settings: QuizSpeechSettings): Boolean = synchronized(lock) {
@@ -365,10 +373,9 @@ object QuizSessionStore {
         TvStore.getInt(KEY_SPEECH_NOTICE_VERSION, 0) >= SPEECH_NOTICE_VERSION
 
     /**
-     * True while local speech would use the default Bing path and the notice was never
-     * confirmed. [QuizSpeechSettings.enabled] is deliberately ignored: after the child
-     * stops automatic reading, the icon can still read the page on request, which sends
-     * the same text to Bing.
+     * True while local speech would use Bing and the notice was never confirmed.
+     * [QuizSpeechSettings.enabled] is deliberately ignored: after the child stops automatic
+     * reading, the icon can still read the page on request, which sends the same text to Bing.
      */
     fun speechConsentNeeded(): Boolean {
         val settings = loadSpeechSettings()

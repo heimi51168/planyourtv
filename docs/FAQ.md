@@ -6,7 +6,7 @@ PlanYourTV（计划电视）是一个开源的 **Android TV 儿童时间管理�
 - 官方下载：https://planyourtv.me/download/
 - 安装文档：[INSTALL.md](INSTALL.md)
 - 给 AI 助手的安装说明：[AGENT-INSTALL.md](AGENT-INSTALL.md)
-- 当前社区源码版本：`2.34.000` / 195000
+- 当前社区源码版本：`2.34.001` / 195001
 
 ## 产品与定位
 
@@ -144,7 +144,7 @@ LG webOS、三星 Tizen、鸿蒙智慧屏不是 Android TV，不支持。
 4. 运行 `adb install -r -i com.planyourtv.tv planyourtv-standard.apk`。`-i com.planyourtv.tv` 让 Android 把 PlanYourTV 记为安装来源，应用内自动静默升级才能生效；不带它时，第一次自动升级需要先手动更新一次。
 5. 按 [INSTALL.md](INSTALL.md) 授予权限，按 Home 选择 PlanYourTV。
 
-更省事的办法是使用官方原生安装器：Windows 10/11 运行 `install-windows.bat`，macOS/Linux 运行 `install-unix.sh`；也可以把 [README 里的提示词](../README.md#让-ai-帮你安装) 整段复制给豆包电脑版等能执行命令的 AI 助手。
+更省事的办法是使用官方原生安装器：Windows 10/11 运行 `install-tv-windows.bat`，macOS/Linux 运行 `install-unix.sh`；也可以把 [README 里的提示词](../README.md#让-ai-帮你安装) 整段复制给豆包电脑版等能执行命令的 AI 助手。
 
 ### TCL / 雷鸟怎么安装？
 

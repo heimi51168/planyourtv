@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,8 @@ import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.ui.home.MenuRow
 import app.orchard.tv.ui.components.DangerPill
 import app.orchard.tv.ui.components.Pressable
+import app.orchard.tv.ui.components.dialogDpadFocus
+import app.orchard.tv.ui.components.dialogInitialFocus
 import app.orchard.tv.ui.components.liquidGlass
 import app.orchard.tv.ui.components.smoothBackground
 import app.orchard.tv.ui.theme.Glyph
@@ -1150,11 +1153,30 @@ private fun TvDialogCard(
     }
     val cancelFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
-    LaunchedEffect(dialog) {
-        withFrameNanos { }
-        runCatching { cancelFocus.requestFocus() }
+    val initialFocus = if (dialog == TvDialog.DebugConfirm && confirm != null) {
+        confirmFocus
+    } else {
+        cancelFocus
+    }
+    val rightFocus = if (confirm != null) confirmFocus else cancelFocus
+    var selected by remember(dialog, confirm != null) {
+        mutableStateOf(if (dialog == TvDialog.DebugConfirm && confirm != null) 1 else 0)
+    }
+    var userMovedFocus by remember { mutableStateOf(false) }
+    val dpadFocus: (KeyEvent) -> Boolean = remember(confirm != null) {
+        val move = dialogDpadFocus(cancelFocus, rightFocus)
+        val handler: (KeyEvent) -> Boolean = { event ->
+            userMovedFocus = true
+            move(event)
+        }
+        handler
     }
     Dialog(onDismissRequest = onDismiss) {
+        dialogInitialFocus(
+            requester = initialFocus,
+            dialogKey = dialog,
+            shouldStop = { userMovedFocus },
+        )
         Column(
             Modifier
                 .widthIn(max = 560.dp)
@@ -1179,6 +1201,9 @@ private fun TvDialogCard(
                     onClick = onDismiss,
                     focusRequester = cancelFocus,
                     destructive = false,
+                    onKey = dpadFocus,
+                    highlighted = selected == 0,
+                    onFocused = { if (it) selected = 0 },
                 )
                 if (confirm != null) {
                     DialogButton(
@@ -1186,6 +1211,9 @@ private fun TvDialogCard(
                         onClick = { onConfirm?.invoke() },
                         focusRequester = confirmFocus,
                         destructive = destructive,
+                        onKey = dpadFocus,
+                        highlighted = selected == 1,
+                        onFocused = { if (it) selected = 1 },
                     )
                 } else {
                     Spacer(Modifier.weight(1f))
@@ -1201,20 +1229,26 @@ private fun DialogButton(
     onClick: () -> Unit,
     focusRequester: FocusRequester,
     destructive: Boolean,
+    onKey: ((KeyEvent) -> Boolean)? = null,
+    highlighted: Boolean = false,
+    onFocused: ((Boolean) -> Unit)? = null,
 ) {
     Pressable(
         onClick = onClick,
         focusRequester = focusRequester,
         focusedScale = 1.04f,
+        onKey = onKey,
+        onFocused = onFocused,
         label = label,
     ) { press ->
+        val lit = highlighted || press.focused
         val background by animateColorAsState(
-            if (press.focused) Palette.Focus else Palette.Fill,
+            if (lit) Palette.Focus else Palette.Fill,
             tween(120),
             label = "dialog-button",
         )
         val foreground = when {
-            press.focused -> if (destructive) Color(0xFFD70015) else Palette.OnFocus
+            lit -> if (destructive) Color(0xFFD70015) else Palette.OnFocus
             destructive -> Palette.Red
             else -> Palette.Label
         }

@@ -99,7 +99,6 @@ import app.orchard.tv.quiz.ReadAloudClipPlayer
 import app.orchard.tv.quiz.TencentSoeClient
 import app.orchard.tv.ui.components.CjkBoldText
 import app.orchard.tv.ui.components.Pressable
-import app.orchard.tv.ui.phoneIsTablet
 import app.orchard.tv.ui.phoneIsWide
 import app.orchard.tv.ui.phoneShortLandscape
 import app.orchard.tv.ui.theme.Palette
@@ -910,7 +909,7 @@ internal fun QuizReadAloudQuestionPage(
                 QuizSpeechButton(
                     speaking = speaking,
                     enabled = replayEnabled,
-                    compact = compactLandscape,
+                    compact = ProductTraits.isPhone,
                     failed = promptFailed,
                     onClick = ::togglePromptAudio,
                 )
@@ -1152,13 +1151,14 @@ private fun ReadAloudPromptCard(
     modifier: Modifier = Modifier,
 ) {
     val meaningLabel = stringResource(R.string.policy_quiz_read_meaning)
-    // A tablet's prompt block starts at the card's left padding, so its
-    // Chinese annotation sits under the English word instead of drifting to
-    // the middle of the card. Phones keep the centred annotation they shipped
-    // with (2026-12-10 user rule).
+    // Phone and tablet, portrait and landscape alike center the whole prompt
+    // block (word pairs, phonetic and meaning) like a flashcard, so the
+    // English word and its annotation share one center line instead of the
+    // word hugging the left edge while the annotation floats in the middle.
     val subStyle = Type.Callout.copy(
         color = Palette.SecondaryLabel,
-        textAlign = if (phoneIsTablet()) TextAlign.Start else TextAlign.Center,
+        fontSize = 22.sp,
+        textAlign = TextAlign.Center,
     )
     // A long prompt wraps into more word pairs than the card can show on a
     // short landscape window or a narrow portrait one. The block scrolls
@@ -1190,9 +1190,11 @@ private fun ReadAloudPromptCard(
                 phonetic = phonetic,
                 wordPhonetics = wordPhonetics,
                 wordColor = Palette.Label,
+                center = true,
+                fillPhone = true,
             )
             if (meaning != null) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(14.dp))
                 // The TV's CJK fallback has no bold face, so the Chinese
                 // translation takes the faux-bold pass; the label rides along
                 // in the same line.

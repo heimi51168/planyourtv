@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.orchard.tv.R
+import app.orchard.tv.policy.ParentQrSettings
 import app.orchard.tv.policy.PolicyModeCoordinator
 import app.orchard.tv.policy.PolicyProduct
 import app.orchard.tv.policy.web.ParentWebCenter
@@ -52,10 +53,51 @@ private val ParentQrPlaceholder = Color(0xFF6E6E73)
 internal enum class ParentQrTarget { HIDDEN, LOCAL_WEB, MINI_PROGRAM }
 
 /**
+ * Whether the parent-center QR display switch allows drawing the high-frequency code on the
+ * top-right panels and quiz level screens.
+ *
+ * LOCAL mode reads the device's local switch (web「系统配置」); CLOUD/bound reads the cloud
+ * device field projected by the backend (`null` = an older backend, default shown). The two
+ * switches are independent, so binding a TV never leaves a stale local "off" that the phone
+ * cannot turn back on.
+ */
+internal fun parentQrAllowed(
+    mode: PolicyMode,
+    bound: Boolean,
+    cloudEnabled: Boolean,
+    localVisible: Boolean,
+    cloudVisible: Boolean?,
+): Boolean = when {
+    cloudEnabled && bound -> cloudVisible != false
+    mode == PolicyMode.LOCAL -> localVisible
+    mode == PolicyMode.CLOUD -> cloudVisible != false
+    else -> true
+}
+
+/** The active mode's parent-center QR display switch, collected for recomposition. */
+@Composable
+internal fun rememberParentQrAllowed(): Boolean {
+    val coordinator by PolicyModeCoordinator.state.collectAsState()
+    val runtime by PolicyRuntime.state.collectAsState()
+    val remote by PolicyRuntime.remotePolicy.collectAsState()
+    val localVisible by ParentQrSettings.visible.collectAsState()
+    return parentQrAllowed(
+        mode = coordinator.mode,
+        bound = runtime.bound,
+        cloudEnabled = PolicyProduct.cloudEnabled,
+        localVisible = localVisible,
+        cloudVisible = remote?.parentQrVisible,
+    )
+}
+
+/**
  * Which phone surface the top-right hint advertises. A binding wins over the mode so the hint
  * matches ParentWebAccess.webAllowed(): the local page is blocked while bound, and the mini
  * program is the remaining management surface. A community build without cloud never advertises
  * a mini program, even if a stale bound flag survived a build change.
+ *
+ * [qrAllowed] carries the parent-center QR display switch (both local and cloud modes); when
+ * false the code is hidden before any surface is picked.
  */
 internal fun parentQrTarget(
     loaded: Boolean,
@@ -63,8 +105,9 @@ internal fun parentQrTarget(
     bound: Boolean,
     cloudEnabled: Boolean,
     webEnabled: Boolean,
+    qrAllowed: Boolean = true,
 ): ParentQrTarget = when {
-    !loaded -> ParentQrTarget.HIDDEN
+    !loaded || !qrAllowed -> ParentQrTarget.HIDDEN
     cloudEnabled && bound -> ParentQrTarget.MINI_PROGRAM
     webEnabled && mode == PolicyMode.LOCAL -> ParentQrTarget.LOCAL_WEB
     else -> ParentQrTarget.HIDDEN
@@ -84,6 +127,7 @@ internal fun parentQrVisible(): Boolean {
         bound = runtime.bound,
         cloudEnabled = PolicyProduct.cloudEnabled,
         webEnabled = ParentWebCenter.ENABLED,
+        qrAllowed = rememberParentQrAllowed(),
     ) != ParentQrTarget.HIDDEN
 }
 
@@ -119,6 +163,7 @@ internal fun ParentCenterQrHint(
         bound = runtime.bound,
         cloudEnabled = PolicyProduct.cloudEnabled,
         webEnabled = ParentWebCenter.ENABLED,
+        qrAllowed = rememberParentQrAllowed(),
     )
     if (target == ParentQrTarget.HIDDEN) return
     val remote = target == ParentQrTarget.MINI_PROGRAM

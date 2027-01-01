@@ -22,9 +22,13 @@ start the app's embedded Shizuku helper (Android 7+ applies the TV permissions a
 verify the result.
 
 - **Windows 10/11**: download
-  [install-windows.bat](https://planyourtv.me/tools/windows/install-windows.bat) and
-  [install-windows.ps1](https://planyourtv.me/tools/windows/install-windows.ps1) into the same
+  [install-tv-windows.bat](https://planyourtv.me/tools/windows/install-tv-windows.bat) and
+  [install-tv-windows.ps1](https://planyourtv.me/tools/windows/install-tv-windows.ps1) into the same
   directory, then run the BAT. Windows 7/8 are not supported.
+- **Windows 10/11 (phone/tablet)**: the phone/tablet build has its own installer,
+  [install-phone-windows.bat](https://planyourtv.me/tools/windows/install-phone-windows.bat) and
+  [install-phone-windows.ps1](https://planyourtv.me/tools/windows/install-phone-windows.ps1);
+  see [AGENT-INSTALL.md](AGENT-INSTALL.md) for the phone/tablet steps.
 - **macOS / Linux**: download [install-unix.sh](https://planyourtv.me/tools/install-unix.sh) and
   [install.sh](https://planyourtv.me/tools/install.sh) into the same directory, then run
   `bash install-unix.sh`. It reuses an existing `adb` or the `~/.cache/planyourtv/platform-tools`
@@ -35,7 +39,7 @@ If the project site is unreachable, use the same files from
 `tools/windows/`). The installers install `standard` first and automatically retry `guard` for
 recognized firmware refusals. For machine-readable discovery, use
 `install-unix.sh --discover-only --json --non-interactive` or
-`install-windows.bat -DiscoverOnly -Json -NonInteractive`.
+`install-tv-windows.bat -DiscoverOnly -Json -NonInteractive`.
 
 The official downloads are recommended:
 
