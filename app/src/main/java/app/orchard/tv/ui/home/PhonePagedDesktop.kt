@@ -943,6 +943,21 @@ internal fun PhonePagedDesktop(
         if (wasLive) onDragKey(null)
     }
 
+    /**
+     * PHONE-SEAM: a tile's drag detector calls AppTile.onDragCancel not only for the tile being
+     * dragged but for ANY tile whose pointer-input coroutine Compose cancels — e.g. the previously
+     * focused page loses its focus pin when the new long press moves focus to the dragged tile,
+     * or a page leaves the pager's beyond-viewport window during an edge-flip drag. Clearing the
+     * active drag from such an unrelated cancel made the lifted icon vanish while the finger was
+     * still down (and the release then had no drag left to resolve, so the full-page toast never
+     * showed). Only the tile that owns the active drag may cancel it, matching the key check in
+     * HomeScreen.cancelPhoneDrag(key) and PhoneLockDesktop's dragKey comparison.
+     */
+    fun cancelTileDrag(key: String) {
+        if (drag?.key != key) return
+        clearDrag(false)
+    }
+
     fun moveDrag(delta: Offset) {
         val d = drag ?: return
         if (!dragMoved) {
@@ -1358,7 +1373,7 @@ internal fun PhonePagedDesktop(
                                         } else null,
                                         onDrag = if (interactive && !tile.fixed) { { delta -> moveDrag(delta) } } else null,
                                         onDragEnd = if (interactive && !tile.fixed) { { endDrag() } } else null,
-                                        onDragCancel = if (interactive && !tile.fixed) { { clearDrag(false) } } else null,
+                                        onDragCancel = if (interactive && !tile.fixed) { { cancelTileDrag(tile.key) } } else null,
                                     )
                                 }
                             }
@@ -1444,7 +1459,7 @@ internal fun PhonePagedDesktop(
                                     } else null,
                                     onDrag = if (interactive && !tile.fixed) { { delta -> moveDrag(delta) } } else null,
                                     onDragEnd = if (interactive && !tile.fixed) { { endDrag() } } else null,
-                                    onDragCancel = if (interactive && !tile.fixed) { { clearDrag(false) } } else null,
+                                    onDragCancel = if (interactive && !tile.fixed) { { cancelTileDrag(tile.key) } } else null,
                                 )
                             }
                         }
@@ -1539,7 +1554,7 @@ internal fun PhonePagedDesktop(
                     } else null,
                     onDrag = if (interactive && !tile.fixed) { { delta -> moveDrag(delta) } } else null,
                     onDragEnd = if (interactive && !tile.fixed) { { endDrag() } } else null,
-                    onDragCancel = if (interactive && !tile.fixed) { { clearDrag(false) } } else null,
+                    onDragCancel = if (interactive && !tile.fixed) { { cancelTileDrag(tile.key) } } else null,
                     blurred = useLayerBlur,
                 )
             }

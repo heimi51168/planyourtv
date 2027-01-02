@@ -141,7 +141,33 @@ object PolicyProduct {
         HomeLayoutStores.commit()
     }
 
+    /**
+     * PRODUCT-ONLY GUARD (not an Aerial base change): Aerial calls [install] as an "ensure
+     * installed" hook from several entry points in the same process (MainActivity.onCreate /
+     * startWork, HomeViewModel.init, HomeGuardService, BootReceiver), so one start-up enters
+     * it repeatedly. Repeating the whole body was harmful: each call re-ran
+     * QuizQuestionCache.init() on the main thread, and while the background seed import held
+     * the cache lock for its whole SQLite transaction that wait was 3.8 s + 5.8 s on the
+     * first launch after install, long enough for Android's 5 s input-dispatch timeout to
+     * show the "PlanYourTV is not responding" ANR dialog (OPPO PJT110, 2027-01-01).
+     * Run the body once per process; the Aerial hook call sites stay untouched so an upstream
+     * Aerial merge has no extra conflict surface.
+     */
+    @Volatile
+    private var installDone = false
+    private val installLock = Any()
+
     fun install(context: Context) {
+        if (installDone) return
+        synchronized(installLock) {
+            if (installDone) return
+            installOnce(context)
+            installDone = true
+        }
+    }
+
+    /** The one-shot body of [install]; see [installDone] for why it must not repeat. */
+    private fun installOnce(context: Context) {
         appContext = context.applicationContext
         // The shared quiz stores read the mode, the parent-page session and the default local
         // speech source through this seam; install it before any quiz key is resolved.

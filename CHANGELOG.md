@@ -3,6 +3,25 @@
 This changelog covers the community source snapshot. Official hosted builds may ship different
 artifacts with the same upstream Aerial base.
 
+## [2.34.002] - 2027-01-02
+
+Phone maintenance update on the Aerial 2.34 base: the phone launcher no longer shows an
+"isn't responding" dialog on the first launch after install, and dragging an icon across pages
+no longer loses the dragged icon before release. Version code `195002`. The optional parent app
+is unchanged at `1.2.9` / `15`.
+
+### Fixed
+
+- **Phone first-launch ANR after install.** The product hook installer runs once per process
+  instead of repeating its start-up work on every Aerial entry point; the repeated main-thread
+  wait on the quiz seed import lock exceeded Android's input-dispatch timeout on the first
+  launch after install.
+- **Phone desktop drag keeps the lifted icon until release.** A tile's drag-cancel callback only
+  clears the drag when that tile is the one being dragged, so another tile's detector being
+  cancelled (focus page unpinning, pages leaving the pager window during edge flips) no longer
+  clears the active drag. Dropping on a full page without merging shows the "page is full" toast
+  as expected.
+
 ## [2.34.001] - 2027-01-01
 
 Maintenance update on the Aerial 2.34 base: faster closing of blocked floating, small and

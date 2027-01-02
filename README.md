@@ -27,7 +27,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 
 > 常见搜索：Android TV 儿童模式、小米电视儿童锁、TCL 电视时间管理、电视屏幕时间、儿童电视桌面、答题解锁电视、Aerial 儿童桌面。
 
-> **当前社区源码版本：`2.34.001`（versionCode 195001），基于 Aerial 2.34。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
+> **当前社区源码版本：`2.34.002`（versionCode 195002），基于 Aerial 2.34。** 小米电视 `standard` 已由本项目真机验证；其他机型和 `guard` 版本沿用 Aerial 上游的支持范围，本项目未逐一验证。手机/平板版与电视版同版本发布，本版在小米、OPPO、一加、荣耀、联想和华为鸿蒙 4 机型上完成适配验证。
 
 > **本版真机实测，放心升级**：在 7 大品牌 13 款手机/平板真机及 HK1RBOX-X50 电视盒子上完成安装与功能验收，覆盖 Android 10–16 多代系统 —— 华为 HUAWEI ELS-AN00、HUAWEI BTK-W00 平板；荣耀 HONOR CLK-AN00、AGM3-W09HN 平板、NDL-W09 平板；OPPO PJT110、OPD2301 平板；一加 OnePlus LE2110；vivo V2162A、V2309A；小米 23046RP50C 平板、Redmi K60 Ultra（本次未验证防卸载）；联想 LENOVO TB350FU 平板；电视端 HK1RBOX-X50。系统覆盖 HarmonyOS 4.2、MagicOS 4.0/8.0/10、ColorOS 14/16、OriginOS 4/6、HyperOS 3、ZUI 16 及 Android 14 电视系统。
 
@@ -39,7 +39,7 @@ PlanYourTV 是一个**桌面级儿童时间管理 App**：它替代电视自带�
 | 类型 | Android TV 桌面 / 儿童时间管理 / 家长控制 |
 | 平台 | Android TV 5.0+（API 21+）；Android 4.x 不支持；不需要 root |
 | 包名 | `com.planyourtv.tv` |
-| 当前版本 | `2.34.001` / 195001 |
+| 当前版本 | `2.34.002` / 195002 |
 | 上游基线 | [Aerial](https://github.com/pengchujin/aerial-tv) 2.34（MIT） |
 | 许可证 | MIT |
 | 下载 | [standard APK](https://planyourtv.me/download/planyourtv-standard.apk) · [guard APK](https://planyourtv.me/download/planyourtv-guard.apk) · [手机/平板版（同版本）](https://planyourtv.me/download/planyourtv-phone.apk) · [手机家长端（可选，Android 7.0+）](https://planyourtv.me/download/planyourtv-parent.apk) |
@@ -284,7 +284,7 @@ PlanYourTV 与 Apple、小米、TCL、索尼或 Aerial 项目没有隶属、背�
 
 **PlanYourTV is an open-source, desktop-level parental-control launcher for Android TV.** It replaces the TV home screen and enforces screen-time rules at the launcher level: scheduled windows, daily and per-session limits, rest breaks, an app allowlist, a study mode, and a quiz challenge that lets kids earn extra viewing time.
 
-Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.34 (MIT). Current community source: **`2.34.001`** / 195001. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app and was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices.
+Built on [Aerial](https://github.com/pengchujin/aerial-tv) 2.34 (MIT). Current community source: **`2.34.002`** / 195002. Xiaomi `standard` is verified on a real TV; other devices follow Aerial's upstream support and are not verified by this project. The phone/tablet build ships in the same version as the TV app and was verified on Xiaomi, OPPO, OnePlus, Honor, Lenovo and Huawei HarmonyOS 4 devices.
 
 > **Tested on real devices, ready for upgrade**: installed and checked on 13 phones/tablets across 7 major brands plus the HK1RBOX-X50 TV box, covering Android 10–16 — HUAWEI ELS-AN00 and BTK-W00 tablet; HONOR CLK-AN00, AGM3-W09HN tablet and NDL-W09 tablet; OPPO PJT110 and OPD2301 tablet; OnePlus LE2110; vivo V2162A and V2309A; Xiaomi 23046RP50C tablet and Redmi K60 Ultra (anti-uninstall not tested this time); Lenovo TB350FU tablet; HK1RBOX-X50 TV box. OS coverage includes HarmonyOS 4.2, MagicOS 4.0/8.0/10, ColorOS 14/16, OriginOS 4/6, HyperOS 3, ZUI 16 and Android 14 TV.
 

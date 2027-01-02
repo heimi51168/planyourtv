@@ -172,7 +172,7 @@ Rules for keeping merges small:
 ## Versions
 
 `versionCode` and `versionName` are derived from the Aerial base version plus a product revision in
-`app/build.gradle.kts`. The community baseline is `2.34.001` / `195001`, based on Aerial 2.34 /
+`app/build.gradle.kts`. The community baseline is `2.34.002` / `195002`, based on Aerial 2.34 /
 195. An Aerial base update resets the revision; product releases increase it by one and never
 decrease the code. Public releases ship the `standard` and `guard` TV flavors plus the `phone`
 flavor for phones/tablets; Android 4.x is not supported. See [BUILDING.md](BUILDING.md).
